@@ -4,7 +4,7 @@
 //           every enhance success).
 //  - smart: same, but only fights a boss it can expect to beat (realistic player).
 import { makeRng } from '../src/rng.js';
-import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, swordOf, clickDamage, autoDps } from '../src/logic.js';
+import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, setStage, swordOf, clickDamage, autoDps } from '../src/logic.js';
 import { enhanceCost, autoCost, monsterHp, SWORDS, SHOP, MAX_LV, BOSS_TIME, CRIT_CHANCE, CRIT_MULT } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
@@ -25,8 +25,23 @@ function canBuyShop(s, id) {
   return s.shards >= it.cost(s.shopLv[id]);
 }
 
-// One purchase/enhance decision. Returns true if an action was taken.
+const hitsAt = (s, st) => monsterHp(st, false) / clickDamage(s);
+// Highest reached stage whose normal monsters die in <= 5 hits (at least 1).
+function farmStage(s) {
+  for (let st = s.maxStage; st > 1; st--) if (hitsAt(s, st) <= 5) return st;
+  return 1;
+}
+
+// One purchase/enhance/stage decision. Returns true if an action was taken.
 function act(s, rng, p) {
+  // Stage select: after a destroy, or if this stage needs > 8 hits, drop to the
+  // best farmable stage; climb back toward maxStage as the sword recovers.
+  if (!(s.monster && s.monster.isBoss)) {
+    const target = farmStage(s);
+    const drop = (p.relocate || hitsAt(s, s.stage) > 8) && target < s.stage;
+    p.relocate = false;
+    if ((drop || target > s.stage) && setStage(s, target)) { p.moves++; return true; }
+  }
   // Shards: protect -> atk -> luck -> gold (first affordable).
   for (const id of SHARD_ORDER) if (canBuyShop(s, id)) { buyShop(s, id); return true; }
   if (s.lv < MAX_LV) {
@@ -35,7 +50,7 @@ function act(s, rng, p) {
       // risky enhance: protect ticket preferred (bought above if affordable)
       const r = tryEnhance(s, rng);
       if (r.result === 'success') p.gate = true;
-      if (r.result === 'destroy') { p.destroyLvs.push(p.prevLv); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
+      if (r.result === 'destroy') { p.relocate = true; p.destroyLvs.push(p.prevLv); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
       return true;
     }
   }
@@ -47,19 +62,22 @@ function act(s, rng, p) {
 function runSeed(seed, SMART) {
   const rng = makeRng(seed);
   const s = newState();
-  const p = { gate: true, destroyLvs: [], prevLv: 0, destroyZone: [0, 0, 0, 0, 0], bossTries: 0 };
+  const p = { gate: true, relocate: false, moves: 0, destroyLvs: [], prevLv: 0, destroyZone: [0, 0, 0, 0, 0], bossTries: 0 };
   const reach = {};
   const tierAt = { [swordOf(0).spriteId]: 0 };
   let nextClick = 0, nextAct = 0, maxHit = 0;
   const dmg = { click: [0, 0, 0, 0, 0, 0], auto: [0, 0, 0, 0, 0, 0] }; // 15-min windows, last = 75m+
-  const hitsAt = {}; // stage -> normal monster hp / click damage on first arrival
-  const onStage = () => { hitsAt[s.stage] ??= monsterHp(s.stage, false) / clickDamage(s); };
+  const arrive = {}; // stage -> normal monster hp / click damage on first arrival
+  const onStage = () => { arrive[s.stage] ??= hitsAt(s, s.stage); };
+  const bigAt = {}; // 1e8 / 1e12 -> first time the biggest hit reached it
+  const noteHit = (d) => { if (d > maxHit) { maxHit = d; if (d >= 1e8) bigAt.eok ??= s.playTime; if (d >= 1e12) bigAt.jo ??= s.playTime; } };
   const capT = CAP_MIN * 60;
   while (!s.cleared && s.playTime < capT) {
     const t = s.playTime;
     const half = Math.min(5, Math.floor(t / 900));
     // boss gating: after a failed boss, farm until an enhance success
-    if (SMART && s.monster && s.monster.isBoss && s.monster.hp === s.monster.maxHp) {
+    if (SMART && s.monster && s.monster.isBoss && s.monster !== p.seenBoss) {
+      p.seenBoss = s.monster; // judge each new boss once, at first sight
       const dps = (5 * clickDamage(s) + autoDps(s)) * (1 + CRIT_CHANCE * (CRIT_MULT - 1));
       p.gate = dps * BOSS_TIME * 0.9 >= s.monster.maxHp;
     }
@@ -74,20 +92,20 @@ function runSeed(seed, SMART) {
     if (t >= nextClick - 1e-9) {
       nextClick = t + CLICK_EVERY;
       const r = click(s, rng);
-      dmg.click[half] += r.dmg; if (r.dmg > maxHit) maxHit = r.dmg;
+      dmg.click[half] += r.dmg; noteHit(r.dmg);
       for (const e of r.events) if (e.type === 'stage') { reach[e.stage] ??= s.playTime; onStage(); }
       if (r.events.some((e) => e.type === 'kill' && e.isBoss)) p.gate = true;
     }
     if (s.cleared) break;
     const evs = tick(s, DT, rng);
     for (const e of evs) {
-      if (e.type === 'hit') { dmg.auto[half] += e.dmg; if (e.dmg > maxHit) maxHit = e.dmg; }
+      if (e.type === 'hit') { dmg.auto[half] += e.dmg; noteHit(e.dmg); }
       else if (e.type === 'stage') { reach[e.stage] ??= s.playTime; onStage(); }
       else if (e.type === 'bossFail') { p.gate = false; p.bossTries++; }
     }
   }
   return { seed, done: s.cleared, time: s.playTime / 60, destroys: s.stats.destroys, bestLv: s.bestLv,
-    enhances: s.stats.enhances, reach, tierAt, maxHit, dmg, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs, destroyZone: p.destroyZone, bossFails: p.bossTries, hitsAt };
+    enhances: s.stats.enhances, reach, tierAt, maxHit, dmg, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs, destroyZone: p.destroyZone, bossFails: p.bossTries, hitsAt: arrive, bigAt, moves: p.moves };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
@@ -107,6 +125,8 @@ out.push('');
 out.push(`ending time (min): median ${fmt(q(times, 0.5))}, p10 ${fmt(q(times, 0.1))}, p90 ${fmt(q(times, 0.9))}  (min ${fmt(Math.min(...times))}, max ${fmt(Math.max(...times))})`);
 out.push(`unfinished seeds (>${CAP_MIN} min): ${SEEDS - done.length}`);
 out.push(`avg destroys: ${avg(res.map((r) => r.destroys)).toFixed(2)}  (p10 ${q(res.map((r) => r.destroys), 0.1)}, p90 ${q(res.map((r) => r.destroys), 0.9)}, 0-destroy seeds: ${res.filter((r) => r.destroys === 0).length}, max ${Math.max(...res.map((r) => r.destroys))})`);
+const byD = (lo, hi) => { const t = done.filter((r) => r.destroys >= lo && r.destroys <= hi).map((r) => r.time); return `${fmt(q(t, 0.5))} (n=${t.length})`; };
+out.push(`median ending by destroys: 0-1 → ${byD(0, 1)}, 2-3 → ${byD(2, 3)}, 4-6 → ${byD(4, 6)}, 7+ → ${byD(7, 1e9)}`);
 const allDl = res.flatMap((r) => r.destroyLvs);
 out.push(`destroyed-at level median ${q(allDl, 0.5) ?? '-'}, range ${allDl.length ? Math.min(...allDl) + '..' + Math.max(...allDl) : '-'}`);
 out.push(`best enhance: median +${q(res.map((r) => r.bestLv), 0.5)}, max +${Math.max(...res.map((r) => r.bestLv))}`);
@@ -129,14 +149,19 @@ out.push(`avg destroys by zone (stages 1-10, 11-20, ...): ${[0, 1, 2, 3, 4].map(
 out.push(`avg boss timeouts per run: ${avg(res.map((r) => r.bossFails)).toFixed(1)} (~${(avg(res.map((r) => r.bossFails)) * 0.5).toFixed(0)} min spent in lost boss fights)`);
 out.push('');
 out.push('sword tier first reached, median min:');
+const tierMed = [];
 for (const sw of SWORDS) {
   const ts = res.map((r) => r.tierAt[sw.spriteId]).filter((x) => x !== undefined).map((x) => x / 60);
+  tierMed.push(q(ts, 0.5));
   out.push(`  +${String(sw.minLv).padStart(2)} ${sw.name.padEnd(6)} ${fmt(q(ts, 0.5)).padStart(6)}  (n=${ts.length})`);
 }
+const gaps = tierMed.slice(1).map((t, i) => t - tierMed[i]).filter(Number.isFinite);
+out.push(`  minutes between tiers: ${gaps.map(fmt).join(', ')}  (median ${fmt(q(gaps, 0.5))}, max ${fmt(Math.max(...gaps))})`);
 out.push('');
 const share = (h) => { const rs = res.filter((r) => r.dmg.auto[h] + r.dmg.click[h] > 0); return avg(rs.map((r) => r.dmg.auto[h] / (r.dmg.auto[h] + r.dmg.click[h]))); };
 out.push(`auto damage share by 15-min window (0-15, 15-30, ..., 75+): ${[0, 1, 2, 3, 4, 5].map((h) => (share(h) * 100).toFixed(0) + '%').join(' / ')}`);
-out.push(`max hit: median ${formatNum(q(res.map((r) => r.maxHit), 0.5))}`);
+out.push(`max hit: median ${formatNum(q(res.map((r) => r.maxHit), 0.5))}; biggest hit first ≥1억 at median ${fmt(q(res.map((r) => r.bigAt.eok).filter((x) => x !== undefined).map((x) => x / 60), 0.5))} min (n=${res.filter((r) => r.bigAt.eok !== undefined).length}), ≥1조 at ${fmt(q(res.map((r) => r.bigAt.jo).filter((x) => x !== undefined).map((x) => x / 60), 0.5))} min (n=${res.filter((r) => r.bigAt.jo !== undefined).length})`);
+out.push(`avg stage-select moves per run: ${avg(res.map((r) => r.moves)).toFixed(1)}`);
 out.push(`final autoLv median ${q(res.map((r) => r.autoLv), 0.5)}; perm atk median +${(q(res.map((r) => r.perm.atk), 0.5) * 100).toFixed(0)}%, luck median +${(q(res.map((r) => r.perm.luck), 0.5) * 100).toFixed(0)}%p`);
 const zoneHits = [0, 1, 2, 3, 4].map((z) => {
   const per = res.map((r) => { const v = []; for (let st = z * 10 + 1; st <= z * 10 + 10; st++) if (r.hitsAt[st] !== undefined) v.push(r.hitsAt[st]); return v.length ? avg(v) : undefined; }).filter((x) => x !== undefined);
