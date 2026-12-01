@@ -106,6 +106,10 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #enhanceBtn.poor .cost { color: #b85a5a; }
 .msg { height: 18px; margin-top: 7px; font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg.pop { animation: pop .35s steps(4); }
+.msg:has(.hint) { height: auto; white-space: normal; }
+.msg .hint { display: block; margin-top: 2px; font-size: 12px; color: var(--ember); }
+.saveWarn { word-break: keep-all; margin-top: 8px; padding: 5px 8px; font-size: 11px; font-weight: 700; color: #ffd0a0; background: #3a1a12; box-shadow: inset 0 0 0 2px #6a2a1a; }
+.saveWarn[hidden] { display: none; }
 @keyframes pop { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .c-ok { color: var(--ok); } .c-down { color: var(--down); } .c-bad { color: var(--bad); } .c-cyan { color: var(--cyan); } .c-dim { color: var(--dim); }
 
@@ -127,6 +131,10 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #stageLabel { font-size: 20px; color: #ffe6c0; }
 #stageSub { font-size: 12px; color: var(--dim); white-space: nowrap; }
 #stageSub.boss { color: var(--bad); font-weight: 800; animation: blink 1s steps(2) infinite; }
+#stageSub.warn { color: var(--ember); font-weight: 800; }
+.btn.ghost.rec { padding: 6px 8px; }
+.btn.ghost.rec.hint { color: #2a1206; background: linear-gradient(#ffc06a 0 45%, #ff9a3a 45%); box-shadow: inset 0 -3px 0 var(--ember-dk), inset 0 2px 0 #ffe0a8; animation: recGlow 1s steps(2) infinite; }
+@keyframes recGlow { 50% { filter: brightness(1.25); } }
 @keyframes blink { 50% { color: #ffb0a0; } }
 #retreatBtn { display: none; }
 #retreatBtn.show { display: inline-block; }
@@ -139,6 +147,16 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #autoBtn .t { font-family: var(--ui); font-weight: 800; }
 
 @media (max-width: 1500px) { .resBox .lbl { display: none; } }
+
+/* narrow screens: canvas above the panels, page scrolls vertically */
+body.narrow, html:has(body.narrow) { height: auto; overflow-x: hidden; overflow-y: auto; }
+body.narrow { display: block; }
+body.narrow #app { flex-direction: column; align-items: stretch; max-height: none; }
+body.narrow #play { width: 100%; }
+body.narrow #viewBox { align-self: center; }
+body.narrow #hunt { flex-wrap: wrap; }
+body.narrow .dmgBlk { min-width: 200px; }
+body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visible; }
 @media (min-width: 1800px) and (min-height: 1000px) { #side { zoom: 1.12; max-height: calc((100vh - 20px) / 1.12); } }
 
 /* ending */
@@ -169,6 +187,7 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
           <div id="stageSub">0/10 처치</div>
         </div>
         <button id="stageNext" class="btn ghost icon" title="다음 스테이지">▶</button>
+        <button id="stageRec" class="btn ghost rec" title="추천 스테이지로 이동">추천</button>
         <button id="retreatBtn" class="btn danger">보스 포기</button>
       </div>
       <div class="hblock dmgBlk">
@@ -194,6 +213,7 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
         <div class="resBox"><span id="goldIcon"></span><span id="gold" class="num" title="골드">0</span><span class="lbl">골드</span></div>
         <div class="resBox"><span id="shardIcon"></span><span id="shards" class="num" title="파편">0</span><span class="lbl">파편</span></div>
       </div>
+      <div id="saveWarn" class="saveWarn" hidden>이 환경에서는 저장되지 않아요 — 창을 닫으면 처음부터 시작해요</div>
       <div id="settingsMenu">
         <div>플레이 시간 <b id="playTime" class="num">00:00:00</b></div>
         <button id="resetBtn" class="btn ghost">처음부터 다시</button>
@@ -258,18 +278,19 @@ const SWORDS = [
   { minLv: 22, name: '전설의 검',     spriteId: 'sword9' },
 ];
 
-// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed (8% rising to an 11% cap at +17).
+// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed (9% rising to a 12% cap at +17).
 function enhanceOdds(lv) {
   if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
   const success = Math.max(0.55, 1 - 0.017 * (lv - 1));
-  const destroy = lv < 7 ? 0 : Math.min(0.11, 0.08 + 0.003 * (lv - 7));
+  const destroy = lv < 7 ? 0 : Math.min(0.12, 0.09 + 0.003 * (lv - 7));
   const down = 1 - success - destroy;
   return { success, down, destroy };
 }
 
 // Cost grows a bit over 2x per level (steeper early), so the low levels a
 // destroyed sword must rebuild are cheap next to the gold of later stages.
-function enhanceCost(lv) { return Math.round(100 * Math.pow(lv + 1, 2) * Math.pow(2, lv)); }
+// The very first enhance is half price so it lands within the first minute.
+function enhanceCost(lv) { return lv === 0 ? 50 : Math.round(100 * Math.pow(lv + 1, 2) * Math.pow(2, lv)); }
 
 // Steep growth (x2.2 per level) with a cosmetic base so damage reads 만 → 억 → 조.
 function swordAtk(lv) { return Math.round(5000 * Math.pow(2.2, lv)); }
@@ -289,11 +310,13 @@ const CRIT_MULT = 3;
 // that level: ~ZONE_HITS hits on arrival, growing ZONE_STEP per stage within the
 // zone. A destroyed sword drops to an earlier stage via setStage and climbs back.
 const BOSS_GATE = [5, 10, 14.5, 19, 24];
-const BOSS_HITS = 150; // boss hp = swordAtk(gate) * BOSS_HITS * 1.25^k
+// Sized for the realistic 3 clicks/s (R8): 3 hits/s x 30 s = 90 gate-level hits;
+// auto attacks and crits give the margin.
+const BOSS_HITS = 90; // boss hp = swordAtk(gate) * BOSS_HITS * 1.25^k
 const ZONE_HITS = 2, ZONE_STEP = 1.1;
 function monsterHp(stage, isBoss) {
   const z = Math.floor((stage - 1) / 10); // stages 1-10 -> zone 0, 11-20 -> 1, ...
-  const base = z === 0 ? 4 * swordAtk(0) : ZONE_HITS * swordAtk(BOSS_GATE[z - 1]);
+  const base = z === 0 ? 3 * swordAtk(0) : ZONE_HITS * swordAtk(BOSS_GATE[z - 1]);
   const hp = base * Math.pow(ZONE_STEP, (stage - 1) % 10);
   if (!isBoss) return Math.round(hp);
   const k = Math.max(0, Math.min(BOSS_GATE.length - 1, Math.floor(stage / 10) - 1));
@@ -304,8 +327,9 @@ function monsterGold(stage, isBoss) {
   return Math.round(isBoss ? g * 20 : g);
 }
 function autoCost(autoLv) { return Math.round(3000 * Math.pow(1.5, autoLv)); }
-// attacks per second; 0 when no auto upgrades
-function autoRate(autoLv) { return autoLv <= 0 ? 0 : 1 + 0.155 * (autoLv - 1); }
+// attacks per second; 0 when no auto upgrades. Grows fast enough that auto
+// carries most of the damage mid/late game, so slower clickers are not punished.
+function autoRate(autoLv) { return autoLv <= 0 ? 0 : 1 + 0.21 * (autoLv - 1); }
 
 // ---- Shard shop ----
 // cost(level): level = number of purchases so far. gain: effect per purchase.
@@ -317,7 +341,7 @@ const SHOP = [
     cost: (n) => Math.round(5 * Math.pow(1.35, n)), max: 20 },
   { id: 'gold', name: '황금 손', desc: '골드 획득 +20%', gain: 0.2,
     cost: (n) => Math.round(5 * Math.pow(1.35, n)), max: 20 },
-  { id: 'luck', name: '행운', desc: '강화 성공 확률 +1%p', gain: 0.01,
+  { id: 'luck', name: '행운', desc: '성공 +1%p, 파괴 −1%p', gain: 0.01,
     cost: (n) => Math.round(10 * Math.pow(1.5, n)), max: 10 },
 ];
 
@@ -521,6 +545,21 @@ function setStage(state, n) {
   return true;
 }
 
+// Clicks (no crit) a normal monster of `stage` takes at the current sword.
+function hitsToKill(state, stage) {
+  return monsterHp(stage, false) / clickDamage(state);
+}
+const RECOMMEND_HITS = 5;
+// Recommended farming stage: the highest reached stage whose normal monster
+// dies in <= RECOMMEND_HITS clicks (at least 1). The UI's 추천 button and the
+// balance sim both use this rule.
+function recommendedStage(state) {
+  for (let st = Math.min(STAGES, state.maxStage || 1); st > 1; st--) {
+    if (hitsToKill(state, st) <= RECOMMEND_HITS) return st;
+  }
+  return 1;
+}
+
 // Shard shop. Returns false (state untouched) if unknown, maxed/full, or too few shards.
 function buyShop(state, id) {
   const item = SHOP.find((x) => x.id === id);
@@ -572,6 +611,11 @@ function deserialize(str) {
       out[k] = merge(def, v);
     }
   }
+  const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(v)));
+  out.stage = clampInt(out.stage, 1, STAGES);
+  out.maxStage = clampInt(out.maxStage, 1, STAGES);
+  out.lv = clampInt(out.lv, 0, MAX_LV);
+  out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
   return out;
 }
@@ -2048,6 +2092,21 @@ function main_boot() {
   const rng = Math.random;
   let state = loadFromStorage();
 
+  // ---- saving: a one-time write/read probe; if storage does not work (or a
+  // later save fails) a persistent notice tells the player progress is lost.
+  const warnSave = () => { $('saveWarn').hidden = false; };
+  function storageWorks() {
+    try {
+      const k = SAVE_KEY + '.probe', v = String(Date.now());
+      localStorage.setItem(k, v);
+      const ok = localStorage.getItem(k) === v;
+      localStorage.removeItem(k);
+      return ok;
+    } catch { return false; }
+  }
+  function save() { const ok = saveToStorage(state); if (!ok) warnSave(); return ok; }
+  if (!storageWorks()) warnSave();
+
   const canvas = $('view');
   const renderer = createRenderer(canvas);
   const fx = renderer.fx;
@@ -2093,9 +2152,10 @@ function main_boot() {
   const push = (evs, src) => { for (const e of evs) queue.push(src ? Object.assign({ src }, e) : e); };
 
   let msgTimer = 0;
-  function setMsg(s, c) {
+  function setMsg(s, c, hint) {
     const el = $('enhMsg');
     el.textContent = s; el.className = 'msg ' + c;
+    if (hint) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = hint; el.appendChild(h); }
     void el.offsetWidth; el.classList.add('pop');
     clearTimeout(msgTimer);
     msgTimer = setTimeout(() => { el.classList.remove('pop'); }, 400);
@@ -2125,7 +2185,7 @@ function main_boot() {
     if (r.result === 'success') setMsg(`강화 성공! +${oldLv} → +${r.lv}`, 'c-ok');
     else if (r.result === 'down') setMsg(`강화 실패… +${oldLv} → +${r.lv}`, 'c-down');
     else if (r.result === 'protected') setMsg(`방지권이 +${oldLv} 검을 지켰다! (남은 ${state.protect}장)`, 'c-cyan');
-    else setMsg(`+${oldLv} 검이 파괴되었다…` + (gained ? ` 파편 +${gained}` : ''), 'c-bad');
+    else setMsg(`+${oldLv} 검이 파괴되었다…` + (gained ? ` 파편 +${gained}` : ''), 'c-bad', '◀ 추천 스테이지에서 다시 키우세요');
     update();
   });
 
@@ -2135,6 +2195,7 @@ function main_boot() {
   $('autoBtn').addEventListener('click', () => { if (buyAuto(state)) { audio.sfx('buy'); update(); } });
   $('stagePrev').addEventListener('click', () => { if (setStage(state, state.stage - 1)) update(); });
   $('stageNext').addEventListener('click', () => { if (setStage(state, state.stage + 1)) update(); });
+  $('stageRec').addEventListener('click', () => { if (setStage(state, recommendedStage(state))) update(); });
   $('retreatBtn').addEventListener('click', () => { if (retreat(state)) { queue.push({ type: 'retreat' }); update(); } });
 
   $('soundBtn').addEventListener('click', () => {
@@ -2183,11 +2244,27 @@ function main_boot() {
     try { localStorage.removeItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
     state = newState();
     queue.length = 0;
+    banners.length = 0;
+    clearTimeout(endTimer); endTimer = 0;
     wasBoss = false;
     hideEnding();
-    saveToStorage(state);
+    save();
     setMsg('새로운 녹슨 검으로 다시 시작!', 'c-dim');
     update();
+  }
+
+  // ---- canvas banners: one at a time; a held banner (보스 격파!, 시간 초과!)
+  // stays up for `hold` seconds before the next one replaces it.
+  const banners = [];
+  let bannerHold = 0, endTimer = 0;
+  const banner = (y, str, opts, hold = 0, sub = null) => banners.push({ y, str, opts, hold, sub });
+  function flushBanners(t) {
+    while (banners.length && t >= bannerHold) {
+      const b = banners.shift();
+      fx.floatText(MONSTER_POS.x, b.y, b.str, Object.assign({ slot: 'banner', z: 3 }, b.opts));
+      if (b.sub) fx.floatText(MONSTER_POS.x, b.y + 18, b.sub, { color: '#ffd0b0', size: 11, rise: 10, life: b.opts.life, slot: 'bannerSub', z: 3 });
+      bannerHold = t + b.hold;
+    }
   }
 
   // ---- fx mapping (called only from inside the frame)
@@ -2201,23 +2278,25 @@ function main_boot() {
         case 'kill':
           fx.kill(ev.isBoss, ev.gold);
           audio.sfx('kill', ev.isBoss);
-          if (ev.isBoss) fx.floatText(MONSTER_POS.x, 92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6, slot: 'banner', z: 3 });
+          if (ev.isBoss) banner(92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 }, 1.0);
           break;
         case 'stage':
-          fx.floatText(MONSTER_POS.x, 70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4, slot: 'banner', z: 3 });
+          banner(70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4 });
           audio.sfx('stage');
           break;
         case 'bossFail':
-          fx.floatText(MONSTER_POS.x, 92, '시간 초과!', { color: '#ff5a5a', size: 18, pop: true, rise: 10, life: 1.6, slot: 'banner', z: 3 });
+          banner(84, '시간 초과!', { color: '#ff5a5a', size: 18, pop: true, rise: 10, life: 2.2 }, 1.2, '검을 강화하고 다시 도전하세요');
+          setMsg('시간 초과! 검을 강화하고 다시 도전하세요', 'c-bad');
           fx.shake(0.6);
           audio.sfx('bossFail');
           break;
         case 'retreat':
-          fx.floatText(MONSTER_POS.x, 92, '후퇴…', { color: '#9ab0d0', size: 14, rise: 10, life: 1.2, slot: 'banner', z: 3 });
+          banner(92, '후퇴…', { color: '#9ab0d0', size: 14, rise: 10, life: 1.2 });
           break;
         case 'ending':
           audio.sfx('ending');
-          setTimeout(showEnding, 900);
+          clearTimeout(endTimer);
+          endTimer = setTimeout(() => { endTimer = 0; showEnding(); }, 900);
           break;
         case 'enh':
           if (ev.result === 'success') { fx.success(ev.lv); audio.sfx('success', ev.lv); }
@@ -2271,12 +2350,21 @@ function main_boot() {
     // hunt bar
     const boss = !!(s.monster && s.monster.isBoss);
     text($('stageLabel'), `스테이지 ${s.stage}`);
+    const rec = recommendedStage(s);
+    // too strong: a normal monster here needs more than 10 clicks and a lower stage is recommended
+    const tooHard = !boss && !s.cleared && rec < s.stage && hitsToKill(s, s.stage) > 10;
     const sub = s.cleared ? '정복 완료!' : boss ? `보스전 ${Math.max(0, s.monster.timer).toFixed(1)}초`
+      : tooHard ? `너무 강해요 · 추천 ${rec}`
       : s.stage % 10 === 0 && s.kills >= KILLS_PER_STAGE ? '보스 등장 대기' : `${s.kills}/${KILLS_PER_STAGE} 처치 · 최고 ${s.maxStage}`;
     text($('stageSub'), sub);
     cls($('stageSub'), 'boss', boss);
+    cls($('stageSub'), 'warn', tooHard);
     dis($('stagePrev'), boss || s.cleared || s.stage <= 1);
     dis($('stageNext'), boss || s.cleared || s.stage >= (s.maxStage || 1));
+    const rb = $('stageRec');
+    dis(rb, boss || s.cleared || rec === s.stage);
+    cls(rb, 'hint', tooHard);
+    put(rb, ':title', rec, (v) => { rb.title = `추천 스테이지 ${v}로 이동 (몬스터를 5번 이하로 잡는 가장 높은 스테이지)`; });
     cls($('retreatBtn'), 'show', boss && !s.cleared);
     text($('clickDmg'), formatNum(clickDamage(s)));
     text($('autoDps'), s.autoLv ? formatNum(autoDps(s)) : '-');
@@ -2298,10 +2386,19 @@ function main_boot() {
     }
   }
 
-  // ---- layout: integer pixel scale, everything visible without scrolling
+  // ---- layout: integer pixel scale. Wide screens: everything visible without
+  // scrolling. Below NARROW px: canvas stacked above the panels, page scrolls.
+  const NARROW = 820;
   function layout() {
     const sideMin = 280, pad = 30;
     const hunt = $('hunt');
+    const narrow = innerWidth < NARROW;
+    document.body.classList.toggle('narrow', narrow);
+    if (narrow) {
+      renderer.resize(Math.max(1, innerWidth - 2 * 10), Math.max(270, innerHeight * 0.7));
+      $('play').style.width = '';
+      return;
+    }
     const maxW = Math.max(480, innerWidth - sideMin - pad);
     const maxH = Math.max(270, innerHeight - hunt.offsetHeight - pad);
     renderer.resize(maxW, maxH);
@@ -2322,12 +2419,13 @@ function main_boot() {
     if (!drawn) { renderer.draw(state, t); drawn = true; } // gives the renderer a time base before any fx
     const boss = !!(state.monster && state.monster.isBoss);
     if (boss && !wasBoss) {
-      fx.floatText(MONSTER_POS.x, 70, '보스 등장!', { color: '#ff5a5a', size: 18, pop: true, rise: 6, life: 1.6, slot: 'banner', z: 3 });
+      banner(70, '보스 등장!', { color: '#ff5a5a', size: 18, pop: true, rise: 6, life: 1.6 });
       fx.shake(0.8);
       audio.sfx('boss');
     }
     wasBoss = boss;
     flush();
+    flushBanners(t);
     renderer.draw(state, t);
     update(t);
     raf = requestAnimationFrame(frame);
@@ -2336,18 +2434,19 @@ function main_boot() {
   function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { stop(); saveToStorage(state); }
+    if (document.visibilityState === 'hidden') { stop(); save(); }
     else start();
   });
-  setInterval(() => saveToStorage(state), 5000);
-  addEventListener('beforeunload', () => saveToStorage(state));
-  addEventListener('pagehide', () => saveToStorage(state));
+  setInterval(save, 5000);
+  addEventListener('beforeunload', save);
+  addEventListener('pagehide', save);
 
   window.__game = {
     get state() { return state; },
     set state(v) { state = v; },
-    save: () => saveToStorage(state),
+    save,
     reset,
+    fx, // for the smoke test (banner checks)
   };
 
   update();

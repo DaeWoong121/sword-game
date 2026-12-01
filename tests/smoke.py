@@ -1,7 +1,8 @@
 # Browser smoke test for the built single-file game.
 #   npm run build && python3 tests/smoke.py
 # Uses Playwright with the system Chrome, headless, file:// URL (no server).
-# Writes dist/shot.png, dist/shot-enhance.png, dist/shot-1080.png, dist/shot-ending.png.
+# Writes dist/shot.png, dist/shot-enhance.png, dist/shot-1080.png, dist/shot-ending.png,
+# dist/shot-destroy.png, dist/shot-720.png.
 import os, sys, time
 from playwright.sync_api import sync_playwright
 
@@ -114,6 +115,62 @@ with sync_playwright() as p:
     pg.click('#stagePrev'); pg.click('#stagePrev')
     check(S(pg, 'stage') == 2, 'stage ◀')
 
+    check(not pg.is_visible('#saveWarn'), 'no save warning when storage works')
+
+    # 추천 button jumps to the recommended stage
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 30; s.stage = 30; s.lv = 25; s.monster = null; }')
+    pg.wait_for_timeout(100)
+    check(pg.is_disabled('#stageRec'), '추천 disabled when already on the recommended stage')
+    pg.evaluate('() => { const s = window.__game.state; s.lv = 6; }')
+    pg.wait_for_timeout(100)
+    check('너무 강해요' in pg.inner_text('#stageSub'), f'too-strong hint shown ({pg.inner_text("#stageSub")})')
+    pg.click('#stageRec')
+    st = S(pg, 'stage')
+    check(1 <= st < 30, f'추천 moves down to a farmable stage ({st})')
+    check('너무 강해요' not in pg.inner_text('#stageSub'), 'too-strong hint gone after 추천')
+
+    # boss kill banner stays ~1 s before the stage banner
+    pg.evaluate('() => { const s = window.__game.state; s.lv = 0; s.autoLv = 0; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; }')
+    pg.wait_for_timeout(1800)
+    pg.evaluate('() => { const s = window.__game.state; s.monster.hp = 1; }')
+    xx, yy = monster_point(pg)
+    pg.mouse.click(xx, yy)
+    pg.wait_for_timeout(400)
+    b1 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner').map(t => t.text)")
+    pg.wait_for_timeout(1000)
+    b2 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner').map(t => t.text)")
+    check(b1 == ['보스 격파!'] and b2 == ['스테이지 11'], f'banner order boss kill -> stage ({b1} then {b2})')
+
+    # boss timeout banner + hint
+    pg.evaluate('() => { const s = window.__game.state; s.lv = 0; s.autoLv = 0; s.maxStage = 20; s.stage = 20; s.kills = 10; s.monster = null; }')
+    pg.wait_for_timeout(200)
+    pg.evaluate('() => { window.__game.state.monster.timer = 0.05; }')
+    pg.wait_for_timeout(300)
+    subs = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner' || t.slot === 'bannerSub').map(t => t.text)")
+    check('시간 초과!' in subs and '검을 강화하고 다시 도전하세요' in subs, f'timeout banner with hint ({subs})')
+    check('다시 도전' in pg.inner_text('#enhMsg'), 'timeout hint in message')
+
+    # destroy: message hint + glowing 추천 button -> screenshot
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 35; s.stage = 35; s.kills = 0; s.monster = null; s.gold = 1e30; }')
+    destroyed = False
+    for _ in range(200):
+        pg.evaluate('() => { const s = window.__game.state; s.lv = 20; s.protect = 0; }')
+        d0 = S(pg, 'stats.destroys')
+        pg.click('#enhanceBtn')
+        if S(pg, 'stats.destroys') > d0:
+            destroyed = True; break
+    check(destroyed, 'forced a destroy')
+    pg.wait_for_timeout(500)
+    msg = pg.inner_text('#enhMsg')
+    check('파괴' in msg and '추천 스테이지' in msg, f'destroy message has the 추천 hint ({msg!r})')
+    check(pg.evaluate("() => document.querySelector('#stageRec').classList.contains('hint')") and not pg.is_disabled('#stageRec'),
+          '추천 button highlighted after destroy')
+    pg.screenshot(path=os.path.join(DIST, 'shot-destroy.png'))
+    dims = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
+    check(dims['sw'] <= 1280 and dims['sh'] <= 800, f'no scroll at 1280x800 with destroy hint ({dims})')
+    pg.click('#stageRec')
+    check(S(pg, 'stage') < 35, f'추천 after destroy ({S(pg, "stage")})')
+
     # boss: retreat button
     pg.evaluate('() => { const s = window.__game.state; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; }')
     pg.wait_for_timeout(200)
@@ -194,8 +251,51 @@ with sync_playwright() as p:
     pg.click('#resetBtn')
     check(S(pg, 'gold') == 0, 'second reset click resets')
 
+    # narrow layout: 720x700 stacks, no horizontal overflow
+    pg.set_viewport_size({'width': 720, 'height': 700})
+    pg.evaluate('() => { const s = window.__game.state; s.gold = 12345; }')
+    pg.wait_for_timeout(300)
+    nd = pg.evaluate('''() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth,
+        sb: document.querySelector('#settingsBtn').getBoundingClientRect().right,
+        cw: document.querySelector('#view').getBoundingClientRect().width,
+        sh: document.documentElement.scrollHeight })''')
+    check(nd['sw'] <= nd['iw'], f'720x700: no horizontal overflow ({nd})')
+    check(nd['sb'] <= nd['iw'], f'720x700: settings button inside the viewport ({nd["sb"]})')
+    check(nd['cw'] >= 480, f'720x700: canvas at least 1x ({nd["cw"]})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-720.png'), full_page=True)
+    x7, y7 = monster_point(pg)
+    g0 = S(pg, 'stats.enhances')
+    pg.evaluate('() => window.scrollTo(0, document.documentElement.scrollHeight)')
+    pg.click('#enhanceBtn')
+    check(S(pg, 'stats.enhances') == g0 + 1, '720x700: enhance button reachable by scrolling')
+    pg.set_viewport_size({'width': 1280, 'height': 800})
+    pg.wait_for_timeout(200)
+    dims = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
+    check(dims['sw'] <= 1280 and dims['sh'] <= 800, f'back to 1280x800: no scroll ({dims})')
+
     check(not requests, f'no network requests ({requests[:3]})')
     check(not errs, f'no console/page errors ({errs[:5]})')
+
+    # storage that throws: a persistent notice, and the game still runs
+    ctx2 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx2.add_init_script('''Object.defineProperty(window, 'localStorage', { configurable: true,
+        get() { throw new DOMException('denied', 'SecurityError'); } });''')
+    pg2 = ctx2.new_page()
+    errs2 = []
+    pg2.on('pageerror', lambda e: errs2.append('pageerror: ' + str(e)))
+    pg2.on('console', lambda m: errs2.append('console: ' + m.text) if m.type == 'error' else None)
+    pg2.goto(URL)
+    pg2.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    pg2.wait_for_timeout(300)
+    check(pg2.is_visible('#saveWarn') and '저장되지 않아요' in pg2.inner_text('#saveWarn'), 'storage blocked: save notice visible')
+    x2, y2 = monster_point(pg2)
+    for _ in range(10):
+        pg2.mouse.click(x2, y2); pg2.wait_for_timeout(20)
+    pg2.evaluate('() => window.__game.save()')
+    check(S(pg2, 'stats') is not None and pg2.is_visible('#saveWarn'), 'storage blocked: game runs, notice stays')
+    pg2.screenshot(path=os.path.join(DIST, 'shot-nosave.png'))
+    check(not errs2, f'storage blocked: no page errors ({errs2[:5]})')
+    ctx2.close()
     br.close()
 
 print('\nSMOKE ' + ('OK' if not fails else f'FAILED ({len(fails)})'))
