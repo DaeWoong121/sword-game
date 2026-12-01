@@ -1,10 +1,12 @@
-import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy } from './balance.js';
+import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy,
+  STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
+  monsterHp, monsterGold, autoCost, autoRate, swordAtk } from './balance.js';
 
 export function newState() {
   return {
     gold: 0, shards: 0, lv: 0, bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },
-    autoLv: 0, stage: 1, kills: 0, monster: null, playTime: 0,
+    autoLv: 0, autoAcc: 0, stage: 1, kills: 0, monster: null, playTime: 0,
     stats: { enhances: 0, destroys: 0, bosses: 0 },
     cleared: false, version: 1,
   };
@@ -46,4 +48,106 @@ export function tryEnhance(state, rng) {
     state.stats.destroys++;
   }
   return { result, lv: state.lv };
+}
+
+// ---- Hunting ----
+export function spawnMonster(state) {
+  const isBoss = state.kills >= KILLS_PER_STAGE && state.stage % 10 === 0;
+  const hp = monsterHp(state.stage, isBoss);
+  state.monster = { hp, maxHp: hp, isBoss, timer: isBoss ? BOSS_TIME : 0 };
+  return state.monster;
+}
+
+export function clickDamage(state) {
+  return swordAtk(state.lv) * (1 + state.perm.atk) * CLICK_MULT;
+}
+export function autoDps(state) {
+  return autoRate(state.autoLv) * swordAtk(state.lv) * (1 + state.perm.atk);
+}
+
+function failBoss(state, events) {
+  state.kills = 0;
+  state.monster = null;
+  events.push({ type: 'bossFail' });
+}
+
+function kill(state, events) {
+  const m = state.monster;
+  const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold));
+  state.gold += gold;
+  events.push({ type: 'kill', gold, isBoss: m.isBoss });
+  state.monster = null;
+  if (m.isBoss) {
+    state.stats.bosses++;
+    if (state.stage >= STAGES) {
+      state.cleared = true;
+      events.push({ type: 'ending' });
+    } else {
+      state.stage++;
+      state.kills = 0;
+      events.push({ type: 'stage', stage: state.stage });
+    }
+  } else {
+    state.kills++;
+    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0) {
+      state.stage++;
+      state.kills = 0;
+      events.push({ type: 'stage', stage: state.stage });
+    }
+  }
+  return gold;
+}
+
+function attack(state, base, rng, events) {
+  if (!state.monster) spawnMonster(state);
+  const crit = rng() < CRIT_CHANCE;
+  const dmg = base * (crit ? CRIT_MULT : 1);
+  state.monster.hp -= dmg;
+  events.push({ type: 'hit', dmg, crit });
+  let killed = false, gold = 0;
+  if (state.monster.hp <= 0) { killed = true; gold = kill(state, events); }
+  return { dmg, crit, killed, gold };
+}
+
+export function click(state, rng) {
+  if (state.cleared) return { dmg: 0, crit: false, killed: false, gold: 0, events: [] };
+  const events = [];
+  const r = attack(state, clickDamage(state), rng, events);
+  r.events = events;
+  return r;
+}
+
+export function tick(state, dt, rng) {
+  if (state.cleared) return [];
+  dt = Math.min(dt, 0.1);
+  const events = [];
+  state.playTime += dt;
+  if (!state.monster) spawnMonster(state);
+  state.autoAcc = (state.autoAcc || 0) + autoRate(state.autoLv) * dt;
+  const dmg = clickDamage(state) / CLICK_MULT;
+  while (state.autoAcc >= 1 && !state.cleared) {
+    state.autoAcc -= 1;
+    attack(state, dmg, rng, events);
+  }
+  if (state.cleared) return events;
+  if (state.monster && state.monster.isBoss) {
+    state.monster.timer -= dt;
+    if (state.monster.timer <= 0) failBoss(state, events);
+  }
+  return events;
+}
+
+export function buyAuto(state) {
+  const cost = autoCost(state.autoLv);
+  if (state.gold < cost) return false;
+  state.gold -= cost;
+  state.autoLv++;
+  return true;
+}
+
+// Voluntarily give up a boss fight; no effect against normal monsters.
+export function retreat(state) {
+  if (!state.monster || !state.monster.isBoss) return false;
+  failBoss(state, []);
+  return true;
 }

@@ -28,3 +28,23 @@ export function enhanceCost(lv) { return Math.round(30 * Math.pow(1.4, lv)); }
 export function swordAtk(lv) { return Math.round(5 * Math.pow(1.3, lv)); }
 
 export function shardsOnDestroy(lv) { return lv < 6 ? 0 : Math.floor(Math.pow(lv - 5, 1.5)); }
+
+// ---- Hunting / stages / economy (provisional; Task 4 tunes) ----
+export const STAGES = 50;
+export const KILLS_PER_STAGE = 10;
+export const BOSS_TIME = 30; // seconds
+export const CLICK_MULT = 1;
+export const CRIT_CHANCE = 0.15;
+export const CRIT_MULT = 3;
+
+export function monsterHp(stage, isBoss) {
+  const hp = 12 * Math.pow(1.13, stage - 1);
+  return Math.round(isBoss ? hp * 10 : hp);
+}
+export function monsterGold(stage, isBoss) {
+  const g = 3 * Math.pow(1.12, stage - 1);
+  return Math.round(isBoss ? g * 10 : g);
+}
+export function autoCost(autoLv) { return Math.round(50 * Math.pow(1.5, autoLv)); }
+// attacks per second; 0 when no auto upgrades
+export function autoRate(autoLv) { return autoLv <= 0 ? 0 : 1 + 0.05 * (autoLv - 1); }
