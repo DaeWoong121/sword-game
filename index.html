@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>검 강화 대장간</title>
+<meta name="description" content="녹슨 검을 전설의 검으로. 확률 강화와 사냥으로 약 90분 동안 즐기는 도트 웹게임.">
+<meta property="og:title" content="검 강화 대장간">
+<meta property="og:description" content="녹슨 검을 전설의 검으로. 약 90분짜리 도트 강화 웹게임.">
+<meta property="og:image" content="assets/shot-play.png">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 어두운 대장간, 불씨가 튀는 게임 포스터
+   IDEA: 대장간 벽에 걸린 의뢰서 — 검이 진화하는 도감
+   PICTURE: 실제 게임 화면을 불빛 액자에 걸어 둠
+   COLOUR/TYPE: 그을린 검정 + 불씨 주황 + 파편 보라 / Do Hyeon 제목, 시스템 본문
+   LAYOUT: 히어로(제목·플레이) → 검 도감 → 플레이 방법 → 운과 파괴 → 몬스터 → 엔딩 → 다시 플레이 */
+:root{--bg:#0d0a0f;--panel:#1a1419;--edge:#3d2e38;--text:#eadfd2;--dim:#a89892;--ember:#ff8a2a;--ember2:#ffc24a;--shard:#b58cff;--red:#ff5a5a}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Do Hyeon",system-ui,sans-serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
+p{margin:0}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+.px{image-rendering:pixelated;image-rendering:crisp-edges}
+.btn{display:inline-flex;align-items:center;gap:10px;font:22px "Do Hyeon",sans-serif;color:#2a1206;text-decoration:none;background:linear-gradient(#ffb04a,#ff8a2a);border:2px solid #ffd28a;border-bottom-width:5px;border-bottom-color:#b4561a;padding:12px 30px 10px;border-radius:6px;box-shadow:0 0 0 2px #2a1206,0 10px 30px -8px rgba(255,138,42,.7);transition:transform .12s}
+.btn:hover{transform:translateY(-2px)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:3px solid var(--ember2);outline-offset:4px}
+.ghost{background:none;color:var(--text);border:2px solid var(--edge);box-shadow:none;font-size:18px}
+
+/* hero */
+.hero{position:relative;padding:clamp(32px,6vw,72px) 0 clamp(40px,6vw,80px);background:radial-gradient(1100px 520px at 70% 60%,rgba(255,120,30,.22),transparent 65%),linear-gradient(#120c10,var(--bg));overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+.kicker{color:var(--ember2);font-size:15px;margin-bottom:14px}
+.hero h1{font-size:clamp(48px,7vw,84px);color:#fff3e2;text-shadow:0 4px 0 #2a1206,0 0 40px rgba(255,138,42,.45)}
+.hero .sub{font-size:18px;color:var(--dim);margin:18px 0 28px;max-width:30em}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--dim);font-size:14px}
+.meta b{color:var(--text);font-weight:600}
+.frame{position:relative;border:3px solid #4a3326;border-radius:8px;background:#000;box-shadow:0 0 0 3px #140d0b,0 30px 80px -20px rgba(255,110,20,.55)}
+.frame img{display:block;width:100%;height:auto;border-radius:5px}
+.frame::after{content:"";position:absolute;inset:-3px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(255,200,120,.15);pointer-events:none}
+.embers{position:absolute;inset:0;pointer-events:none}
+.embers i{position:absolute;bottom:-10px;width:4px;height:4px;background:var(--ember);box-shadow:0 0 8px var(--ember);animation:rise linear infinite}
+@keyframes rise{to{transform:translate(var(--dx),-110vh);opacity:0}}
+@media (prefers-reduced-motion:reduce){.embers{display:none}.btn{transition:none}}
+
+/* bands */
+.band{padding:clamp(48px,7vw,96px) 0;border-top:1px solid #1f171c}
+.band h2{font-size:clamp(32px,4.4vw,46px);color:#fff3e2;margin-bottom:12px}
+.lead{color:var(--dim);font-size:17px;max-width:40em}
+.swords{margin-top:32px;background:var(--panel);border:2px solid var(--edge);border-radius:10px;padding:clamp(12px,2vw,24px)}
+.swords img{width:100%;height:auto;display:block}
+.tiers{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding:0;list-style:none}
+.tiers li{font-size:14px;padding:5px 12px;border-radius:999px;background:#211a1f;border:1px solid var(--edge);color:var(--dim)}
+.tiers li span{color:var(--ember2);margin-right:6px;font-variant-numeric:tabular-nums}
+.tiers li:last-child{color:#fff;border-color:var(--ember);background:#2b1a10}
+
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,3vw,36px);margin-top:36px}
+.how h3{font-size:26px;color:var(--ember2);margin-bottom:8px}
+.how p{color:var(--dim)}
+
+.split{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(24px,4vw,56px);align-items:center}
+.split.rev{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
+.odds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:24px 0 8px}
+.odds div{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:12px 14px}
+.odds small{display:block;color:var(--dim);font-size:13px}
+.odds strong{font:30px "Do Hyeon",sans-serif}
+.ok{color:#7be07b}.down{color:#9fb4ff}.bad{color:var(--red)}
+.note{color:var(--dim);font-size:14px}
+.facts{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:10px}
+.facts li{padding-left:22px;position:relative;color:var(--dim)}
+.facts li::before{content:"";position:absolute;left:2px;top:.6em;width:8px;height:8px;background:var(--shard);box-shadow:0 0 8px var(--shard)}
+.facts b{color:var(--text);font-weight:600}
+
+.mobs{background:radial-gradient(600px 300px at 50% 100%,rgba(181,140,255,.12),transparent 70%),var(--panel);border:2px solid var(--edge);border-radius:10px;padding:clamp(12px,2vw,24px)}
+.mobs img{width:100%;height:auto;display:block}
+
+.end{text-align:center;background:radial-gradient(900px 400px at 50% 0%,rgba(255,138,42,.18),transparent 70%)}
+.end .frame{max-width:520px;margin:32px auto 36px}
+.end h2{margin-bottom:12px}
+.end .lead{margin:0 auto}
+footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border-top:1px solid #1f171c}
+
+@media (max-width:860px){
+  .hero .wrap,.split,.split.rev{grid-template-columns:minmax(0,1fr)}
+  .split.rev .frame{order:-1}
+  .how{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:520px){.odds strong{font-size:24px}.btn{font-size:20px;padding:11px 24px 9px}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="embers" id="embers" aria-hidden="true"></div>
+  <div class="wrap">
+    <div>
+      <p class="kicker">도트 강화 웹게임 · 설치 없이 브라우저에서</p>
+      <h1>검 강화 대장간</h1>
+      <p class="sub">녹슨 검 한 자루로 시작해서, 확률을 뚫고 전설의 검을 만드세요. 몬스터를 때려 골드를 벌고, 망치를 내리치고, 마왕을 쓰러뜨리면 끝이에요.</p>
+      <a class="btn" href="play.html">▶ 지금 플레이</a>
+      <div class="meta"><span>플레이 시간 <b>약 90분</b></span><span>검 <b>10단계</b> 진화</span><span>보스 <b>5마리</b></span><span>진행 <b>자동 저장</b></span></div>
+    </div>
+    <div class="frame"><img src="assets/shot-play.png" width="1280" height="678" alt="게임 화면: 왼쪽 대장간에서 +16 번개의 검 강화에 성공하고, 오른쪽 사냥터에 슬라임이 있다"></div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <h2>녹슨 검에서 전설의 검까지</h2>
+    <p class="lead">강화 단계가 오를 때마다 검의 이름과 모습이 바뀌어요. 높은 단계일수록 검이 커지고, 불꽃과 서리, 번개가 감돌아요.</p>
+    <div class="swords"><img class="px" src="assets/swords.png" width="1080" height="436" alt="검 10종: 녹슨 검부터 전설의 검까지"></div>
+    <ol class="tiers">
+      <li><span>+0</span>녹슨 검</li><li><span>+3</span>철검</li><li><span>+6</span>강철 검</li><li><span>+8</span>은빛 검</li><li><span>+11</span>불꽃의 검</li>
+      <li><span>+14</span>서리의 검</li><li><span>+16</span>번개의 검</li><li><span>+18</span>용살검</li><li><span>+20</span>천공의 검</li><li><span>+22</span>전설의 검</li>
+    </ol>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>플레이 방법</h2>
+    <div class="how">
+      <div><h3>사냥</h3><p>사냥터의 몬스터를 클릭하면 공격해요. 처치하면 골드가 들어오고, 자동 공격을 사 두면 손을 놓아도 싸워요.</p></div>
+      <div><h3>강화</h3><p>골드로 검을 강화해요. 누르기 전에 성공·하락·파괴 확률이 다 보여요. 데미지 숫자는 만에서 억, 조까지 커져요.</p></div>
+      <div><h3>보스</h3><p>10스테이지마다 보스가 30초 안에 잡으라고 기다려요. 못 잡으면 검을 더 키워서 다시 도전하세요.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="frame"><img src="assets/shot-destroy.png" width="1280" height="685" alt="강화 실패로 검이 산산조각 나고 파편 69개를 얻는 장면"></div>
+    <div>
+      <h2>망치질은 도박이에요</h2>
+      <p class="lead">높이 올라갈수록 성공률은 떨어지고, 검이 부서질 수도 있어요.</p>
+      <div class="odds" aria-label="+16 강화 확률 예시">
+        <div><small>성공</small><strong class="ok">74.5%</strong></div>
+        <div><small>하락</small><strong class="down">14.8%</strong></div>
+        <div><small>파괴</small><strong class="bad">10.7%</strong></div>
+      </div>
+      <p class="note">+16 번개의 검을 강화할 때의 확률 예시</p>
+      <ul class="facts">
+        <li><b>부서져도 남는 게 있어요.</b> 높은 단계에서 부서질수록 파편을 많이 줘요.</li>
+        <li><b>파편 상점</b>에서 파괴 방지권, 공격력, 골드, 행운을 사요. 이건 검이 부서져도 사라지지 않아요.</li>
+        <li><b>추천 버튼</b>을 누르면 지금 검으로 사냥하기 좋은 스테이지로 바로 내려가요.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>다섯 구역, 다섯 보스</h2>
+    <p class="lead">초원의 슬라임부터 동굴, 묘지, 화산을 지나 마왕성까지. 구역마다 배경과 몬스터가 바뀌고, 마지막에는 마왕이 기다려요.</p>
+    <div class="mobs" style="margin-top:32px"><img class="px" src="assets/monsters.png" width="780" height="650" alt="몬스터 5종과 보스 5종: 슬라임 여왕, 흡혈 박쥐 군주, 해골 왕, 용암 거인, 마왕"></div>
+  </div>
+</section>
+
+<section class="band end">
+  <div class="wrap">
+    <h2>전설의 대장장이가 되어 보세요</h2>
+    <p class="lead">마왕을 쓰러뜨리면 플레이 시간, 강화 시도, 파괴 횟수가 기록된 엔딩이 나와요. 진행은 브라우저에 자동으로 저장돼서 나눠서 해도 괜찮아요.</p>
+    <div class="frame"><img src="assets/shot-ending.png" width="480" height="370" alt="엔딩 화면: 전설의 대장장이"></div>
+    <a class="btn" href="play.html">▶ 지금 플레이</a>
+  </div>
+</section>
+
+<footer>
+  PC 브라우저 권장 · 소리는 게임 안 오른쪽 위 버튼으로 켤 수 있어요 · <a href="https://github.com/DaeWoong121/sword-game">GitHub</a>
+</footer>
+
+<script>
+{
+  const box = document.getElementById('embers');
+  if (box && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    box.innerHTML = Array.from({length: 26}, () => {
+      const l = Math.random() * 100, d = 6 + Math.random() * 8, delay = -Math.random() * 14, dx = (Math.random() * 120 - 60) + 'px', s = Math.random() < .3 ? 6 : 4;
+      return `<i style="left:${l}%;width:${s}px;height:${s}px;animation-duration:${d}s;animation-delay:${delay}s;--dx:${dx}"></i>`;
+    }).join('');
+  }
+}
+</script>
+</body>
+</html>

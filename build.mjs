@@ -75,6 +75,7 @@ export function build(root) {
   const html = tpl.replace('/*APP*/', () => code);
   mkdirSync(join(root, 'dist'), { recursive: true });
   writeFileSync(join(root, 'dist', 'index.html'), html);
+  writeFileSync(join(root, 'play.html'), html); // GitHub Pages: the game page next to the landing page
   return html.length;
 }
 
