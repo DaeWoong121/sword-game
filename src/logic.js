@@ -173,6 +173,21 @@ export function setStage(state, n) {
   return true;
 }
 
+// Clicks (no crit) a normal monster of `stage` takes at the current sword.
+export function hitsToKill(state, stage) {
+  return monsterHp(stage, false) / clickDamage(state);
+}
+export const RECOMMEND_HITS = 5;
+// Recommended farming stage: the highest reached stage whose normal monster
+// dies in <= RECOMMEND_HITS clicks (at least 1). The UI's 추천 button and the
+// balance sim both use this rule.
+export function recommendedStage(state) {
+  for (let st = Math.min(STAGES, state.maxStage || 1); st > 1; st--) {
+    if (hitsToKill(state, st) <= RECOMMEND_HITS) return st;
+  }
+  return 1;
+}
+
 // Shard shop. Returns false (state untouched) if unknown, maxed/full, or too few shards.
 export function buyShop(state, id) {
   const item = SHOP.find((x) => x.id === id);

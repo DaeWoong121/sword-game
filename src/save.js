@@ -1,4 +1,5 @@
 import { newState } from './logic.js';
+import { STAGES, MAX_LV } from './balance.js';
 
 export const SAVE_KEY = 'swordforge.v1';
 
@@ -36,6 +37,11 @@ export function deserialize(str) {
       out[k] = merge(def, v);
     }
   }
+  const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(v)));
+  out.stage = clampInt(out.stage, 1, STAGES);
+  out.maxStage = clampInt(out.maxStage, 1, STAGES);
+  out.lv = clampInt(out.lv, 0, MAX_LV);
+  out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
   return out;
 }
