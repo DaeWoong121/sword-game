@@ -5,20 +5,20 @@ export const SWORDS = [
   { minLv: 0,  name: '녹슨 검',       spriteId: 'sword0' },
   { minLv: 3,  name: '철검',          spriteId: 'sword1' },
   { minLv: 6,  name: '강철 검',       spriteId: 'sword2' },
-  { minLv: 9,  name: '은빛 검',       spriteId: 'sword3' },
-  { minLv: 12, name: '불꽃의 검',     spriteId: 'sword4' },
-  { minLv: 15, name: '서리의 검',     spriteId: 'sword5' },
-  { minLv: 18, name: '번개의 검',     spriteId: 'sword6' },
-  { minLv: 20, name: '용살검',        spriteId: 'sword7' },
-  { minLv: 22, name: '천공의 검',     spriteId: 'sword8' },
-  { minLv: 24, name: '전설의 검',     spriteId: 'sword9' },
+  { minLv: 8,  name: '은빛 검',       spriteId: 'sword3' },
+  { minLv: 11, name: '불꽃의 검',     spriteId: 'sword4' },
+  { minLv: 14, name: '서리의 검',     spriteId: 'sword5' },
+  { minLv: 16, name: '번개의 검',     spriteId: 'sword6' },
+  { minLv: 18, name: '용살검',        spriteId: 'sword7' },
+  { minLv: 20, name: '천공의 검',     spriteId: 'sword8' },
+  { minLv: 22, name: '전설의 검',     spriteId: 'sword9' },
 ];
 
-// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed, rising with level.
+// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed (3% rising to an 11% cap at +17).
 export function enhanceOdds(lv) {
   if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
   const success = Math.max(0.4, 1 - 0.025 * (lv - 1));
-  const destroy = lv < 7 ? 0 : 0.02 + 0.008 * (lv - 7);
+  const destroy = lv < 7 ? 0 : Math.min(0.11, 0.03 + 0.008 * (lv - 7));
   const down = 1 - success - destroy;
   return { success, down, destroy };
 }
@@ -26,9 +26,11 @@ export function enhanceOdds(lv) {
 // Cost grows a bit over 2x per level (steeper early). Because it outpaces the
 // gold of the zone you farm in, rebuilding after a destroy costs about one
 // zone's worth of the time already spent, never a full restart.
-export function enhanceCost(lv) { return Math.round(66 * Math.pow(lv + 1, 2) * Math.pow(2, lv)); }
+export function enhanceCost(lv) { return Math.round(85 * Math.pow(lv + 1, 2) * Math.pow(2, lv)); }
 
-export function swordAtk(lv) { return Math.round(5 * Math.pow(3, lv)); }
+// Modest per-level growth (x1.32): a +0 sword must still be able to kill the
+// normal monsters of whatever stage it was destroyed at (no stage regression).
+export function swordAtk(lv) { return Math.round(10 * Math.pow(1.32, lv)); }
 
 export function shardsOnDestroy(lv) { return lv < 6 ? 0 : Math.floor(Math.pow(lv - 5, 1.5)); }
 
@@ -40,14 +42,14 @@ export const CLICK_MULT = 1;
 export const CRIT_CHANCE = 0.15;
 export const CRIT_MULT = 3;
 
-// Normal monsters scale gently so a freshly destroyed +0 sword can still farm
-// any stage (stage 50 ≈ 30 s per kill at +0); each boss is a wall tuned to a
-// sword level: BOSS_GATE[k] is the level the stage 10(k+1) boss expects.
-// Gold grows ~1.49x per stage; the gate levels set the pace (sim: ~90 min).
+// Normal monsters take ~3-5 hits for a sword at the zone's expected level, yet a
+// freshly destroyed +0 sword can still farm (stage 50 ≈ 45 s per kill at +0).
+// Each boss is a wall tuned to a sword level: BOSS_GATE[k] is the level the
+// stage 10(k+1) boss expects. Gold grows ~1.49x per stage (sim: ~90 min).
 export const BOSS_GATE = [5, 10, 15, 19.5, 24];
 export const BOSS_HITS = 150; // boss hp = swordAtk(gate) * BOSS_HITS * 1.25^k
 export function monsterHp(stage, isBoss) {
-  const hp = 20 * Math.pow(1.08, stage - 1);
+  const hp = 30 * Math.pow(1.095, stage - 1) * Math.pow(1.0006, (stage - 1) ** 2);
   if (!isBoss) return Math.round(hp);
   const k = Math.max(0, Math.min(BOSS_GATE.length - 1, Math.floor(stage / 10) - 1));
   return Math.round(Math.max(hp * 10, swordAtk(BOSS_GATE[k]) * BOSS_HITS * Math.pow(1.25, k)));
