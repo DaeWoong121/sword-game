@@ -7,7 +7,7 @@ export function newState() {
     gold: 0, shards: 0, lv: 0, bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },
     shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
-    autoLv: 0, autoAcc: 0, stage: 1, kills: 0, monster: null, playTime: 0,
+    autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null, playTime: 0,
     stats: { enhances: 0, destroys: 0, bosses: 0 },
     cleared: false, version: 1,
   };
@@ -72,6 +72,13 @@ function failBoss(state, events) {
   events.push({ type: 'bossFail' });
 }
 
+function advanceStage(state, events) {
+  state.stage++;
+  state.kills = 0;
+  if (state.stage > (state.maxStage || 1)) state.maxStage = state.stage;
+  events.push({ type: 'stage', stage: state.stage });
+}
+
 function kill(state, events) {
   const m = state.monster;
   const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold));
@@ -84,16 +91,12 @@ function kill(state, events) {
       state.cleared = true;
       events.push({ type: 'ending' });
     } else {
-      state.stage++;
-      state.kills = 0;
-      events.push({ type: 'stage', stage: state.stage });
+      advanceStage(state, events);
     }
   } else {
     state.kills++;
     if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0) {
-      state.stage++;
-      state.kills = 0;
-      events.push({ type: 'stage', stage: state.stage });
+      advanceStage(state, events);
     }
   }
   return gold;
@@ -150,6 +153,17 @@ export function buyAuto(state) {
 export function retreat(state) {
   if (!state.monster || !state.monster.isBoss) return false;
   failBoss(state, []);
+  return true;
+}
+
+// Stage select: move to any reached stage (1..maxStage). Not during a boss
+// fight or after the ending. Kills reset and a normal monster spawns.
+export function setStage(state, n) {
+  if (state.cleared || !Number.isInteger(n) || n < 1 || n > (state.maxStage || 1)) return false;
+  if (state.monster && state.monster.isBoss) return false;
+  state.stage = n;
+  state.kills = 0;
+  spawnMonster(state);
   return true;
 }
 

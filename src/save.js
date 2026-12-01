@@ -36,6 +36,7 @@ export function deserialize(str) {
       out[k] = merge(def, v);
     }
   }
+  if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
   return out;
 }
 
