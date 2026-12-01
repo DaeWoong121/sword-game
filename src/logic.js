@@ -1,11 +1,12 @@
 import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
-  monsterHp, monsterGold, autoCost, autoRate, swordAtk } from './balance.js';
+  monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP } from './balance.js';
 
 export function newState() {
   return {
     gold: 0, shards: 0, lv: 0, bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },
+    shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
     autoLv: 0, autoAcc: 0, stage: 1, kills: 0, monster: null, playTime: 0,
     stats: { enhances: 0, destroys: 0, bosses: 0 },
     cleared: false, version: 1,
@@ -149,5 +150,19 @@ export function buyAuto(state) {
 export function retreat(state) {
   if (!state.monster || !state.monster.isBoss) return false;
   failBoss(state, []);
+  return true;
+}
+
+// Shard shop. Returns false (state untouched) if unknown, maxed/full, or too few shards.
+export function buyShop(state, id) {
+  const item = SHOP.find((x) => x.id === id);
+  if (!item) return false;
+  if (id === 'protect' ? state.protect >= item.max : state.shopLv[id] >= item.max) return false;
+  const cost = item.cost(state.shopLv[id]);
+  if (state.shards < cost) return false;
+  state.shards -= cost;
+  state.shopLv[id]++;
+  if (id === 'protect') state.protect++;
+  else state.perm[id] += item.gain;
   return true;
 }

@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SHOP } from '../src/balance.js';
+import { newState, buyShop, tryEnhance } from '../src/logic.js';
+import { serialize, deserialize, saveToStorage, loadFromStorage } from '../src/save.js';
+
+const shop = (id) => SHOP.find((x) => x.id === id);
+
+test('SHOP has four entries with Korean names', () => {
+  assert.deepEqual(SHOP.map((x) => x.id), ['protect', 'atk', 'gold', 'luck']);
+  for (const x of SHOP) { assert.ok(x.name && x.desc); assert.ok(x.cost(0) > 0); assert.ok(x.cost(3) > x.cost(0)); }
+});
+test('buyShop spends shards and raises perm', () => {
+  const s = newState(); s.shards = 1e6;
+  const c = shop('atk').cost(0);
+  assert.equal(buyShop(s, 'atk'), true);
+  assert.equal(s.shards, 1e6 - c);
+  assert.equal(s.perm.atk, shop('atk').gain);
+  assert.equal(s.shopLv.atk, 1);
+  buyShop(s, 'gold'); assert.equal(s.perm.gold, shop('gold').gain);
+  buyShop(s, 'luck'); assert.equal(s.perm.luck, shop('luck').gain);
+  buyShop(s, 'protect'); assert.equal(s.protect, 1);
+});
+test('buyShop with too few shards changes nothing', () => {
+  const s = newState(); s.shards = shop('atk').cost(0) - 1;
+  const before = structuredClone(s);
+  assert.equal(buyShop(s, 'atk'), false);
+  assert.deepEqual(s, before);
+  assert.equal(buyShop(s, 'nope'), false);
+});
+test('buyShop respects max', () => {
+  const s = newState(); s.shards = 1e12;
+  for (let i = 0; i < shop('luck').max; i++) assert.equal(buyShop(s, 'luck'), true);
+  const before = structuredClone(s);
+  assert.equal(buyShop(s, 'luck'), false);
+  assert.deepEqual(s, before);
+  for (let i = 0; i < shop('protect').max; i++) assert.equal(buyShop(s, 'protect'), true);
+  assert.equal(buyShop(s, 'protect'), false);
+  assert.equal(s.protect, shop('protect').max);
+});
+test('perm, shopLv and shards survive destruction', () => {
+  const s = newState(); s.shards = 1e6; buyShop(s, 'atk'); buyShop(s, 'luck');
+  s.gold = 1e12; s.lv = 15; s.perm.luck = 0;
+  const perm = structuredClone(s.perm), shopLv = structuredClone(s.shopLv);
+  const r = tryEnhance(s, () => 0.9999);
+  assert.equal(r.result, 'destroy');
+  assert.deepEqual(s.perm, perm); assert.deepEqual(s.shopLv, shopLv); assert.ok(s.shards > 0);
+});
+
+test('roundtrip', () => { const s = newState(); s.gold = 123; s.lv = 7; s.monster = { hp: 5, maxHp: 9, isBoss: false, timer: 0 }; assert.deepEqual(deserialize(serialize(s)), s); });
+test('corrupt json gives new game', () => assert.deepEqual(deserialize('{oops'), newState()));
+test('non-object json gives new game', () => { for (const j of ['null', '5', '"x"', '[]']) assert.deepEqual(deserialize(j), newState()); });
+test('wrong version gives new game', () => {
+  assert.deepEqual(deserialize(JSON.stringify({ version: 2, gold: 5 })), newState());
+  assert.deepEqual(deserialize(JSON.stringify({ gold: 5 })), newState());
+});
+test('missing fields filled with defaults', () => {
+  const d = deserialize(JSON.stringify({ version: 1, gold: 5 }));
+  assert.equal(d.gold, 5); assert.equal(d.lv, 0);
+  assert.deepEqual(d.perm, newState().perm);
+  assert.deepEqual(d.shopLv, newState().shopLv);
+});
+test('invalid field types fall back to defaults', () => {
+  const d = deserialize(JSON.stringify({ version: 1, gold: 'x', lv: null, shards: 7, perm: { atk: 'a', gold: 0.4, bogus: 1 }, stats: 3, monster: { hp: 'x' }, cleared: 'yes', evil: 1 }));
+  const n = newState();
+  assert.equal(d.gold, 0); assert.equal(d.lv, 0); assert.equal(d.shards, 7);
+  assert.equal(d.perm.atk, 0); assert.equal(d.perm.gold, 0.4); assert.equal('bogus' in d.perm, false);
+  assert.deepEqual(d.stats, n.stats); assert.equal(d.monster, null); assert.equal(d.cleared, false);
+  assert.equal('evil' in d, false);
+});
+test('storage roundtrip and throwing storage', (t) => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const set = (v) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; });
+  const mem = {}; set({ getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; } });
+  const s = newState(); s.gold = 9;
+  assert.equal(saveToStorage(s), true); assert.ok('swordforge.v1' in mem);
+  assert.deepEqual(loadFromStorage(), s);
+  mem['swordforge.v1'] = undefined; delete mem['swordforge.v1'];
+  assert.deepEqual(loadFromStorage(), newState());
+  set({ getItem() { throw 1; }, setItem() { throw 1; } });
+  assert.equal(saveToStorage(newState()), false);
+  assert.deepEqual(loadFromStorage(), newState());
+});

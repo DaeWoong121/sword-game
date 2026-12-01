@@ -48,3 +48,17 @@ export function monsterGold(stage, isBoss) {
 export function autoCost(autoLv) { return Math.round(50 * Math.pow(1.5, autoLv)); }
 // attacks per second; 0 when no auto upgrades
 export function autoRate(autoLv) { return autoLv <= 0 ? 0 : 1 + 0.05 * (autoLv - 1); }
+
+// ---- Shard shop (provisional; Task 4 tunes) ----
+// cost(level): level = number of purchases so far. gain: effect per purchase.
+// protect: max = tickets HELD at once; others: max = purchases.
+export const SHOP = [
+  { id: 'protect', name: '파괴 방지권', desc: '파괴될 때 1회 막아 줍니다 (최대 3장 보유)',
+    cost: (n) => Math.round(8 * Math.pow(1.15, n)), max: 3 },
+  { id: 'atk', name: '날카로움', desc: '공격력 +25%', gain: 0.25,
+    cost: (n) => Math.round(5 * Math.pow(1.35, n)), max: 20 },
+  { id: 'gold', name: '황금 손', desc: '골드 획득 +20%', gain: 0.2,
+    cost: (n) => Math.round(5 * Math.pow(1.35, n)), max: 20 },
+  { id: 'luck', name: '행운', desc: '강화 성공 확률 +1%p', gain: 0.01,
+    cost: (n) => Math.round(10 * Math.pow(1.5, n)), max: 10 },
+];
