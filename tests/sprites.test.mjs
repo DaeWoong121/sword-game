@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { SWORDS } from '../src/balance.js';
 import { SPRITES, MONSTERS, monsterSpriteId } from '../src/sprites.js';
-import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H } from '../src/render.js';
+import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX } from '../src/render.js';
 
 const opaque = (s) => s.rows.reduce((n, r) => n + [...r].filter((c) => c !== '.').length, 0);
 
@@ -103,4 +103,49 @@ test('top-level identifiers are unique across all src files', () => {
       seen.set(m[1], f);
     }
   }
+});
+
+test('floating texts are capped, oldest dropped', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  for (let i = 0; i < TEXT_MAX + 10; i++) r.fx.damage(1000 + i, false);
+  const t = r.fx.textsSnapshot();
+  assert.equal(t.length, TEXT_MAX);
+  assert.equal(t[t.length - 1].text, (1000 + TEXT_MAX + 9).toLocaleString('en-US'));
+  assert.ok(!t.some((x) => x.text === '1,000'), 'oldest dropped');
+});
+
+test('successive damage numbers fan out (no two consecutive at the same spot)', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  for (let i = 0; i < 9; i++) r.fx.damage(5000, false);
+  const t = r.fx.textsSnapshot();
+  const spots = new Set(t.map((x) => x.x + ',' + x.y));
+  assert.equal(spots.size, 9);
+  r.fx.damage(5000, true);
+  assert.equal(r.fx.textsSnapshot().at(-1).z, 2, 'crit draws on top');
+});
+
+test('slot texts replace each other (sword results, gold, shatter once)', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  r.fx.success(5); r.fx.down(4); r.fx.protect(); r.fx.success(6);
+  let sw = r.fx.textsSnapshot().filter((x) => x.slot === 'sword');
+  assert.equal(sw.length, 1);
+  assert.match(sw[0].text, /\+6/);
+  r.fx.shatter('sword3');
+  sw = r.fx.textsSnapshot().filter((x) => x.slot === 'sword');
+  assert.deepEqual(sw.map((x) => x.text), ['파괴!']);
+  r.fx.kill(false, 10); r.fx.kill(false, 20);
+  const gold = r.fx.textsSnapshot().filter((x) => x.slot === 'gold');
+  assert.deepEqual(gold.map((x) => x.text), ['+20G']);
+  r.fx.floatText(1, 1, 'a', { slot: 'banner' }); r.fx.floatText(1, 1, 'b', { slot: 'banner' }); r.fx.floatText(1, 1, 'c');
+  assert.deepEqual(r.fx.textsSnapshot().filter((x) => x.slot === 'banner').map((x) => x.text), ['b']);
+});
+
+test('kill gold text sits above the damage band', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  for (let i = 0; i < 6; i++) r.fx.damage(5000, false);
+  r.fx.kill(false, 7);
+  const t = r.fx.textsSnapshot();
+  const g = t.find((x) => x.slot === 'gold');
+  const minDmgY = Math.min(...t.filter((x) => !x.slot).map((x) => x.y));
+  assert.ok(g.y < minDmgY, `gold y ${g.y} < damage y ${minDmgY}`);
 });

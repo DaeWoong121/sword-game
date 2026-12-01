@@ -15,6 +15,10 @@ const RND_OUT = '#141018';
 const RND_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const RND_RAINBOW = ['#ff5a6a', '#ffa03a', '#ffe84a', '#5aff8a', '#4ab8ff', '#b46aff'];
 const RND_FONT = 'monospace';
+export const TEXT_MAX = 24; // live floating texts; the oldest is dropped beyond this
+// damage number lanes: successive hits fan out instead of stacking (x offset, y step)
+const RND_LANES = [[-56, 0], [0, 20], [56, 40], [56, 0], [-56, 20], [0, 40], [0, 0], [56, 20], [-56, 40]];
+const RND_CRIT_LANES = [-60, 60]; // crits sit left/right of the centred kill-gold text
 
 // Per sword tier: glow colour (pulsing pixel halo), particle aura, extras.
 const RND_TIER = [
@@ -250,6 +254,7 @@ export function createRenderer(canvas) {
 
   const parts = [];      // pixel particles
   const texts = [];      // floating texts
+  let lane = 0, critLane = 0; // rotating damage-number lanes
   const rings = [];      // expanding shockwave rings
   const bolts = [];      // short-lived lightning polylines
   const fl = { a: 0, t0: 0, dur: 0, color: '#fff' };
@@ -283,16 +288,27 @@ export function createRenderer(canvas) {
           Math.random() < 0.25 ? 4 : 2, speed * 2.2, 1.5);
       }
     },
+    // opts.slot: a live text in the same slot is replaced instead of stacked.
+    // opts.z: draw layer (higher on top; crits use 2).
     floatText(x, y, text, opts = {}) {
+      if (opts.slot) for (let i = texts.length - 1; i >= 0; i--) if (texts[i].slot === opts.slot) texts.splice(i, 1);
       texts.push({ x, y, text: String(text), color: opts.color || '#ffffff', size: opts.size || 12,
-        life: opts.life || 0.9, t0: now, pop: !!opts.crit || !!opts.pop, rise: opts.rise == null ? 26 : opts.rise });
+        life: opts.life || 0.9, t0: now, pop: !!opts.crit || !!opts.pop, rise: opts.rise == null ? 26 : opts.rise,
+        slot: opts.slot || null, z: opts.z || (opts.crit ? 2 : 0) });
+      if (texts.length > TEXT_MAX) texts.splice(0, texts.length - TEXT_MAX);
     },
+    textsSnapshot() { return texts.map((t) => ({ text: t.text, slot: t.slot, x: t.x, y: t.y, z: t.z })); },
     damage(dmg, crit) {
       const L = rnd_monsterLayout(mon.id);
-      const x = MONSTER_POS.x + (Math.random() - 0.5) * Math.min(L.w, 70);
-      const y = Math.max(40, L.y + 10 + (Math.random() - 0.5) * 12);
-      if (crit) fx.floatText(x, y, formatNum(dmg) + '!', { color: '#ffe84a', size: 18, crit: true, rise: 34, life: 1.0 });
-      else fx.floatText(x, y, formatNum(dmg), { color: '#ffffff', size: 12 });
+      const top = Math.max(50, L.y);
+      if (crit) { // own band just above the normal numbers, alternating sides, drawn on top
+        const x = Math.max(290, Math.min(VIEW_W - 44, MONSTER_POS.x + RND_CRIT_LANES[critLane++ % RND_CRIT_LANES.length]));
+        fx.floatText(x, top - 2, formatNum(dmg) + '!', { color: '#ffe84a', size: 18, crit: true, rise: 26, life: 1.1, z: 2 });
+      } else {
+        const [lx, ly] = RND_LANES[lane++ % RND_LANES.length];
+        const x = Math.max(280, Math.min(VIEW_W - 34, MONSTER_POS.x + lx));
+        fx.floatText(x, top + 18 + ly, formatNum(dmg), { color: '#ffffff', size: 12, rise: 14, life: 0.8 });
+      }
     },
     hitMonster() {
       mon.hitT = now;
@@ -310,7 +326,9 @@ export function createRenderer(canvas) {
         part(px, py, dx / d * v, dy / d * v - 60, p.c, 0.5 + Math.random() * 0.5, 2, 260, 1);
       }
       fx.burst(MONSTER_POS.x, L.y + L.h / 2, ['#ffe84a', '#ffd23a', '#fff6c0'], isBoss ? 40 : 12, isBoss ? 160 : 90);
-      if (gold != null) fx.floatText(MONSTER_POS.x, L.y - 4, '+' + formatNum(gold) + 'G', { color: '#ffd23a', size: isBoss ? 16 : 11, pop: isBoss });
+      // gold sits above the damage band and replaces the previous kill's gold
+      if (gold != null) fx.floatText(MONSTER_POS.x, Math.max(30, Math.max(50, L.y) - 24), '+' + formatNum(gold) + 'G',
+        { color: '#ffd23a', size: isBoss ? 16 : 12, pop: true, rise: 12, life: 1.0, slot: 'gold', z: 1 });
       if (isBoss) { fx.flash(0.8, '#fff6c0'); fx.shake(1.5); rings.push({ x: MONSTER_POS.x, y: L.y + L.h / 2, t0: now, dur: 0.6, r: 90, color: '#ffe84a' }); }
       mon.ref = undefined; // hide the corpse until the next spawn
     },
@@ -322,17 +340,17 @@ export function createRenderer(canvas) {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.45 + lv * 0.01, r: 40 + lv * 3, color: pick(col) });
       if (big) { fx.flash(1.2, '#ffffff'); fx.shake(0.8); rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now + 0.08, dur: 0.8, r: 230, color: '#ffffff' }); }
       sword.flashT = now;
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, `+${lv} 강화 성공!`, { color: big ? '#ffe84a' : '#8aff8a', size: big ? 16 : 13, pop: true, rise: 18, life: 1.2 });
+      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, `+${lv} 강화 성공!`, { color: big ? '#ffe84a' : '#8aff8a', size: big ? 16 : 13, pop: true, rise: 18, life: 1.2, slot: 'sword', z: 1 });
     },
     down(lv) {
       fx.burst(SWORD_POS.x, SWORD_POS.y + 20, ['#6a6a7a', '#4a4a5a', '#8a8a9a'], 14, 50);
       fx.shake(0.3);
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, lv == null ? '강화 하락…' : `+${lv} 하락…`, { color: '#9ab0d0', size: 13, rise: 12, life: 1.1 });
+      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, lv == null ? '강화 하락…' : `+${lv} 하락…`, { color: '#9ab0d0', size: 13, rise: 12, life: 1.1, slot: 'sword', z: 1 });
     },
     protect() {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.6, r: 60, color: '#6ad8ff' });
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#6ad8ff', '#2f6fe0'], 24, 90);
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: 14, life: 1.3 });
+      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: 14, life: 1.3, slot: 'sword', z: 1 });
     },
     shatter(spriteId) {
       const id = spriteId || sword.id || 'sword0', b = pix(id), s = SPRITES[id];
@@ -348,7 +366,7 @@ export function createRenderer(canvas) {
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#ffd23a', '#ff7a1f'], 30, 140);
       fx.shake(2); fx.flash(0.9, '#ff3a3a');
       sword.hiddenUntil = now + 1.1;
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '파괴!', { color: '#ff4a4a', size: 20, pop: true, rise: 10, life: 1.4 });
+      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '파괴!', { color: '#ff4a4a', size: 20, pop: true, rise: 10, life: 1.4, slot: 'sword', z: 1 });
     },
   };
 
@@ -677,8 +695,9 @@ export function createRenderer(canvas) {
     drawHud(c, state, box);
 
     // floating texts
-    for (const tx of texts) {
-      const k = (now - tx.t0) / tx.life;
+    const order = texts.length > 1 ? texts.slice().sort((a, b) => a.z - b.z) : texts; // stable: newer on top within a layer
+    for (const tx of order) {
+      const k = Math.max(0, (now - tx.t0) / tx.life);
       const y = Math.round(tx.y - tx.rise * (1 - Math.pow(1 - k, 2)));
       const size = tx.pop ? Math.round(tx.size * (k < 0.12 ? 1 + 0.6 * (1 - k / 0.12) : 1)) : tx.size;
       c.globalAlpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;

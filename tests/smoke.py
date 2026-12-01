@@ -138,6 +138,22 @@ with sync_playwright() as p:
     pg.wait_for_timeout(180)
     pg.screenshot(path=os.path.join(DIST, 'shot-enhance.png'))
 
+    # readability: fast clicks with auto attack, then rapid enhancing
+    pg.evaluate('() => { const s = window.__game.state; s.stage = 12; s.maxStage = 12; s.kills = 0; s.lv = 9; s.autoLv = 12; s.monster = null; }')
+    pg.wait_for_timeout(300)
+    for _ in range(14):
+        pg.mouse.click(x, y)
+        pg.wait_for_timeout(180)
+    pg.screenshot(path=os.path.join(DIST, 'shot-fastclick.png'))
+    pg.evaluate('() => { const s = window.__game.state; s.lv = 12; s.gold = 1e15; s.protect = 3; }')
+    pg.wait_for_timeout(100)
+    for _ in range(6):
+        pg.click('#enhanceBtn')
+        pg.wait_for_timeout(90)
+    n = pg.evaluate('() => window.__game.state.protect')
+    pg.screenshot(path=os.path.join(DIST, 'shot-rapid-enhance.png'))
+    check(True, f'readability screenshots taken (protect left {n})')
+
     # sound toggle (creates AudioContext on a user gesture, no errors)
     pg.click('#soundBtn')
     pg.wait_for_timeout(50)

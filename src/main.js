@@ -195,19 +195,19 @@ function main_boot() {
         case 'kill':
           fx.kill(ev.isBoss, ev.gold);
           audio.sfx('kill', ev.isBoss);
-          if (ev.isBoss) fx.floatText(MONSTER_POS.x, 92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 });
+          if (ev.isBoss) fx.floatText(MONSTER_POS.x, 92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6, slot: 'banner', z: 3 });
           break;
         case 'stage':
-          fx.floatText(MONSTER_POS.x, 70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4 });
+          fx.floatText(MONSTER_POS.x, 70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4, slot: 'banner', z: 3 });
           audio.sfx('stage');
           break;
         case 'bossFail':
-          fx.floatText(MONSTER_POS.x, 92, '시간 초과!', { color: '#ff5a5a', size: 18, pop: true, rise: 10, life: 1.6 });
+          fx.floatText(MONSTER_POS.x, 92, '시간 초과!', { color: '#ff5a5a', size: 18, pop: true, rise: 10, life: 1.6, slot: 'banner', z: 3 });
           fx.shake(0.6);
           audio.sfx('bossFail');
           break;
         case 'retreat':
-          fx.floatText(MONSTER_POS.x, 92, '후퇴…', { color: '#9ab0d0', size: 14, rise: 10, life: 1.2 });
+          fx.floatText(MONSTER_POS.x, 92, '후퇴…', { color: '#9ab0d0', size: 14, rise: 10, life: 1.2, slot: 'banner', z: 3 });
           break;
         case 'ending':
           audio.sfx('ending');
@@ -219,7 +219,7 @@ function main_boot() {
           else if (ev.result === 'protected') { fx.protect(); audio.sfx('protect'); }
           else if (ev.result === 'destroy') {
             fx.shatter(ev.oldSprite); audio.sfx('destroy');
-            if (ev.gained) fx.floatText(SWORD_POS.x, SWORD_POS.y + 34, `파편 +${ev.gained}`, { color: '#c08aff', size: 13, pop: true, rise: 14, life: 1.8 });
+            if (ev.gained) fx.floatText(SWORD_POS.x, SWORD_POS.y + 34, `파편 +${ev.gained}`, { color: '#c08aff', size: 13, pop: true, rise: 14, life: 1.8, slot: 'swordSub', z: 1 });
           }
           break;
       }
@@ -316,7 +316,7 @@ function main_boot() {
     if (!drawn) { renderer.draw(state, t); drawn = true; } // gives the renderer a time base before any fx
     const boss = !!(state.monster && state.monster.isBoss);
     if (boss && !wasBoss) {
-      fx.floatText(MONSTER_POS.x, 70, '보스 등장!', { color: '#ff5a5a', size: 18, pop: true, rise: 6, life: 1.6 });
+      fx.floatText(MONSTER_POS.x, 70, '보스 등장!', { color: '#ff5a5a', size: 18, pop: true, rise: 6, life: 1.6, slot: 'banner', z: 3 });
       fx.shake(0.8);
       audio.sfx('boss');
     }
