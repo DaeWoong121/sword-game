@@ -19,6 +19,15 @@ export function swordOf(lv) {
   return found;
 }
 
+// Odds for the next attempt with the luck upgrade applied (used by tryEnhance and the UI).
+export function effectiveOdds(state) {
+  const o = enhanceOdds(state.lv);
+  const luck = state.perm.luck || 0;
+  const success = Math.min(1, o.success + luck);
+  const destroy = Math.min(1 - success, Math.max(0, o.destroy - luck));
+  return { success, down: Math.max(0, 1 - success - destroy), destroy };
+}
+
 export function tryEnhance(state, rng) {
   if (state.lv >= MAX_LV) return { result: 'max', lv: state.lv };
   const cost = enhanceCost(state.lv);
@@ -26,17 +35,14 @@ export function tryEnhance(state, rng) {
   state.gold -= cost;
   state.stats.enhances++;
 
-  const o = enhanceOdds(state.lv);
-  const luck = state.perm.luck || 0;
-  const success = Math.min(1, o.success + luck);
-  const destroy = Math.max(0, o.destroy - luck);
+  const { success, destroy } = effectiveOdds(state);
   const r = rng();
   let result;
   if (r < success) {
     result = 'success';
     state.lv++;
     if (state.lv > state.bestLv) state.bestLv = state.lv;
-  } else if (r < Math.min(1, 1 - destroy)) {
+  } else if (r < 1 - destroy) {
     result = 'down';
     state.lv--;
   } else if (state.protect > 0) {

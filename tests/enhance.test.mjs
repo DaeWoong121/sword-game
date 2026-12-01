@@ -22,3 +22,20 @@ test('luck shifts success up and destroy down, never below 0', () => {
   assert.notEqual(tryEnhance(s,()=>1-o.destroy/2).result,'destroy');
 });
 test('rng is deterministic and in [0,1)', async () => { const { makeRng }=await import('../src/rng.js'); const a=makeRng(7), b=makeRng(7); for(let i=0;i<100;i++){ const x=a(); assert.equal(x,b()); assert.ok(x>=0&&x<1);} });
+
+test('effectiveOdds applies luck exactly as tryEnhance and sums to 1', async () => {
+  const { effectiveOdds } = await import('../src/logic.js');
+  for (const luck of [0, 0.03, 0.1]) for (let lv = 0; lv < MAX_LV; lv++) {
+    const s = newState(); s.lv = lv; s.perm.luck = luck;
+    const e = effectiveOdds(s), o = enhanceOdds(lv);
+    assert.ok(Math.abs(e.success + e.down + e.destroy - 1) < 1e-9);
+    assert.ok(e.down >= 0 && e.destroy >= 0 && e.success <= 1);
+    assert.ok(Math.abs(e.success - Math.min(1, o.success + luck)) < 1e-12);
+    // boundary checks against tryEnhance outcomes
+    const run = (r) => { const t = newState(); t.lv = lv; t.perm.luck = luck; t.gold = 1e30; return tryEnhance(t, () => r).result; };
+    if (e.success < 1) assert.notEqual(run(e.success + 1e-9), 'success');
+    assert.equal(run(Math.max(0, e.success - 1e-9)), 'success');
+    if (e.destroy > 0) assert.equal(run(1 - e.destroy / 2), 'destroy');
+    if (e.down > 0) assert.equal(run(e.success + e.down / 2), 'down');
+  }
+});
