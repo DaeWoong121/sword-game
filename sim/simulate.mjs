@@ -1,18 +1,19 @@
 // Balance simulator: plays 200 seeds with a fixed "reasonable player" policy and
 // prints summary stats. Run: npm run sim
 import { makeRng } from '../src/rng.js';
-import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, swordOf } from '../src/logic.js';
-import { enhanceOdds, enhanceCost, autoCost, SWORDS, SHOP, MAX_LV, STAGES, KILLS_PER_STAGE } from '../src/balance.js';
+import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, swordOf, clickDamage, autoDps } from '../src/logic.js';
+import { enhanceCost, autoCost, SWORDS, SHOP, MAX_LV, BOSS_TIME, CRIT_CHANCE, CRIT_MULT } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
-const SEEDS = 200;
+const SEEDS = Number(process.env.SIM_SEEDS) || 200;
+// SIM_SMART=1: off-spec variant that only fights a boss it can expect to beat (for comparison).
+const SMART = process.env.SIM_SMART === '1';
 const CAP_MIN = 300;
 const DT = 0.1;
 const CLICK_EVERY = 0.2;   // 5 clicks/s
 const REACT = 0.3;         // at most one purchase/enhance per 0.3 s
 const MILESTONES = [10, 20, 30, 40, 50];
 const SHARD_ORDER = ['protect', 'atk', 'luck', 'gold'];
-const PROTECT_MAX = SHOP.find((x) => x.id === 'protect').max;
 const shopItem = (id) => SHOP.find((x) => x.id === id);
 
 function canBuyShop(s, id) {
@@ -31,7 +32,7 @@ function act(s, rng, p) {
       // risky enhance: protect ticket preferred (bought above if affordable)
       const r = tryEnhance(s, rng);
       if (r.result === 'success') p.gate = true;
-      if (r.result === 'destroy') p.destroyLvs.push(p.prevLv);
+      if (r.result === 'destroy') { p.destroyLvs.push(p.prevLv); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
       return true;
     }
   }
@@ -43,16 +44,20 @@ function act(s, rng, p) {
 function runSeed(seed) {
   const rng = makeRng(seed);
   const s = newState();
-  const p = { gate: true, destroyLvs: [], prevLv: 0 };
+  const p = { gate: true, destroyLvs: [], prevLv: 0, destroyZone: [0, 0, 0, 0, 0], bossTries: 0 };
   const reach = {};
   const tierAt = { [swordOf(0).spriteId]: 0 };
   let nextClick = 0, nextAct = 0, maxHit = 0;
-  const dmg = { click: [0, 0], auto: [0, 0] }; // [first half(<45m), second half]
+  const dmg = { click: [0, 0, 0, 0, 0, 0], auto: [0, 0, 0, 0, 0, 0] }; // 15-min windows, last = 75m+
   const capT = CAP_MIN * 60;
   while (!s.cleared && s.playTime < capT) {
     const t = s.playTime;
-    const half = t < 45 * 60 ? 0 : 1;
+    const half = Math.min(5, Math.floor(t / 900));
     // boss gating: after a failed boss, farm until an enhance success
+    if (SMART && s.monster && s.monster.isBoss && s.monster.hp === s.monster.maxHp) {
+      const dps = (5 * clickDamage(s) + autoDps(s)) * (1 + CRIT_CHANCE * (CRIT_MULT - 1));
+      p.gate = dps * BOSS_TIME * 0.9 >= s.monster.maxHp;
+    }
     if (s.monster && s.monster.isBoss && !p.gate) retreat(s);
     if (t >= nextAct - 1e-9) {
       p.prevLv = s.lv;
@@ -73,11 +78,11 @@ function runSeed(seed) {
     for (const e of evs) {
       if (e.type === 'hit') { dmg.auto[half] += e.dmg; if (e.dmg > maxHit) maxHit = e.dmg; }
       else if (e.type === 'stage') reach[e.stage] ??= s.playTime;
-      else if (e.type === 'bossFail') p.gate = false;
+      else if (e.type === 'bossFail') { p.gate = false; p.bossTries++; }
     }
   }
   return { seed, done: s.cleared, time: s.playTime / 60, destroys: s.stats.destroys, bestLv: s.bestLv,
-    enhances: s.stats.enhances, reach, tierAt, maxHit, dmg, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs };
+    enhances: s.stats.enhances, reach, tierAt, maxHit, dmg, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs, destroyZone: p.destroyZone, bossFails: p.bossTries };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
@@ -91,11 +96,11 @@ const times = done.map((r) => r.time);
 const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
 const out = [];
-out.push(`# Sword Forge balance sim (${SEEDS} seeds, cap ${CAP_MIN} min)`);
+out.push(`# Sword Forge balance sim (${SEEDS} seeds, cap ${CAP_MIN} min${SMART ? ', SMART boss policy (off-spec)' : ''})`);
 out.push('');
 out.push(`ending time (min): median ${fmt(q(times, 0.5))}, p10 ${fmt(q(times, 0.1))}, p90 ${fmt(q(times, 0.9))}  (min ${fmt(Math.min(...times))}, max ${fmt(Math.max(...times))})`);
 out.push(`unfinished seeds (>${CAP_MIN} min): ${SEEDS - done.length}`);
-out.push(`avg destroys: ${avg(res.map((r) => r.destroys)).toFixed(2)}  (0-destroy seeds: ${res.filter((r) => r.destroys === 0).length}, max ${Math.max(...res.map((r) => r.destroys))})`);
+out.push(`avg destroys: ${avg(res.map((r) => r.destroys)).toFixed(2)}  (p10 ${q(res.map((r) => r.destroys), 0.1)}, p90 ${q(res.map((r) => r.destroys), 0.9)}, 0-destroy seeds: ${res.filter((r) => r.destroys === 0).length}, max ${Math.max(...res.map((r) => r.destroys))})`);
 const allDl = res.flatMap((r) => r.destroyLvs);
 out.push(`destroyed-at level median ${q(allDl, 0.5) ?? '-'}, range ${allDl.length ? Math.min(...allDl) + '..' + Math.max(...allDl) : '-'}`);
 out.push(`best enhance: median +${q(res.map((r) => r.bestLv), 0.5)}, max +${Math.max(...res.map((r) => r.bestLv))}`);
@@ -114,6 +119,8 @@ for (const [name, med, n] of ms) {
   prev = med;
 }
 out.push(`  longest 10-stage gap: ${fmt(worst)} min`);
+out.push(`avg destroys by zone (stages 1-10, 11-20, ...): ${[0, 1, 2, 3, 4].map((z) => avg(res.map((r) => r.destroyZone[z])).toFixed(2)).join(' / ')}`);
+out.push(`avg boss timeouts per run: ${avg(res.map((r) => r.bossFails)).toFixed(1)} (~${(avg(res.map((r) => r.bossFails)) * 0.5).toFixed(0)} min spent in lost boss fights)`);
 out.push('');
 out.push('sword tier first reached, median min:');
 for (const sw of SWORDS) {
@@ -121,8 +128,8 @@ for (const sw of SWORDS) {
   out.push(`  +${String(sw.minLv).padStart(2)} ${sw.name.padEnd(6)} ${fmt(q(ts, 0.5)).padStart(6)}  (n=${ts.length})`);
 }
 out.push('');
-const share = (h) => avg(res.map((r) => { const a = r.dmg.auto[h], c = r.dmg.click[h]; return a + c > 0 ? a / (a + c) : 0; }));
-out.push(`auto damage share: first 45 min ${(share(0) * 100).toFixed(0)}%, after ${(share(1) * 100).toFixed(0)}%`);
+const share = (h) => { const rs = res.filter((r) => r.dmg.auto[h] + r.dmg.click[h] > 0); return avg(rs.map((r) => r.dmg.auto[h] / (r.dmg.auto[h] + r.dmg.click[h]))); };
+out.push(`auto damage share by 15-min window (0-15, 15-30, ..., 75+): ${[0, 1, 2, 3, 4, 5].map((h) => (share(h) * 100).toFixed(0) + '%').join(' / ')}`);
 out.push(`max hit: median ${formatNum(q(res.map((r) => r.maxHit), 0.5))}`);
 out.push(`final autoLv median ${q(res.map((r) => r.autoLv), 0.5)}; perm atk median +${(q(res.map((r) => r.perm.atk), 0.5) * 100).toFixed(0)}%, luck median +${(q(res.map((r) => r.perm.luck), 0.5) * 100).toFixed(0)}%p`);
 out.push('');

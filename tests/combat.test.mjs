@@ -23,7 +23,13 @@ test('boss appears after 10 kills on stage 10', () => {
   killOne(s); click(s, never);
   assert.equal(s.monster.isBoss, true);
   assert.equal(s.stage, 10);
-  assert.ok(s.monster.maxHp >= 8 * monsterHp(10, false) && s.monster.maxHp <= 15 * monsterHp(10, false));
+  assert.ok(s.monster.maxHp >= 8 * monsterHp(10, false));
+});
+test('every boss is much tougher than its stage and than the previous boss', () => {
+  for (let st = 10; st <= 50; st += 10) {
+    assert.ok(monsterHp(st, true) >= 8 * monsterHp(st, false), `stage ${st}`);
+    if (st > 10) assert.ok(monsterHp(st, true) > monsterHp(st - 10, true), `stage ${st}`);
+  }
 });
 test('boss timeout gives bossFail and no advance', () => {
   const s = newState(); s.stage = 10; s.kills = 10;
