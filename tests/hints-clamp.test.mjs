@@ -46,3 +46,14 @@ test('deserialize keeps maxStage >= stage after clamping', () => {
   const d = deserialize(serialize({ ...newState(), stage: 30, maxStage: 12 }));
   assert.equal(d.stage, 30); assert.equal(d.maxStage, 30);
 });
+
+test('luck shop text matches effectiveOdds (+1%p success, -1%p destroy)', async () => {
+  const { SHOP, enhanceOdds } = await import('../src/balance.js');
+  const { effectiveOdds } = await import('../src/logic.js');
+  const luck = SHOP.find((x) => x.id === 'luck');
+  assert.match(luck.desc, /성공 \+1%p/); assert.match(luck.desc, /파괴 −1%p/);
+  const s = newState(); s.lv = 15; s.perm.luck = luck.gain;
+  const o = enhanceOdds(15), e = effectiveOdds(s);
+  assert.ok(Math.abs(e.success - o.success - 0.01) < 1e-12);
+  assert.ok(Math.abs(o.destroy - e.destroy - 0.01) < 1e-12);
+});

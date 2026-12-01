@@ -1,19 +1,23 @@
-// Balance simulator: plays 200 seeds with two player policies and prints summary
-// stats for each. Run: npm run sim
+// Balance simulator: plays 200 seeds with two player policies at several click
+// rates and prints summary stats for each. Run: npm run sim
+//   SIM_CPS=3      only this click rate (default: smart @ 2/3/5 clicks/s, spec @ 3)
+//   SIM_POLICY=smart|spec   only this policy
 //  - spec:  the brief's policy verbatim (after a boss timeout, retries the boss after
 //           every enhance success).
 //  - smart: same, but only fights a boss it can expect to beat (realistic player).
 import { makeRng } from '../src/rng.js';
-import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, setStage, swordOf, clickDamage, autoDps } from '../src/logic.js';
+import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, setStage, swordOf, clickDamage, autoDps, hitsToKill, recommendedStage } from '../src/logic.js';
 import { enhanceCost, autoCost, monsterHp, SWORDS, SHOP, MAX_LV, BOSS_TIME, CRIT_CHANCE, CRIT_MULT } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
 const SEEDS = Number(process.env.SIM_SEEDS) || 200;
-// SIM_POLICY=spec|smart runs just one policy (faster tuning); default runs both.
-const POLICIES = process.env.SIM_POLICY ? [process.env.SIM_POLICY] : ['spec', 'smart'];
+const ONLY_POLICY = process.env.SIM_POLICY, ONLY_CPS = Number(process.env.SIM_CPS) || 0;
+// [policy, clicks per second] runs; R8: the realistic rate is 3 clicks/s.
+const RUNS = [['smart', 3], ['smart', 2], ['smart', 5], ['spec', 3]]
+  .map(([pol, cps]) => [pol, ONLY_CPS || cps])
+  .filter(([pol], i, a) => (!ONLY_POLICY || pol === ONLY_POLICY) && a.findIndex((x) => x[0] === pol && x[1] === a[i][1]) === i);
 const CAP_MIN = 300;
 const DT = 0.1;
-const CLICK_EVERY = 0.2;   // 5 clicks/s
 const REACT = 0.3;         // at most one purchase/enhance per 0.3 s
 const MILESTONES = [10, 20, 30, 40, 50];
 const SHARD_ORDER = ['protect', 'atk', 'luck', 'gold'];
@@ -25,12 +29,9 @@ function canBuyShop(s, id) {
   return s.shards >= it.cost(s.shopLv[id]);
 }
 
-const hitsAt = (s, st) => monsterHp(st, false) / clickDamage(s);
-// Highest reached stage whose normal monsters die in <= 5 hits (at least 1).
-function farmStage(s) {
-  for (let st = s.maxStage; st > 1; st--) if (hitsAt(s, st) <= 5) return st;
-  return 1;
-}
+const hitsAt = hitsToKill;
+// The game's 추천 rule: highest reached stage whose normal monsters die in <= 5 hits.
+const farmStage = recommendedStage;
 
 // One purchase/enhance/stage decision. Returns true if an action was taken.
 function act(s, rng, p) {
@@ -59,7 +60,8 @@ function act(s, rng, p) {
   return false;
 }
 
-function runSeed(seed, SMART) {
+function runSeed(seed, SMART, CPS) {
+  const CLICK_EVERY = 1 / CPS;
   const rng = makeRng(seed);
   const s = newState();
   const p = { gate: true, relocate: false, moves: 0, destroyLvs: [], prevLv: 0, destroyZone: [0, 0, 0, 0, 0], bossTries: 0 };
@@ -78,13 +80,16 @@ function runSeed(seed, SMART) {
     // boss gating: after a failed boss, farm until an enhance success
     if (SMART && s.monster && s.monster.isBoss && s.monster !== p.seenBoss) {
       p.seenBoss = s.monster; // judge each new boss once, at first sight
-      const dps = (5 * clickDamage(s) + autoDps(s)) * (1 + CRIT_CHANCE * (CRIT_MULT - 1));
-      p.gate = dps * BOSS_TIME * 0.9 >= s.monster.maxHp;
+      const dps = (CPS * clickDamage(s) + autoDps(s)) * (1 + CRIT_CHANCE * (CRIT_MULT - 1));
+      // a maxed sword cannot improve by enhancing: keep retrying (auto attacks grow)
+      p.gate = s.lv >= MAX_LV || dps * BOSS_TIME * 0.9 >= s.monster.maxHp;
     }
     if (s.monster && s.monster.isBoss && !p.gate) retreat(s);
     if (t >= nextAct - 1e-9) {
       p.prevLv = s.lv;
+      const n0 = s.stats.enhances;
       if (act(s, rng, p)) nextAct = t + REACT;
+      if (n0 === 0 && s.stats.enhances > 0) p.firstEnh = t;
       const sp = swordOf(s.lv).spriteId;
       if (!(sp in tierAt)) tierAt[sp] = t;
     }
@@ -101,26 +106,26 @@ function runSeed(seed, SMART) {
     for (const e of evs) {
       if (e.type === 'hit') { dmg.auto[half] += e.dmg; noteHit(e.dmg); }
       else if (e.type === 'stage') { reach[e.stage] ??= s.playTime; onStage(); }
-      else if (e.type === 'bossFail') { p.gate = false; p.bossTries++; }
+      else if (e.type === 'bossFail') { p.gate = s.lv >= MAX_LV; p.bossTries++; }
     }
   }
   return { seed, done: s.cleared, time: s.playTime / 60, destroys: s.stats.destroys, bestLv: s.bestLv,
-    enhances: s.stats.enhances, reach, tierAt, maxHit, dmg, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs, destroyZone: p.destroyZone, bossFails: p.bossTries, hitsAt: arrive, bigAt, moves: p.moves };
+    enhances: s.stats.enhances, reach, tierAt, maxHit, dmg, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs, destroyZone: p.destroyZone, bossFails: p.bossTries, hitsAt: arrive, bigAt, moves: p.moves, firstEnh: p.firstEnh };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
 const fmt = (x) => (Number.isFinite(x) ? x.toFixed(1) : '-');
 
-function summary(policy) {
+function summary([policy, cps]) {
 const t0 = Date.now();
 const res = [];
-for (let seed = 1; seed <= SEEDS; seed++) res.push(runSeed(seed, policy === 'smart'));
+for (let seed = 1; seed <= SEEDS; seed++) res.push(runSeed(seed, policy === 'smart', cps));
 const done = res.filter((r) => r.done);
 const times = done.map((r) => r.time);
 const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
 const out = [];
-out.push(`## policy: ${policy}${policy === 'smart' ? ' (only fights winnable bosses — realistic player)' : ' (brief policy verbatim)'} — ${SEEDS} seeds, cap ${CAP_MIN} min`);
+out.push(`## policy: ${policy} @ ${cps} clicks/s${policy === 'smart' ? ' (only fights winnable bosses — realistic player)' : ' (brief policy verbatim)'} — ${SEEDS} seeds, cap ${CAP_MIN} min`);
 out.push('');
 out.push(`ending time (min): median ${fmt(q(times, 0.5))}, p10 ${fmt(q(times, 0.1))}, p90 ${fmt(q(times, 0.9))}  (min ${fmt(Math.min(...times))}, max ${fmt(Math.max(...times))})`);
 out.push(`unfinished seeds (>${CAP_MIN} min): ${SEEDS - done.length}`);
@@ -129,6 +134,7 @@ const byD = (lo, hi) => { const t = done.filter((r) => r.destroys >= lo && r.des
 out.push(`median ending by destroys: 0-1 → ${byD(0, 1)}, 2-3 → ${byD(2, 3)}, 4-6 → ${byD(4, 6)}, 7+ → ${byD(7, 1e9)}`);
 const allDl = res.flatMap((r) => r.destroyLvs);
 out.push(`destroyed-at level median ${q(allDl, 0.5) ?? '-'}, range ${allDl.length ? Math.min(...allDl) + '..' + Math.max(...allDl) : '-'}`);
+out.push(`first enhance at: median ${fmt(q(res.map((r) => r.firstEnh).filter((x) => x !== undefined), 0.5))} s, p90 ${fmt(q(res.map((r) => r.firstEnh).filter((x) => x !== undefined), 0.9))} s`);
 out.push(`best enhance: median +${q(res.map((r) => r.bestLv), 0.5)}, max +${Math.max(...res.map((r) => r.bestLv))}`);
 out.push(`avg enhance attempts: ${avg(res.map((r) => r.enhances)).toFixed(0)}`);
 out.push('');
@@ -173,4 +179,4 @@ out.push(`(sim took ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 return out.join('\n');
 }
 
-console.log(`# Sword Forge balance sim\n\n${POLICIES.map(summary).join('\n\n')}`);
+console.log(`# Sword Forge balance sim\n\n${RUNS.map(summary).join('\n\n')}`);
