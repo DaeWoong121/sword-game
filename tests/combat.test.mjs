@@ -89,3 +89,15 @@ test('formatNum', () => {
   assert.equal(formatNum(Infinity), '∞'); assert.equal(formatNum(NaN), '0');
   assert.equal(formatNum(-12345), '-1.2만'); assert.equal(formatNum(0), '0');
 });
+test('tick ignores NaN and negative dt', () => {
+  for (const dt of [NaN, -5, Infinity]) {
+    const s = newState(); s.autoLv = 3; tick(s, dt, never);
+    assert.equal(s.playTime, 0); assert.ok(Number.isFinite(s.autoAcc));
+  }
+});
+test('formatNum has no -0 and floors small fractions', () => {
+  assert.equal(formatNum(-0.5), '0'); assert.equal(formatNum(-0), '0'); assert.equal(formatNum(12.9), '12');
+});
+test('formatNum avoids float drift in tenths', () => {
+  assert.equal(formatNum(58000), '5.8만'); assert.equal(formatNum(5.8e12), '5.8조');
+});

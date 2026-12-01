@@ -119,7 +119,7 @@ export function click(state, rng) {
 
 export function tick(state, dt, rng) {
   if (state.cleared) return [];
-  dt = Math.min(dt, 0.1);
+  dt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
   const events = [];
   state.playTime += dt;
   if (!state.monster) spawnMonster(state);
