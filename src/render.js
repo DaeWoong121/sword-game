@@ -10,9 +10,10 @@ export const VIEW_W = 480, VIEW_H = 270;
 export const SWORD_POS = { x: 140, y: 100 };
 export const MONSTER_POS = { x: 360, y: 168 };
 const RND_GROUND = 206;   // floor line on both halves
-// Sword-slot result texts start here: low enough that their rise stays below
-// the HUD rarity line (y 31) even at the pop-in size.
-const RND_SLOT_Y = SWORD_POS.y - 34;
+// Sword-slot result texts sit under the weapon, on the anvil: the biggest sprite
+// (57 px tall at 2x, bobbing 3) ends at y 160, so a text rising 12 never covers it.
+const RND_SLOT_Y = SWORD_POS.y + 86;
+export const SLOT_RISE_MAX = 12;
 const RND_PX = 2;         // one sprite pixel = 2 internal pixels (chunky look)
 const RND_OUT = '#141018';
 const RND_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -31,6 +32,14 @@ const RND_FLAVOR = {
   sword7: { cols: ['#ffd84a', '#ff7a4a', '#d8342a'] },
   sword8: { cols: ['#ffffff', '#ffe08a', '#7fd4ff'] },
   sword9: { cols: RND_RAINBOW, rainbow: true },
+  wpn_greatsword: { cols: ['#fff6c0', '#ffe84a', '#d09a1a', '#a8b0bc'] },
+  wpn_scythe: { cols: ['#ffffff', '#c8f4ff', '#8ad8f8', '#d8b8ff'] },
+  wpn_midas: { cols: ['#fffbe0', '#ffe58a', '#ffc02e', '#ff5a5a'] },
+  wpn_shadowfang: { cols: ['#7a52a8', '#3e2a5e', '#ff3a4a', '#f2e8d4'] },
+  myth_starfall: { cols: ['#ffffff', '#fff08a', '#ff6ad8', '#8ad8ff', '#8a3ac8'], rainbow: true },
+  myth_void: { cols: ['#ffe8fa', '#ff3cc8', '#b02a9a', '#5a1a6a'], rainbow: true },
+  myth_lance: { cols: ['#ffffff', '#ffe08a', '#5ad8ff', '#ff6ab8'], rainbow: true },
+  myth_dragonfang: { cols: ['#fffbe0', '#ffe88a', '#e8a828', '#3aff8a'], rainbow: true },
   wpn_hammer: { cols: ['#fff1b8', '#ffe08a', '#e0a83a', '#ff8a8a'] },
   wpn_staff: { cols: ['#fff1b8', '#ffe08a', '#8affb8', '#2ec878'] },
 };
@@ -146,10 +155,12 @@ function rnd_mix(a, b, t) {
   const A = p(a), B = p(b);
   return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
 }
-// Rarity rank 0..4 and colour set for a rarity id.
-const RND_RARITY_CACHE = {};
+// Rarity rank (index in RARITIES) and colour set for a rarity id.
+const RND_RARITY_CACHE = new Map();
 function rnd_rarity(id) {
-  return RND_RARITY_CACHE[id] || (RND_RARITY_CACHE[id] = rnd_rarityMake(id));
+  let r = RND_RARITY_CACHE.get(id);
+  if (!r) RND_RARITY_CACHE.set(id, (r = rnd_rarityMake(id)));
+  return r;
 }
 function rnd_rarityMake(id) {
   const rank = Math.max(0, RARITIES.findIndex((r) => r.id === id)), r = RARITIES[rank];
@@ -180,38 +191,69 @@ function rnd_rays(c, cx, cy, n, r0, r1, colors, rot, alpha) {
 }
 
 // ---------------------------------------------------------------- gacha timing / layout (pure)
-const RND_FREEZE = 0.4;     // legend hit-stop
-const RND_MAX_FREEZES = 2;  // a 10-pull with many legends still ends within 4 s
-const RND_FREEZE_RANK = RARITIES.findIndex((r) => r.id === 'legend'); // legend+ hit-stop (5b-1: 7 rarities)
-// Anim-time schedule of a gacha opening; real time adds RND_FREEZE per freeze.
+// Reveal effects per rarity rank (index = RARITIES index; one entry per rarity):
+// n/sp burst particles + speed, beam width, ring radius, flash/shake power, pop =
+// card pop-in scale, rays = rays behind the prize, freeze = hit-stop seconds.
+// low: small sparkle only. coins: coin rain. rainbow: screen-wide rainbow burst.
+export const REVEAL_FX = [
+  { n: 10,  sp: 60,  beam: 0,  ring: 26,  flash: 0,   shake: 0,   pop: 0,    rays: 0,  freeze: 0,   low: true },  // common
+  { n: 10,  sp: 60,  beam: 0,  ring: 26,  flash: 0,   shake: 0,   pop: 0,    rays: 0,  freeze: 0,   low: true },  // uncommon
+  { n: 22,  sp: 110, beam: 22, ring: 40,  flash: 0,   shake: 0.3, pop: 0.2,  rays: 0,  freeze: 0 },               // rare
+  { n: 40,  sp: 150, beam: 34, ring: 64,  flash: 0.5, shake: 0.8, pop: 0.3,  rays: 8,  freeze: 0 },               // epic
+  { n: 70,  sp: 190, beam: 42, ring: 100, flash: 0.9, shake: 1.6, pop: 0.38, rays: 10, freeze: 0 },               // unique
+  { n: 110, sp: 230, beam: 50, ring: 150, flash: 1.6, shake: 2.6, pop: 0.45, rays: 12, freeze: 0.4, coins: true }, // legend
+  { n: 170, sp: 290, beam: 66, ring: 220, flash: 2.2, shake: 3.4, pop: 0.6,  rays: 16, freeze: 0.7, coins: true, rainbow: true }, // mythic
+];
+const RND_MAX_FREEZES = 2;     // a 10-pull with many legends still ends within 4 s
+const RND_FREEZE_BUDGET = 1.1; // total hit-stop seconds in one opening
+const RND_RANK_MAX = REVEAL_FX.length - 1;
+function rnd_fx(rank) { return REVEAL_FX[Math.max(0, Math.min(RND_RANK_MAX, rank))]; }
+// Anim-time schedule of a gacha opening; real time adds freezeDur[j] per freeze.
+// The rarest reveals get the hit-stops (mythic first), then they run in time order.
 export function gachaTimeline(results) {
   const n = results.length, ranks = results.map((r) => rnd_rarity(r.rarity).rank);
-  const freezes = [], reveals = [];
+  const reveals = [];
   let open, end;
   if (n <= 1) {
-    open = 0.75; reveals.push(open);
-    if (ranks[0] >= RND_FREEZE_RANK) freezes.push(open);
-    end = open + 0.8;
+    const myth = rnd_fx(ranks[0]).rainbow;
+    open = myth ? 0.65 : 0.75; reveals.push(open); // mythic: shorter shake, longer hit-stop, same total
+    end = open + (myth ? 0.6 : 0.8);
   } else {
     open = 0.7;
     const step = Math.min(0.13, 1.3 / (n - 1));
-    for (let i = 0; i < n; i++) {
-      const at = 1.0 + i * step;
-      reveals.push(at);
-      if (ranks[i] >= RND_FREEZE_RANK && freezes.length < RND_MAX_FREEZES) freezes.push(at);
-    }
+    for (let i = 0; i < n; i++) reveals.push(1.0 + i * step);
     end = reveals[n - 1] + 0.55;
   }
-  return { n, open, reveals, freezes, ranks, end, realEnd: end + freezes.length * RND_FREEZE };
+  const cand = ranks.map((rank, i) => ({ i, rank, d: rnd_fx(rank).freeze })).filter((c) => c.d > 0)
+    .sort((p, q) => q.rank - p.rank || p.i - q.i);
+  const picked = [];
+  let budget = RND_FREEZE_BUDGET;
+  for (const c of cand) {
+    if (picked.length >= RND_MAX_FREEZES) break;
+    const d = Math.min(c.d, budget);
+    if (d < 0.3) break;
+    picked.push({ i: c.i, d, rank: c.rank }); budget -= d;
+  }
+  picked.sort((p, q) => p.i - q.i);
+  const freezes = picked.map((f) => reveals[f.i]), freezeDur = picked.map((f) => f.d), freezeRank = picked.map((f) => f.rank);
+  return { n, open, reveals, freezes, freezeDur, freezeRank, ranks, end, realEnd: end + freezeDur.reduce((a, d) => a + d, 0) };
 }
+// Real start of freeze j (anim time + the freezes before it).
+function rnd_freezeStart(tl, j) { let r = tl.freezes[j]; for (let k = 0; k < j; k++) r += tl.freezeDur[k]; return r; }
 // Real elapsed -> anim time (held still during each freeze); also which freeze is on.
 function rnd_animTime(tl, e) {
   let t = e, freezing = -1;
   tl.freezes.forEach((at, j) => {
-    const ra = at + j * RND_FREEZE;
-    if (e > ra) { t -= Math.min(e - ra, RND_FREEZE); if (e < ra + RND_FREEZE) freezing = j; }
+    const ra = rnd_freezeStart(tl, j), d = tl.freezeDur[j];
+    if (e > ra) { t -= Math.min(e - ra, d); if (e < ra + d) freezing = j; }
   });
   return { t, freezing };
+}
+// Particle / beam colours for a rarity: mythic rainbow, legend gold-orange, else its own shades.
+function rnd_fxCols(R) {
+  if (rnd_fx(R.rank).rainbow) return [...RND_RAINBOW, R.color, '#ffffff', '#ffd8f4'];
+  if (rnd_fx(R.rank).coins) return ['#ffffff', '#fff1b8', '#ffe08a', '#ffb020', R.color];
+  return [R.pale, R.light, R.color, '#ffffff'];
 }
 // Card boxes for an n-item result: one row up to 6, else two rows (11 -> 6 + 5).
 export function gachaLayout(n) {
@@ -360,6 +402,9 @@ export function createRenderer(canvas) {
     gparts.push({ x, y, vx, vy, color, life, max: life, size: size || 2, g: g == null ? 0 : g, drag: drag || 0 });
   }
   function pick(c) { return Array.isArray(c) ? c[Math.floor(Math.random() * c.length)] : c; }
+  function cycle(speed, off) { return RND_RAINBOW[Math.floor(now * speed + (off || 0)) % 6]; } // rainbow colour over time
+  // Hit-stop colours of freeze j: rainbow for mythic, gold for legend.
+  function freezeCols(G, j) { return rnd_fx(G.tl.freezeRank[j]).rainbow ? RND_RAINBOW : ['#ffe08a', '#ffffff']; }
   function swordDraw() { // top-left + size of the current sword on screen
     const s = SPRITES[sword.id || 'fist'];
     const bob = Math.round(Math.sin(now * 2) * 3);
@@ -432,17 +477,17 @@ export function createRenderer(canvas) {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.45 + lv * 0.01, r: 40 + lv * 3, color: pick(col) });
       if (big) { fx.flash(1.2, '#ffffff'); fx.shake(0.8); rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now + 0.08, dur: 0.8, r: 230, color: '#ffffff' }); }
       sword.flashT = now;
-      fx.floatText(SWORD_POS.x, RND_SLOT_Y, `+${lv} 강화 성공!`, { color: big ? '#ffe84a' : '#8aff8a', size: big ? 16 : 13, pop: true, rise: 18, life: 1.2, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, `+${lv} 강화 성공!`, { color: big ? '#ffe84a' : '#8aff8a', size: big ? 16 : 13, pop: true, rise: SLOT_RISE_MAX, life: 1.2, slot: 'sword', z: 1 });
     },
     down(lv) {
       fx.burst(SWORD_POS.x, SWORD_POS.y + 20, ['#6a6a7a', '#4a4a5a', '#8a8a9a'], 14, 50);
       fx.shake(0.3);
-      fx.floatText(SWORD_POS.x, RND_SLOT_Y, lv == null ? '강화 하락…' : `+${lv} 하락…`, { color: '#9ab0d0', size: 13, rise: 12, life: 1.1, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, lv == null ? '강화 하락…' : `+${lv} 하락…`, { color: '#9ab0d0', size: 13, rise: SLOT_RISE_MAX, life: 1.1, slot: 'sword', z: 1 });
     },
     protect() {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.6, r: 60, color: '#6ad8ff' });
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#6ad8ff', '#2f6fe0'], 24, 90);
-      fx.floatText(SWORD_POS.x, RND_SLOT_Y, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: 14, life: 1.3, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: SLOT_RISE_MAX, life: 1.3, slot: 'sword', z: 1 });
     },
     // Gacha opening overlay. results: [{id, rarity}] (1 or up to 11). The
     // animation blocks input while gachaActive(); afterwards the result stays
@@ -484,7 +529,6 @@ export function createRenderer(canvas) {
   };
 
   // ---------------------------------------------------------------- gacha overlay
-  const RND_GOLD = ['#ffffff', '#fff1b8', '#ffe08a', '#ffb020', '#e0a83a'];
   function gachaEvents(G) {
     const tl = G.tl, ev = [{ at: 0.25, type: 'land' }];
     const legendFirst = G.items.length === 1 && tl.freezes.length;
@@ -494,26 +538,40 @@ export function createRenderer(canvas) {
   }
   function cardCenter(G, i) { const L = G.layout[i]; return [L.x + L.w / 2, L.y + L.h / 2]; }
   function chestPos(G) { return G.items.length > 1 ? { x: 240, y: 186 } : { x: 240, y: 228 }; } // bottom centre
-  function revealBurst(x, y, R, big, a) {
-    const cols = R.rank >= 4 ? RND_GOLD : [R.pale, R.light, R.color, '#ffffff'];
-    if (R.rank <= 1) {
-      for (let q = 0; q < 10; q++) { const an = q / 10 * Math.PI * 2; gpart(x, y, Math.cos(an) * 60, Math.sin(an) * 60, pick(cols), 0.45, 2, 0, 3); }
-      grings.push({ x, y, t0: a, dur: 0.35, r: big ? 46 : 26, color: R.light });
+  // Burst for one revealed prize. Grows with rarity (REVEAL_FX); legend adds a gold
+  // shockwave + coin rain, mythic a screen-wide rainbow burst on top of that.
+  function revealBurst(G, x, y, R, big, a) {
+    const F = rnd_fx(R.rank), cols = rnd_fxCols(R);
+    if (F.low) {
+      for (let q = 0; q < F.n; q++) { const an = q / F.n * Math.PI * 2; gpart(x, y, Math.cos(an) * F.sp, Math.sin(an) * F.sp, pick(cols), 0.45, 2, 0, 3); }
+      grings.push({ x, y, t0: a, dur: 0.35, r: big ? F.ring * 1.8 : F.ring, color: R.light });
       return;
     }
-    const n = [0, 0, 22, 40, 110][R.rank] * (big ? 1.5 : 1), sp = [0, 0, 110, 150, 230][R.rank] * (big ? 1.3 : 1);
+    const n = F.n * (big ? 1.5 : 1), sp = F.sp * (big ? 1.3 : 1);
     for (let q = 0; q < n; q++) {
       const an = Math.random() * Math.PI * 2, v = sp * (0.3 + Math.random() * 0.8);
       gpart(x, y, Math.cos(an) * v, Math.sin(an) * v - sp * 0.2, pick(cols), 0.5 + Math.random() * 0.7, Math.random() < 0.3 ? 4 : 2, sp * 1.2, 1.4);
     }
-    gbeams.push({ x, y0: y + (big ? 0 : 46), w: [0, 0, 22, 34, 50][R.rank] * (big ? 1.4 : 1), t0: a, dur: R.rank >= 4 ? 1.1 : 0.75, R });
-    grings.push({ x, y, t0: a, dur: 0.5, r: [0, 0, 40, 64, 150][R.rank] * (big ? 1.4 : 1), color: R.light });
-    if (R.rank >= 3) { fx.flash(R.rank >= 4 ? 1.6 : 0.5, R.rank >= 4 ? '#fff6c0' : R.light); fx.shake(R.rank >= 4 ? 2.6 : 0.8); }
-    else fx.shake(0.3);
-    if (R.rank >= 4) {
+    gbeams.push({ x, y0: y + (big ? 0 : 46), w: F.beam * (big ? 1.4 : 1), t0: a, dur: F.freeze ? 1.1 + F.freeze : 0.75, R });
+    grings.push({ x, y, t0: a, dur: 0.5, r: F.ring * (big ? 1.4 : 1), color: R.light });
+    if (F.flash) fx.flash(F.flash, F.coins ? '#fff6c0' : R.light);
+    if (F.shake) fx.shake(F.shake);
+    if (F.coins) {
       grings.push({ x, y, t0: a + 0.08, dur: 0.8, r: 260, color: '#ffffff' });
       for (let q = 0; q < 46; q++) gpart(Math.random() * VIEW_W, -6 - Math.random() * 60, (Math.random() - 0.5) * 30, 60 + Math.random() * 80,
         pick(['#ffe08a', '#ffb020', '#fff1b8']), 1.6 + Math.random() * 0.6, 4, 260, 0); // coin rain
+    }
+    if (F.rainbow) {
+      fx.flash(2, '#ffffff');
+      G.myth = { x, y, a };                                                      // screen-wide rainbow rays, see drawGacha
+      RND_RAINBOW.forEach((col, k) => grings.push({ x, y, t0: a + 0.05 + k * 0.07, dur: 0.9, r: 300 + k * 20, color: col }));
+      for (let q = 0; q < 120; q++) { // rainbow confetti bursting in from every edge
+        const side = q % 4, px = side < 2 ? Math.random() * VIEW_W : side === 2 ? -4 : VIEW_W + 4, py = side === 0 ? -4 : side === 1 ? VIEW_H + 4 : Math.random() * VIEW_H;
+        const dx = x - px, dy = y - py, d = Math.hypot(dx, dy) || 1, v = 120 + Math.random() * 160;
+        gpart(px, py, dx / d * v, dy / d * v, RND_RAINBOW[q % 6], 0.9 + Math.random() * 0.8, Math.random() < 0.4 ? 4 : 2, 0, 1.6);
+      }
+      for (let q = 0; q < 40; q++) gpart(Math.random() * VIEW_W, -6 - Math.random() * 80, (Math.random() - 0.5) * 20, 40 + Math.random() * 60,
+        pick(['#ffffff', '#ffd8f4', '#c8f4ff']), 2 + Math.random() * 0.8, 2, 40, 0); // star shower
     }
   }
   function fireGacha(G, ev, a) {
@@ -526,12 +584,12 @@ export function createRenderer(canvas) {
       const T = G.items.length === 1 ? G.items[0].rar : rnd_rarity(RARITIES[G.top].id);
       const my = cp.y - 52;
       for (let q = 0; q < 30; q++) gpart(cp.x + (Math.random() - 0.5) * 56, my, (Math.random() - 0.5) * 120, -120 - Math.random() * 160,
-        pick(T.rank >= 2 ? [T.pale, T.light, '#ffffff'] : ['#ffffff', '#fff6c0', '#c0b8b0']), 0.6 + Math.random() * 0.5, 2, 320, 0.5);
-      if (G.items.length === 1) revealBurst(cp.x, my, T, true, a);
+        pick(rnd_fx(T.rank).rainbow ? RND_RAINBOW : T.rank >= 2 ? [T.pale, T.light, '#ffffff'] : ['#ffffff', '#fff6c0', '#c0b8b0']), 0.6 + Math.random() * 0.5, 2, 320, 0.5);
+      if (G.items.length === 1) revealBurst(G, cp.x, my, T, true, a);
       else { fx.flash(0.6, T.rank >= 2 ? T.light : '#ffffff'); fx.shake(0.7); grings.push({ x: cp.x, y: my, t0: a, dur: 0.4, r: 90, color: '#ffffff' }); }
     } else if (ev.type === 'reveal') {
       const [x, y] = cardCenter(G, ev.i);
-      revealBurst(x, y, G.items[ev.i].rar, false, a);
+      revealBurst(G, x, y, G.items[ev.i].rar, false, a);
     }
   }
 
@@ -557,11 +615,12 @@ export function createRenderer(canvas) {
       c.drawImage(gd, cp.x - 70, y + H2 / 2 - 70);
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     }
-    if (freezing >= 0) rnd_rays(c, cp.x, y + 36, 10, 30, 110, ['#ffe08a', '#ffffff'], now * 0.2, 0.55 * alpha);
+    const fzMyth = freezing >= 0 && rnd_fx(G.tl.freezeRank[freezing]).rainbow;
+    if (freezing >= 0) rnd_rays(c, cp.x, y + 36, fzMyth ? 18 : 10, 30, fzMyth ? 170 : 110, freezeCols(G, freezing), now * (fzMyth ? 0.5 : 0.2), (fzMyth ? 0.7 : 0.55) * alpha);
     c.globalAlpha = alpha;
     c.drawImage(b.img, x, y, W2, H2);
     if (!open && q > 0) { // light leaking through the lid seam and keyhole
-      const sm = s.seam, leak = freezing >= 0 ? (Math.floor(now * 20) % 2 ? '#ffffff' : '#ffe08a') : tease ? T.pale : '#fff6c0';
+      const sm = s.seam, leak = fzMyth ? cycle(24) : freezing >= 0 ? (Math.floor(now * 20) % 2 ? '#ffffff' : '#ffe08a') : tease ? T.pale : '#fff6c0';
       c.fillStyle = leak;
       c.globalAlpha = alpha * Math.min(1, q * (tease ? 1 : 0.6)) * (0.7 + 0.3 * Math.sin(a * 40));
       c.fillRect(x + sm.x0 * RND_PX, y + sm.y * RND_PX, (sm.x1 - sm.x0 + 1) * RND_PX, RND_PX);
@@ -574,7 +633,7 @@ export function createRenderer(canvas) {
     }
     if (open) { // glowing mouth
       const m = s.mouth, k = Math.max(0, 1 - (a - G.openA) / 1.2);
-      c.fillStyle = tease ? T.pale : '#fff6c0';
+      c.fillStyle = tease && rnd_fx(T.rank).rainbow ? cycle(10) : tease ? T.pale : '#fff6c0';
       c.globalAlpha = alpha * (0.35 + 0.65 * k);
       c.fillRect(x + m.x * RND_PX, y + m.y * RND_PX, m.w * RND_PX, m.h * RND_PX);
     }
@@ -585,7 +644,8 @@ export function createRenderer(canvas) {
     for (const bm of gbeams) {
       const k = (a - bm.t0) / bm.dur; if (k < 0 || k >= 1) continue;
       const w = bm.w * (k < 0.08 ? 0.4 + k / 0.08 * 0.9 : 1.3 - k), al = alpha * Math.pow(1 - k, 0.7);
-      const R = bm.R, cols = R.rank >= 4 ? ['#ffb020', '#ffe08a', '#ffffff'] : [R.color, R.light, '#ffffff'];
+      const R = bm.R, F = rnd_fx(R.rank);
+      const cols = F.rainbow ? [cycle(8), cycle(8, 3), '#ffffff'] : F.coins ? [R.color, '#ffe08a', '#ffffff'] : [R.color, R.light, '#ffffff'];
       [[1, 0.35], [0.6, 0.6], [0.22, 0.95]].forEach(([f, aa], i) => {
         const ww = Math.max(2, Math.round(w * f / 2) * 2);
         c.globalAlpha = al * aa; c.fillStyle = cols[i];
@@ -613,32 +673,40 @@ export function createRenderer(canvas) {
       for (let j = 4; j < h - 4; j += 8) for (let i = 4 + ((j / 8) % 2) * 4; i < w - 4; i += 8) c.fillRect(x + i, y + j, 2, 2);
       if (st.glow) { // legend card charging during the hit-stop
         c.globalAlpha = alpha * (0.5 + 0.5 * Math.sin(now * 40));
-        c.fillStyle = '#ffe08a'; c.fillRect(x - 2, y - 2, w + 4, 2); c.fillRect(x - 2, y + h, w + 4, 2); c.fillRect(x - 2, y, 2, h); c.fillRect(x + w, y, 2, h);
+        c.fillStyle = st.glowCol === 'rainbow' ? cycle(30) : '#ffe08a'; c.fillRect(x - 2, y - 2, w + 4, 2); c.fillRect(x - 2, y + h, w + 4, 2); c.fillRect(x - 2, y, 2, h); c.fillRect(x + w, y, 2, h);
         c.globalAlpha = alpha;
       }
-      if (sc > 0.6) rnd_text(c, '?', x + w / 2, y + h / 2, st.glow ? '#ffe08a' : '#6a5a7a', 16);
+      if (sc > 0.6) rnd_text(c, '?', x + w / 2, y + h / 2, st.glow ? (st.glowCol === 'rainbow' ? cycle(30) : '#ffe08a') : '#6a5a7a', 16);
       c.globalAlpha = 1;
       return;
     }
-    const R = it.rar;
-    c.fillStyle = R.color; c.fillRect(x, y, w, h);
+    const R = it.rar, myth = rnd_fx(R.rank).rainbow;
+    c.fillStyle = myth ? cycle(6, L.x) : R.color; c.fillRect(x, y, w, h);
     c.fillStyle = rnd_mix(R.color, '#000000', 0.8); c.fillRect(x + 2, y + 2, w - 4, h - 4);
     c.fillStyle = rnd_mix(R.color, '#000000', 0.68); c.fillRect(x + 2, y + 2, w - 4, 14);
-    if (R.rank >= 3) { // light running round the border
-      const per = 2 * (w + h), pos = Math.floor((now * 120 + L.x) % per);
+    if (R.rank >= 3) { // light running round the border (two for mythic)
+      const per = 2 * (w + h);
       c.fillStyle = '#ffffff';
-      for (let d = 0; d < 10; d += 2) {
-        const p = (pos + d) % per;
+      for (let d = 0; d < (myth ? 2 : 1) * 10; d += 2) {
+        const p = (Math.floor((now * 120 + L.x) % per) + (d >= 10 ? per / 2 : 0) + d % 10) % per;
         const [px, py] = p < w ? [x + p, y] : p < w + h ? [x + w - 2, y + p - w] : p < 2 * w + h ? [x + w - (p - w - h), y + h - 2] : [x, y + h - (p - 2 * w - h)];
         c.fillRect(Math.round(px / 2) * 2, Math.round(py / 2) * 2, 2, 2);
       }
     }
-    rnd_text(c, R.name, x + w / 2, y + 9, R.light, 9);
+    rnd_text(c, R.name, x + w / 2, y + 9, myth ? cycle(8, 2) : R.light, 9);
     const s = SPRITES[it.spriteId], b = bake(it.spriteId), k = sc >= 1.15 ? 2 : 1;
     const sw = s.w * k, shh = s.h * k;
     if (k === 1) c.drawImage(b.img, Math.round(x + w / 2 - sw / 2), Math.round(y + 16 + (h - 44) / 2 - shh / 2 + 4), sw, shh);
     else c.drawImage(b.img, Math.round(x + w / 2 - sw / 2), Math.round(y + h / 2 - shh / 2 - 6), sw, shh);
     rnd_text(c, it.name, x + w / 2, y + h - 10, R.rank >= 2 ? R.pale : '#ece4f0', 9);
+    if (myth) { // pulsing rainbow frame just outside the card
+      c.globalAlpha = alpha * (0.75 + 0.25 * Math.sin(now * 8));
+      for (const d of [4, 6]) {
+        c.fillStyle = cycle(8, d);
+        c.fillRect(x - d, y - d, w + d * 2, 2); c.fillRect(x - d, y + h + d - 2, w + d * 2, 2);
+        c.fillRect(x - d, y - d, 2, h + d * 2); c.fillRect(x + w + d - 2, y - d, 2, h + d * 2);
+      }
+    }
     if (st.white > 0) { c.globalAlpha = alpha * st.white; c.fillStyle = '#ffffff'; c.fillRect(x - 2, y - 2, w + 4, h + 4); }
     c.globalAlpha = 1;
   }
@@ -671,9 +739,16 @@ export function createRenderer(canvas) {
 
     // dim the game
     c.fillStyle = '#07050a';
-    c.globalAlpha = fade * Math.min(1, Math.max(0.2, a / 0.2)) * (freezing >= 0 ? 0.93 : 0.84);
+    c.globalAlpha = fade * Math.min(1, Math.max(0.2, a / 0.2)) * (freezing >= 0 ? (rnd_fx(G.tl.freezeRank[freezing]).rainbow ? 0.97 : 0.93) : 0.84);
     c.fillRect(-12, -12, VIEW_W + 24, VIEW_H + 24);
     c.globalAlpha = 1;
+    // mythic: screen-wide rainbow rays from the prize, flaring then settling (they stay through the hold)
+    if (G.myth || (G.skipped && rnd_fx(G.top).rainbow)) {
+      const mi = G.items.findIndex((it) => rnd_fx(it.rar.rank).rainbow), mc = G.layout && mi >= 0 ? cardCenter(G, mi) : [240, 100];
+      const M = G.myth || { x: mc[0], y: mc[1], a: -9 }, k = G.skipped ? 9 : a - M.a;
+      const flare = Math.max(0, 1 - k / 1.4);
+      rnd_rays(c, M.x, M.y, 24, 16, 120 + 260 * Math.min(1, k * 4), RND_RAINBOW, now * 0.35, fade * (0.16 + 0.5 * flare));
+    }
 
     const single = G.items.length === 1, oa = G.opened ? a - G.openA : -1;
     if (single) {
@@ -685,7 +760,8 @@ export function createRenderer(canvas) {
         c.globalCompositeOperation = 'lighter'; c.globalAlpha = fade * Math.min(1, p * 1.5) * 0.9;
         c.drawImage(gd, 240 - 80, Math.round(cy) - 80);
         c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-        rnd_rays(c, 240, cy, 8 + R.rank * 2, 34, 64 + R.rank * 22, R.rank >= 4 ? ['#ffe08a', '#ffffff'] : [R.light], now * 0.5, fade * Math.min(1, p * 2) * (0.22 + 0.06 * R.rank));
+        const F = rnd_fx(R.rank), rc = F.rainbow ? RND_RAINBOW : F.coins ? ['#ffe08a', '#ffffff', R.light] : R.rank >= 4 ? [R.light, '#ffffff'] : [R.light];
+        rnd_rays(c, 240, cy, 8 + R.rank * 2, 34, 64 + R.rank * 22, rc, now * 0.5, fade * Math.min(1, p * 2) * (0.22 + 0.06 * R.rank));
       }
       drawBeams(c, a, fade);
       const chestA = fade * (G.skipped ? 0 : !G.opened ? 1 : Math.max(0, 1 - (oa - 0.35) / 0.3));
@@ -709,9 +785,9 @@ export function createRenderer(canvas) {
         const pop = Math.min(1, la / 0.15), big = 1 + 0.5 * (1 - pop);
         c.globalAlpha = fade * 0.7 * pop; c.fillStyle = '#07050a'; c.fillRect(0, 160, VIEW_W, 46);
         c.globalAlpha = fade;
-        const tag = R.rank >= 2 ? `★ ${R.name} ★` : R.name;
-        rnd_text(c, tag, 240, 172, R.rank >= 4 && Math.floor(now * 6) % 3 === 0 ? '#ffffff' : R.color, Math.round(12 * big));
-        rnd_text(c, it.name, 240, 194, R.rank >= 4 ? '#fff1b8' : R.light, Math.round(18 * big));
+        const myth = rnd_fx(R.rank).rainbow, tag = myth ? `★★ ${R.name} ★★` : R.rank >= 2 ? `★ ${R.name} ★` : R.name;
+        rnd_text(c, tag, 240, 172, myth ? cycle(10) : R.rank >= 4 && Math.floor(now * 6) % 3 === 0 ? '#ffffff' : R.color, Math.round((myth ? 14 : 12) * big));
+        rnd_text(c, it.name, 240, 194, myth ? (Math.floor(now * 8) % 4 === 0 ? '#ffffff' : R.pale) : R.rank >= 4 ? '#fff1b8' : R.light, Math.round(18 * big));
         c.globalAlpha = 1;
       }
     } else {
@@ -721,7 +797,8 @@ export function createRenderer(canvas) {
         const rv = G.skipped ? -9 : G.tl.reveals[i];
         if (it.rar.rank < 3 || (!G.skipped && a < rv + (G.tl.freezes.includes(rv) ? 1e-3 : 0))) return;
         const [x, y] = cardCenter(G, i), R = it.rar;
-        rnd_rays(c, x, y, R.rank >= 4 ? 12 : 8, 30, R.rank >= 4 ? 96 : 66, R.rank >= 4 ? ['#ffe08a', '#ffffff'] : [R.light], now * 0.6 + i, fade * (R.rank >= 4 ? 0.4 : 0.25));
+        const F = rnd_fx(R.rank), rc = F.rainbow ? RND_RAINBOW : F.coins ? ['#ffe08a', '#ffffff', R.light] : R.rank >= 4 ? [R.light, '#ffffff'] : [R.light];
+        rnd_rays(c, x, y, F.rays, 30, 26 + F.rays * 5, rc, now * 0.6 + i, fade * (R.rank >= 4 ? 0.4 : 0.25));
       });
       const chestA = fade * (G.skipped ? 0 : !G.opened ? 1 : Math.max(0, 1 - (oa - 0.25) / 0.25));
       if (chestA > 0) drawChest(c, G, a, -1, chestA);
@@ -731,30 +808,30 @@ export function createRenderer(canvas) {
         if (f <= 0) return;
         const revealed = G.skipped || a >= rv + (fz >= 0 ? 1e-3 : 0);
         const ra = G.skipped ? 9 : a - rv, pop = Math.min(1, ra / 0.22);
-        const big = it.rar.rank >= 2 && revealed ? 1 + [0, 0, 0.2, 0.3, 0.45][it.rar.rank] * (1 - pop) : 1;
+        const big = revealed ? 1 + rnd_fx(it.rar.rank).pop * (1 - pop) : 1;
         const [tx, ty] = cardCenter(G, i), sx = cp.x + (tx - cp.x) * ef, sy = cp.y - 52 + (ty - cp.y + 52) * ef;
         const LL = { x: sx - L.w / 2, y: sy - L.h / 2, w: L.w, h: L.h };
-        drawCard(c, it, LL, { revealed, scale: (0.3 + 0.7 * ef) * big, white: revealed ? 1 - pop : 0, glow: fz >= 0 && fz === freezing }, fade);
+        drawCard(c, it, LL, { revealed, scale: (0.3 + 0.7 * ef) * big, white: revealed ? 1 - pop : 0,
+          glow: fz >= 0 && fz === freezing, glowCol: fz >= 0 && rnd_fx(G.tl.freezeRank[fz]).rainbow ? 'rainbow' : 'gold' }, fade);
       });
       drawBeams(c, a, fade * 0.8); // pillars over the cards: short-lived, so nothing stays hidden
-      if (freezing >= 0) { // gold motes sucked into the charging card
-        const i = G.tl.reveals.indexOf(G.tl.freezes[freezing]), [x, y] = cardCenter(G, i);
-        const fp = (e - (G.tl.freezes[freezing] + freezing * RND_FREEZE)) / RND_FREEZE;
-        c.fillStyle = '#ffe08a';
-        for (let q = 0; q < 16; q++) { const an = q / 16 * Math.PI * 2, r = 90 * (1 - fp) + 10; c.fillRect(Math.round((x + Math.cos(an) * r) / 2) * 2, Math.round((y + Math.sin(an) * r) / 2) * 2, 2, 2); }
+      if (freezing >= 0) { // gold (mythic: rainbow) motes sucked into the charging card
+        const i = G.tl.reveals.indexOf(G.tl.freezes[freezing]), [x, y] = cardCenter(G, i), cols = freezeCols(G, freezing);
+        const fp = (e - rnd_freezeStart(G.tl, freezing)) / G.tl.freezeDur[freezing], nm = cols.length > 2 ? 30 : 16;
+        if (cols.length > 2) rnd_rays(c, x, y, 16, 24, 180, cols, now * 0.6, 0.4); // mythic: rainbow rays over everything
+        for (let q = 0; q < nm; q++) { c.fillStyle = cols[q % cols.length]; const an = q / nm * Math.PI * 2 + fp, r = 110 * (1 - fp) + 10; c.fillRect(Math.round((x + Math.cos(an) * r) / 2) * 2, Math.round((y + Math.sin(an) * r) / 2) * 2, 2, 2); }
       }
       if (done || a > G.tl.reveals[G.items.length - 1] + 0.2) {
         const T = rnd_rarity(RARITIES[G.top].id);
         c.globalAlpha = fade * 0.85; c.fillStyle = '#07050a'; c.fillRect(0, 0, VIEW_W, 23);
         c.globalAlpha = fade;
-        rnd_text(c, `${G.items.length}개 획득!  최고 등급: ${T.name}`, 240, 12, T.rank >= 4 ? '#ffe08a' : T.light, 11);
+        rnd_text(c, `${G.items.length}개 획득!  최고 등급: ${T.name}`, 240, 12, rnd_fx(T.rank).rainbow ? cycle(10) : T.rank >= 4 ? '#ffe08a' : T.light, 11);
         c.globalAlpha = 1;
       }
     }
-    if (single && freezing >= 0) { // motes converging on the chest during the legend hit-stop
-      const cp = chestPos(G), fp = e - G.tl.freezes[0];
-      c.fillStyle = '#ffe08a';
-      for (let q = 0; q < 20; q++) { const an = q / 20 * Math.PI * 2 + 0.3, r = 140 * (1 - fp / RND_FREEZE) + 12; c.fillRect(Math.round((cp.x + Math.cos(an) * r) / 2) * 2, Math.round((cp.y - 36 + Math.sin(an) * r) / 2) * 2, 2, 2); }
+    if (single && freezing >= 0) { // motes converging on the chest during the legend / mythic hit-stop
+      const cp = chestPos(G), fp = (e - G.tl.freezes[0]) / G.tl.freezeDur[0], cols = freezeCols(G, 0), nm = cols.length > 2 ? 36 : 20;
+      for (let q = 0; q < nm; q++) { c.fillStyle = cols[q % cols.length]; const an = q / nm * Math.PI * 2 + 0.3 + fp * 2, r = 140 * (1 - fp) + 12; c.fillRect(Math.round((cp.x + Math.cos(an) * r) / 2) * 2, Math.round((cp.y - 36 + Math.sin(an) * r) / 2) * 2, 2, 2); }
     }
     for (const r of grings) {
       const k = (a - r.t0) / r.dur; if (k < 0) continue;
@@ -819,11 +896,12 @@ export function createRenderer(canvas) {
     const W2 = s.w * RND_PX, H2 = s.h * RND_PX;
     if (now < sword.hiddenUntil) return;
     const R = look.rar, k = R ? auraStep(look.lv) : 0, rank = R ? R.rank : 0, fl0 = look.flavor;
+    const myth = !!R && !!rnd_fx(rank).rainbow; // mythic: rainbow halo, glow and orbiting sparkles from +0
     const cx = x + W2 / 2, cy = y + H2 / 2;
-    if (R && k >= 2) { // coloured glow disc behind (additive)
-      const key = 'disc' + R.deep + k, gd = halos[key] || (halos[key] = rnd_glow(36 + k * 10, R.deep));
+    if (R && (k >= 2 || myth)) { // coloured glow disc behind (additive)
+      const key = 'disc' + R.deep + k, gd = halos[key] || (halos[key] = rnd_glow(36 + Math.max(k, 1) * 10, R.deep));
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = 0.55 + 0.1 * k + 0.15 * Math.sin(now * 2.6);
+      c.globalAlpha = (k >= 2 ? 0.55 + 0.1 * k : 0.4) + 0.15 * Math.sin(now * 2.6);
       c.drawImage(gd, Math.round(cx - gd.width / 2), Math.round(cy - gd.height / 2));
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     }
@@ -833,9 +911,9 @@ export function createRenderer(canvas) {
         (k >= 4 ? 0.4 : 0.28) * (0.75 + 0.25 * Math.sin(now * 3)));
     }
     if (R && (k >= 1 || rank >= 4)) { // pulsing halo, stronger every step
-      const col = fl0.rainbow && k >= 3 ? RND_RAINBOW[Math.floor(now * 4) % 6] : k >= 4 ? (Math.floor(now * 6) % 2 ? R.pale : R.light) : R.light;
+      const col = fl0.rainbow && (k >= 3 || myth) ? RND_RAINBOW[Math.floor(now * 4) % 6] : k >= 4 ? (Math.floor(now * 6) % 2 ? R.pale : R.light) : R.light;
       const key = sword.id + col, h = halos[key] || (halos[key] = rnd_halo(s, col));
-      const base = [0.25, 0.4, 0.55, 0.7, 0.85][k];
+      const base = [0.25, 0.4, 0.55, 0.7, 0.85][k] + (myth ? 0.15 : 0);
       c.globalAlpha = base * (0.6 + 0.4 * Math.sin(now * (3 + k * 0.5)));
       c.drawImage(h, x - 4 * RND_PX, y - 4 * RND_PX, h.width * RND_PX, h.height * RND_PX);
       c.globalAlpha = 1;
@@ -874,15 +952,16 @@ export function createRenderer(canvas) {
         c.fillRect(sx, sy - r * 2, 2, r * 4 + 2); c.fillRect(sx - r * 2, sy, r * 4 + 2, 2);
       }
     }
-    // +20: stars orbiting on a tilted ellipse
-    if (k >= 4) {
-      for (let q = 0; q < 6; q++) {
-        const a = now * 1.7 + q * Math.PI / 3, ox = Math.cos(a) * 54, oy = Math.sin(a) * 20;
+    // +20 (mythic: always): stars orbiting on a tilted ellipse
+    if (k >= 4 || myth) {
+      const nq = k >= 4 ? 6 : 3;
+      for (let q = 0; q < nq; q++) {
+        const a = now * 1.7 + q * Math.PI * 2 / nq, ox = Math.cos(a) * 54, oy = Math.sin(a) * 20;
         const px = Math.round((cx + ox * 0.8 + oy * 0.6) / 2) * 2, py = Math.round((cy - ox * 0.45 + oy) / 2) * 2;
         const front = Math.sin(a) > 0;
         c.fillStyle = front ? '#ffffff' : R.light;
         c.fillRect(px, py, 2, 2);
-        if (front) { c.fillStyle = R.color; c.fillRect(px - 2, py, 2, 2); c.fillRect(px + 2, py, 2, 2); c.fillRect(px, py - 2, 2, 2); c.fillRect(px, py + 2, 2, 2); }
+        if (front) { c.fillStyle = myth ? RND_RAINBOW[(q + Math.floor(now * 3)) % 6] : R.color; c.fillRect(px - 2, py, 2, 2); c.fillRect(px + 2, py, 2, 2); c.fillRect(px, py - 2, 2, 2); c.fillRect(px, py + 2, 2, 2); }
       }
     }
   }
@@ -891,7 +970,7 @@ export function createRenderer(canvas) {
     const R = look.rar;
     if (!R || now < sword.hiddenUntil) return;
     const k = auraStep(look.lv), fl0 = look.flavor;
-    const rate = [0, 3, 9, 16, 28][k] + (k ? R.rank * 2 : 0);
+    const rate = [0, 3, 9, 16, 28][k] + (k ? R.rank * 2 : rnd_fx(R.rank).rainbow ? 4 : 0); // mythic sparkles even at +0
     if (!rate) return;
     const cols = fl0.cols || [R.pale, R.light, R.color];
     const { x, y } = swordDraw(), b = pix(sword.id);
@@ -953,6 +1032,7 @@ export function createRenderer(canvas) {
     const R = look.rar;
     let nameCol = R ? R.light : '#d8ccc0';
     if (R && R.rank >= 4) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : R.light;
+    if (R && rnd_fx(R.rank).rainbow) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : RND_RAINBOW[Math.floor(now * 3) % 6];
     rnd_text(c, R ? `+${look.lv} ${look.name}` : look.name, 120, 16, nameCol, 14);
     if (R) rnd_text(c, R.name, 120, 31, R.color, 10);
     // stage label + boss timer

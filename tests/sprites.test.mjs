@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { SWORDS, WEAPONS, RARITIES } from '../src/balance.js';
 import { SPRITES, MONSTERS, monsterSpriteId } from '../src/sprites.js';
 import { newState, spawnMonster } from '../src/logic.js';
-import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX, gachaTimeline, gachaLayout, auraStep } from '../src/render.js';
+import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX, gachaTimeline, gachaLayout, auraStep, REVEAL_FX, SLOT_RISE_MAX } from '../src/render.js';
 
 const opaque = (s) => s.rows.reduce((n, r) => n + [...r].filter((c) => c !== '.').length, 0);
 
@@ -151,15 +151,13 @@ test('kill gold text sits above the damage band', () => {
   assert.ok(g.y < minDmgY, `gold y ${g.y} < damage y ${minDmgY}`);
 });
 
-// 5b-2 draws these (12 new weapon sprites for the 7-rarity roster); todo until then.
-test('every WEAPONS spriteId exists; fist and chest frames exist', { todo: '5b-2 draws these' }, () => {
+test('every WEAPONS spriteId exists; fist and chest frames exist', () => {
   for (const w of WEAPONS) assert.ok(SPRITES[w.spriteId], `${w.id}: missing sprite ${w.spriteId}`);
   for (const id of ['fist', 'chest', 'chest_open']) assert.ok(SPRITES[id], id);
   assert.ok(SPRITES.chest.seam && SPRITES.chest_open.mouth, 'chest light-leak metadata');
 });
 
-// 5b-2 draws these (12 new weapon sprites for the 7-rarity roster); todo until then.
-test('average opaque pixels per rarity grow with rarity (rarer = grander)', { todo: '5b-2 draws these' }, () => {
+test('average opaque pixels per rarity grow with rarity (rarer = grander)', () => {
   let prev = -1;
   for (const r of RARITIES) {
     const ws = WEAPONS.filter((w) => w.rarity === r.id);
@@ -188,17 +186,38 @@ test('gacha fx: callable without a 2D context; active until skipped', () => {
   assert.equal(r.fx.gachaActive(), true);
 });
 
-test('gacha timing: single <= 2 s, 11-pull <= 4 s even with legends; legend freezes 0.4 s', () => {
+test('gacha timing: single <= 2 s, 11-pull <= 4 s even with legends/mythics; legend freezes 0.4 s, mythic longer', () => {
   for (const r of RARITIES) assert.ok(gachaTimeline([{ rarity: r.id }]).realEnd <= 2, r.id);
   const lg = gachaTimeline([{ rarity: 'legend' }]);
   assert.equal(lg.freezes.length, 1);
-  assert.ok(lg.realEnd - lg.end === 0.4 || Math.abs(lg.realEnd - lg.end - 0.4) < 1e-9);
-  for (const k of [0, 1, 3, 11]) {
-    const res = Array.from({ length: 11 }, (_, i) => ({ rarity: i < k ? 'legend' : 'common' }));
+  assert.ok(Math.abs(lg.realEnd - lg.end - 0.4) < 1e-9);
+  const my = gachaTimeline([{ rarity: 'mythic' }]);
+  assert.equal(my.freezes.length, 1);
+  assert.ok(my.freezeDur[0] > lg.freezeDur[0], 'mythic hit-stop longer than legend');
+  for (const r of ['common', 'rare', 'epic', 'unique']) assert.equal(gachaTimeline([{ rarity: r }]).freezes.length, 0, r);
+  for (const top of ['legend', 'mythic']) for (const k of [0, 1, 3, 11]) {
+    const res = Array.from({ length: 11 }, (_, i) => ({ rarity: i < k ? top : 'common' }));
     const tl = gachaTimeline(res);
-    assert.ok(tl.realEnd <= 4, `${k} legends: ${tl.realEnd}`);
+    assert.ok(tl.realEnd <= 4, `${k} ${top}: ${tl.realEnd}`);
     assert.equal(tl.reveals.length, 11);
+    assert.equal(tl.freezes.length, tl.freezeDur.length);
   }
+  // a mythic late in the pull keeps its long hit-stop even after two legends
+  const mix = gachaTimeline(['legend', 'legend', 'common', 'common', 'common', 'common', 'common', 'common', 'common', 'common', 'mythic'].map((rarity) => ({ rarity })));
+  assert.ok(mix.realEnd <= 4);
+  assert.equal(mix.freezes.at(-1), mix.reveals[10]);
+  assert.equal(mix.freezeDur.at(-1), my.freezeDur[0]);
+});
+
+test('every rarity has its reveal-fx entry with finite numbers; effects grow with rarity', () => {
+  assert.ok(REVEAL_FX.length >= RARITIES.length, `REVEAL_FX ${REVEAL_FX.length} < ${RARITIES.length}`);
+  for (const [i, f] of REVEAL_FX.entries()) for (const k of ['n', 'sp', 'beam', 'ring', 'flash', 'shake', 'pop', 'rays', 'freeze'])
+    assert.ok(Number.isFinite(f[k]), `REVEAL_FX[${i}].${k}`);
+  for (let i = 1; i < RARITIES.length; i++) {
+    assert.ok(REVEAL_FX[i].n >= REVEAL_FX[i - 1].n && REVEAL_FX[i].ring >= REVEAL_FX[i - 1].ring, `rank ${i} not grander`);
+  }
+  const L = REVEAL_FX[RARITIES.findIndex((r) => r.id === 'legend')], M = REVEAL_FX[RARITIES.findIndex((r) => r.id === 'mythic')];
+  assert.ok(M.rainbow && !L.rainbow && M.freeze > L.freeze && M.n > L.n && M.beam > L.beam, 'mythic tops legend');
 });
 
 test('gacha layout: 11 cards in 6+5 rows inside the view, no overlap; 1 card centred', () => {
@@ -268,10 +287,17 @@ test('gacha skip during the legend freeze ends the animation; second skip closes
   assert.equal(r.fx.gachaShown(), false, 'second skip closes');
   t = steps(r, st, t, 0.1);
   assert.equal(r.fx.gachaShown(), false);
+  // left alone after a skip, the result hold expires by itself
+  r.fx.gacha(res, {});
+  t = steps(r, st, t, 0.5);
+  r.fx.gachaSkip();
+  t = steps(r, st, t, 0.1);
+  assert.equal(r.fx.gachaShown(), true, 'hold after skip');
+  t = steps(r, st, t, 1.8 + 0.3 + 0.1);
+  assert.equal(r.fx.gachaShown(), false, 'hold expired');
 });
 
-// 5b-2 draws these (12 new weapon sprites for the 7-rarity roster); todo until then.
-test('gacha called mid-animation restarts; 11-result run completes', { todo: '5b-2 draws these' }, () => {
+test('gacha called mid-animation restarts; 11-result run completes', () => {
   const r = liveRenderer(), st = liveState();
   let t = steps(r, st, 10, 0.2);
   r.fx.gacha([{ id: 'wood_club', rarity: 'common' }], {});
@@ -297,5 +323,56 @@ test('sword-slot result texts never rise into the HUD rarity line (y 31)', () =>
     // fully risen at normal size, and at the start with the 1.6x pop-in size
     const top = Math.min(tx.y - tx.rise - tx.size / 2, tx.y - (tx.pop ? 1.6 : 1) * tx.size / 2);
     assert.ok(top > 31 + 5, `${tx.text} top ${top}`);
+  }
+});
+
+// A 2D context that throws on any non-finite number passed to a draw call or set
+// on a numeric property (globalAlpha etc.): catches NaN from short rarity tables.
+function strictCtx(log) {
+  const check = (k, args) => args.forEach((v, i) => { if (typeof v === 'number' && !Number.isFinite(v)) log.push(`${String(k)} arg ${i} = ${v}`); });
+  return new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return () => ({ width: 10 });
+      return (...args) => { check(k, args); return strictCtx(log); };
+    },
+    set(t, k, v) { if (typeof v === 'number' && !Number.isFinite(v)) log.push(`${String(k)} = ${v}`); t[k] = v; return true; },
+  });
+}
+
+test('mythic (and every rarity) reveal draws only finite numbers', () => {
+  const log = [];
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return strictCtx(log); } };
+  const cv = { width: 0, height: 0, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 270 }), getContext: () => strictCtx(log) };
+  const r = createRenderer(cv), st = liveState();
+  let t = steps(r, st, 10, 0.1);
+  for (const R of RARITIES) {
+    const w = WEAPONS.find((q) => q.rarity === R.id);
+    r.fx.gacha([{ id: w.id, rarity: R.id }], {});
+    t = steps(r, st, t, gachaTimeline([{ rarity: R.id }]).realEnd + 0.3);
+  }
+  const myths = WEAPONS.filter((q) => q.rarity === 'mythic').map((q) => ({ id: q.id, rarity: q.rarity }));
+  const pull = [...WEAPONS.slice(0, 7), ...myths].map((q) => ({ id: q.id, rarity: q.rarity }));
+  r.fx.gacha(pull, {});
+  t = steps(r, st, t, gachaTimeline(pull).realEnd + 0.5);
+  r.fx.gacha(pull, { skip: true });
+  t = steps(r, st, t, 0.3);
+  // mythic weapon equipped at every aura step
+  for (const lv of [0, 5, 10, 15, 20]) { st.inv = [{ uid: 9 + lv, id: 'starfall_blade', lv }]; st.equip = 9 + lv; t = steps(r, st, t, 0.2); r.fx.success(lv); t = steps(r, st, t, 0.1); }
+  assert.deepEqual(log.slice(0, 5), []);
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
+});
+
+test('sword-slot result texts stay below every weapon sprite (no overlap with the art)', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  const tallest = Math.max(...WEAPONS.map((w) => SPRITES[w.spriteId].h), SPRITES.fist.h);
+  const bottom = SWORD_POS.y + tallest + 3; // drawn at 2x centred on SWORD_POS, bobbing +-3
+  for (const f of [() => r.fx.success(20), () => r.fx.success(3), () => r.fx.down(5), () => r.fx.protect(), () => r.fx.shatter('sword3')]) {
+    f();
+    const tx = r.fx.textsSnapshot().find((x) => x.slot === 'sword');
+    assert.ok(tx.rise <= SLOT_RISE_MAX);
+    const top = Math.min(tx.y - tx.rise - tx.size / 2, tx.y - (tx.pop ? 1.6 : 1) * tx.size / 2);
+    assert.ok(top > bottom, `${tx.text} top ${top} overlaps weapon bottom ${bottom}`);
+    assert.ok(tx.y + (tx.pop ? 1.6 : 1) * tx.size / 2 < H, `${tx.text} off screen`);
   }
 });

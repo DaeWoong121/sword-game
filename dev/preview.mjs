@@ -2,17 +2,19 @@
 //   ?view=sprites  sprite sheet          ?view=scene   renderer states
 //   ?view=weapons  all weapons + aura    ?view=gacha   gacha opening frames
 import { SPRITES, MONSTERS } from '../src/sprites.js';
-import { WEAPONS, RARITIES } from '../src/balance.js';
+import { WEAPONS, RARITIES, TRAIT_LABELS } from '../src/balance.js';
 import { createRenderer } from '../src/render.js';
 import { newState, spawnMonster } from '../src/logic.js';
 
 const root = document.getElementById('root');
 const view = new URLSearchParams(location.search).get('view') || 'sprites';
 
-function sheet(ids, labels, k, sub) {
-  const pad = 10, cell = Math.max(...ids.map((id) => Math.max(SPRITES[id].w, SPRITES[id].h))) * k + pad * 2;
+// sub[i] = [text or [lines], colour] under each label
+function sheet(ids, labels, k, sub, minCell) {
+  const pad = 10, cell = Math.max(minCell || 0, Math.max(...ids.map((id) => Math.max(SPRITES[id].w, SPRITES[id].h))) * k + pad * 2);
+  const lines = sub ? Math.max(...sub.map((q) => [].concat(q[0]).length)) : 0;
   const c = document.createElement('canvas');
-  c.width = cell * ids.length; c.height = cell + (sub ? 34 : 18);
+  c.width = cell * ids.length; c.height = cell + 18 + lines * 16;
   const x = c.getContext('2d');
   x.fillStyle = '#1e1822'; x.fillRect(0, 0, c.width, c.height);
   ids.forEach((id, i) => {
@@ -20,7 +22,7 @@ function sheet(ids, labels, k, sub) {
     s.rows.forEach((r, y) => { for (let xx = 0; xx < s.w; xx++) if (r[xx] !== '.') { x.fillStyle = s.pal[r[xx]]; x.fillRect(ox + xx * k, oy + y * k, k, k); } });
     x.fillStyle = '#ccc'; x.font = '12px monospace'; x.textAlign = 'center';
     x.fillText(labels[i], i * cell + cell / 2, cell + 12);
-    if (sub) { x.fillStyle = sub[i][1]; x.fillText(sub[i][0], i * cell + cell / 2, cell + 28); }
+    if (sub) { x.fillStyle = sub[i][1]; [].concat(sub[i][0]).forEach((ln, j) => x.fillText(ln, i * cell + cell / 2, cell + 28 + j * 16)); }
   });
   root.appendChild(c);
 }
@@ -51,13 +53,13 @@ if (view === 'sprites') {
   for (const r of RARITIES) {
     const ws = WEAPONS.filter((w) => w.rarity === r.id);
     label(`${r.name} (${r.id})`, r.color);
-    sheet(ws.map((w) => w.spriteId), ws.map((w) => w.name), 3, ws.map((w) => [w.effect ? `${w.effect.type} +${w.effect.value}` : w.spriteId, r.color]));
+    sheet(ws.map((w) => w.spriteId), ws.map((w) => w.name), 3, ws.map((w) => [w.traits.map((q) => TRAIT_LABELS[q.type](q.value)), r.color]), 57 * 3 + 40);
   }
   label('맨손 · 상자', '#ccc');
   sheet(['fist', 'chest', 'chest_open'], ['맨손', '상자', '상자 열림'], 3);
   // aura steps on the forge (cropped)
   const crop = { x: 40, y: 0, w: 196, h: 206 }, K = 2;
-  for (const wid of ['wood_club', 'silver_sword', 'gold_hammer', 'dawn_holy', 'fortune_staff']) {
+  for (const wid of ['crusher_greatsword', 'midas_blade', 'starfall_blade', 'void_reaper']) {
     const w = WEAPONS.find((q) => q.id === wid), R = RARITIES.find((q) => q.id === w.rarity);
     label(`강화 오라: ${w.name} (${R.name})`, R.color);
     const out = document.createElement('canvas'); out.width = crop.w * K * 5; out.height = crop.h * K;
@@ -72,20 +74,22 @@ if (view === 'sprites') {
   }
 } else if (view === 'gacha') {
   const pick = (ids) => ids.map((id) => ({ id, rarity: WEAPONS.find((w) => w.id === id).rarity }));
-  const eleven = pick(['wood_club', 'iron_sword', 'old_dagger', 'silver_sword', 'rusty_sword', 'hunter_axe',
-    'frost_sword', 'steel_sword', 'dawn_holy', 'old_dagger', 'knight_spear']);
+  const eleven = pick(['wood_club', 'iron_sword', 'old_dagger', 'shadow_fang', 'rusty_sword', 'hunter_axe',
+    'frost_sword', 'steel_sword', 'void_reaper', 'old_dagger', 'crystal_scythe']);
   const frames = [
-    ['1회 · 전설: 상자 흔들림 0.6s', pick(['fortune_staff']), 0.6],
-    ['1회 · 전설: 0.4s 정지 (0.95s)', pick(['fortune_staff']), 0.95],
-    ['1회 · 전설: 금빛 폭발 (1.2s)', pick(['fortune_staff']), 1.22],
-    ['1회 · 전설: 결과 (2.0s)', pick(['fortune_staff']), 2.0],
-    ['1회 · 영웅: 빛기둥 (1.0s)', pick(['gold_hammer']), 1.0],
-    ['1회 · 일반: 결과 (1.6s)', pick(['wood_club']), 1.6],
+    ['1회 · 미스틱: 상자 흔들림 (0.55s)', pick(['starfall_blade']), 0.55],
+    ['1회 · 미스틱: 0.7s 무지개 정지 (1.0s)', pick(['starfall_blade']), 1.0],
+    ['1회 · 미스틱: 무지개 폭발 (1.45s)', pick(['starfall_blade']), 1.45],
+    ['1회 · 미스틱: 결과 (2.6s)', pick(['starfall_blade']), 2.6],
+    ['1회 · 레전드: 0.4s 정지 (0.95s)', pick(['midas_blade']), 0.95],
+    ['1회 · 레전드: 금빛 폭발 (1.25s)', pick(['midas_blade']), 1.25],
+    ['1회 · 레전드: 결과 (2.0s)', pick(['midas_blade']), 2.0],
+    ['1회 · 유니크: 빛기둥 (1.0s)', pick(['crystal_scythe']), 1.0],
     ['11연차: 카드 펼침 (1.0s)', eleven, 1.0],
-    ['11연차: 영웅 공개 (1.85s)', eleven, 1.85],
-    ['11연차: 전설 정지 (2.2s)', eleven, 2.2],
-    ['11연차: 전설 폭발 (2.7s)', eleven, 2.7],
-    ['11연차: 결과 (3.9s)', eleven, 3.9],
+    ['11연차: 레전드 정지 (1.6s)', eleven, 1.6],
+    ['11연차: 미스틱 정지 (2.8s)', eleven, 2.8],
+    ['11연차: 미스틱 폭발 (3.3s)', eleven, 3.3],
+    ['11연차: 결과 (4.3s)', eleven, 4.3],
     ['11연차: skip → 즉시 결과', eleven, -1],
   ];
   const row = document.createElement('div'); row.className = 'row'; root.appendChild(row);
@@ -105,8 +109,8 @@ if (view === 'sprites') {
     { w: 'hunter_axe', lv: 12, stage: 17, fx: (r) => { r.fx.damage(98765432, true); } },
     { w: 'frost_sword', lv: 16, stage: 30, boss: true, timer: 4.2, fx: (r) => r.fx.success(16) },
     { w: 'dragon_slayer', lv: 18, stage: 38, fx: (r) => r.fx.shatter('sword7'), after: 0.25 },
-    { w: 'gold_hammer', lv: 20, stage: 44, fx: (r) => { r.fx.hitMonster(); r.fx.damage(5.5e10, false); } },
-    { w: 'dawn_holy', lv: 23, stage: 50, boss: true, timer: 21.5, fx: (r) => r.fx.damage(3.2e13, true) },
+    { w: 'golddragon_fang', lv: 0, stage: 44, fx: (r) => { r.fx.hitMonster(); r.fx.damage(5.5e10, false); } },
+    { w: 'void_reaper', lv: 20, stage: 50, boss: true, timer: 21.5, fx: (r) => r.fx.success(20), after: 0.3 },
   ];
   const row = document.createElement('div'); row.className = 'row'; root.appendChild(row);
   for (const sc of scenes) {
