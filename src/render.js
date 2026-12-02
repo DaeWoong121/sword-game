@@ -470,6 +470,19 @@ export function createRenderer(canvas) {
       if (isBoss) { fx.flash(0.8, '#fff6c0'); fx.shake(1.5); rings.push({ x: MONSTER_POS.x, y: L.y + L.h / 2, t0: now, dur: 0.6, r: 90, color: '#ffe84a' }); }
       mon.ref = undefined; // hide the corpse until the next spawn
     },
+    // 행운의 주머니 jackpot: big "대박!" gold text, coin fountain and a gold ring.
+    jackpot(gold) {
+      const L = rnd_monsterLayout(mon.id), cy = L.y + L.h / 2;
+      fx.burst(MONSTER_POS.x, cy, ['#ffe84a', '#ffd23a', '#fff6c0', '#ffb020'], 46, 190);
+      for (let q = 0; q < 26; q++) { // coins popping up and falling back
+        const an = -Math.PI / 2 + (Math.random() - 0.5) * 1.6, v = 140 + Math.random() * 120;
+        part(MONSTER_POS.x + (Math.random() - 0.5) * 30, cy, Math.cos(an) * v, Math.sin(an) * v, pick(['#ffe08a', '#ffb020', '#fff1b8']), 1 + Math.random() * 0.5, 4, 420, 0.4);
+      }
+      rings.push({ x: MONSTER_POS.x, y: cy, t0: now, dur: 0.5, r: 80, color: '#ffd23a' });
+      fx.flash(0.3, '#fff6c0');
+      fx.floatText(MONSTER_POS.x, Math.max(52, L.y - 60), `대박! +${formatNum(gold)}G`, // above the crit band
+        { color: '#ffe84a', size: 18, pop: true, rise: 16, life: 1.6, slot: 'jackpot', z: 3 });
+    },
     success(lv = 1) {
       const col = look.rar ? (look.flavor.cols || [look.rar.pale, look.rar.light, look.rar.color]) : ['#ffffff', '#8aff8a', '#ffe84a'];
       const big = lv >= 15;

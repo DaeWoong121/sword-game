@@ -1,7 +1,8 @@
 import { newState, autoEquipBest } from './logic.js';
-import { STAGES, MAX_LV, INV_MAX, PITY, KILLS_PER_STAGE, weaponById } from './balance.js';
+import { STAGES, MAX_LV, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv } from './balance.js';
 
 export const SAVE_KEY = 'swordforge.v2';
+const SAVE_GS_HAND_MAX = 1000;
 
 export function serialize(state) { return JSON.stringify(state); }
 
@@ -60,6 +61,11 @@ export function deserialize(str) {
   if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  // Gold shop levels: integers >= 0, at most the item's max (hand has none: SAVE_GS_HAND_MAX).
+  for (const it of GOLD_SHOP) {
+    const v = out.goldShop[it.id];
+    out.goldShop[it.id] = isNum(v) && v > 0 ? clampInt(v, 0, Math.min(goldShopMaxLv(it.id), SAVE_GS_HAND_MAX)) : 0;
+  }
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
   return out;
 }

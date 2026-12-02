@@ -1,4 +1,4 @@
-import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice, BARE_TICKET_PRICE } from './balance.js';
+import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice, BARE_TICKET_PRICE, goldShopEffect } from './balance.js';
 import { weaponPower } from './logic.js';
 
 const RARITY_IDS = RARITIES.map((r) => r.id);
@@ -60,12 +60,17 @@ export function pull(state, n, rng) {
   return { ok: true, items };
 }
 
-// Gold for n (1 or 10) tickets: ticketPrice(maxStage) each, 10 at a 10% discount.
+// One ticket's price after the gold shop's 상인의 인맥 discount.
+export function ticketUnitPrice(state) {
+  const disc = goldShopEffect('merchant', (state.goldShop && state.goldShop.merchant) || 0);
+  return Math.max(1, Math.round(ticketPrice(state.maxStage) * (1 - disc)));
+}
+// Gold for n (1 or 10) tickets: ticketUnitPrice each, 10 at a 10% discount.
 // A player with no weapon AND no ticket in hand pays at most BARE_TICKET_PRICE for a
 // single ticket (the way out of a stuck bare-handed start); anything else is full price.
 export function ticketCost(state, n) {
-  if (n === 10) return Math.round(ticketPrice(state.maxStage) * 10 * 0.9);
-  const p = ticketPrice(state.maxStage);
+  if (n === 10) return Math.round(ticketUnitPrice(state) * 10 * 0.9);
+  const p = ticketUnitPrice(state);
   const bare = n === 1 && state.inv.length === 0 && state.tickets === 0;
   return n * (bare ? Math.min(p, BARE_TICKET_PRICE) : p);
 }

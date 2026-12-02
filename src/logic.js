@@ -1,7 +1,8 @@
 import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
   monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP,
-  RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets } from './balance.js';
+  RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets,
+  JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv, goldShopItem } from './balance.js';
 
 export function newState() {
   return {
@@ -10,6 +11,7 @@ export function newState() {
     bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },
     shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
+    goldShop: { hand: 0, pouch: 0, merchant: 0 },
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
     autoAdvance: true, playTime: 0,
     stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0 },
@@ -124,14 +126,24 @@ function advanceStage(state, events) {
   events.push({ type: 'stage', stage: state.stage });
 }
 
-function kill(state, events) {
+// Gold multiplier of a kill: shard shop, weapon trait and the gold shop's 황금 손길.
+export function goldMult(state) {
+  return 1 + state.perm.gold + traitTotal(state, 'gold') + goldShopEffect('hand', gsLv(state, 'hand'));
+}
+// Chance that a kill pays JACKPOT_MULT x gold (행운의 주머니).
+export function jackpotChance(state) { return goldShopEffect('pouch', gsLv(state, 'pouch')); }
+function gsLv(state, id) { return (state.goldShop && state.goldShop[id]) || 0; }
+
+function kill(state, events, rng) {
   const m = state.monster;
-  const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold + traitTotal(state, 'gold')));
+  const pj = jackpotChance(state);
+  const jackpot = pj > 0 && rng() < pj; // rng is drawn only once the pouch is bought
+  const gold = Math.round(monsterGold(state.stage, m.isBoss) * goldMult(state) * (jackpot ? JACKPOT_MULT : 1));
   state.gold += gold;
   // Boss tickets only for the first clear (a beaten boss can be re-fought for gold, not tickets).
   const tickets = m.isBoss && state.stage >= (state.maxStage || 1) ? bossTickets(state.stage) : 0;
   state.tickets += tickets;
-  events.push({ type: 'kill', gold, isBoss: m.isBoss, tickets });
+  events.push({ type: 'kill', gold, isBoss: m.isBoss, tickets, jackpot });
   state.monster = null;
   if (m.isBoss) {
     state.stats.bosses++;
@@ -157,7 +169,7 @@ function attack(state, base, rng, events) {
   state.monster.hp -= dmg;
   events.push({ type: 'hit', dmg, crit });
   let killed = false, gold = 0;
-  if (state.monster.hp <= 0) { killed = true; gold = kill(state, events); }
+  if (state.monster.hp <= 0) { killed = true; gold = kill(state, events, rng); }
   return { dmg, crit, killed, gold };
 }
 
@@ -256,5 +268,18 @@ export function buyShop(state, id) {
   state.shopLv[id]++;
   if (id === 'protect') state.protect++;
   else state.perm[id] += item.gain;
+  return true;
+}
+
+// Gold shop. Returns false (state untouched) if unknown, maxed, or too little gold.
+export function buyGoldShop(state, id) {
+  if (!goldShopItem(id)) return false;
+  const lv = gsLv(state, id);
+  if (lv >= goldShopMaxLv(id)) return false;
+  const cost = goldShopCost(id, lv);
+  if (!(state.gold >= cost)) return false;
+  state.gold -= cost;
+  state.goldShop = Object.assign({ hand: 0, pouch: 0, merchant: 0 }, state.goldShop);
+  state.goldShop[id] = lv + 1;
   return true;
 }

@@ -184,3 +184,20 @@ export function sellPrice(rarityId, lv) {
 // most this, so bare hands at stage 1 can always buy one in about 2 minutes.
 export const BARE_TICKET_PRICE = 40;
 export function bossTickets(stage) { return stage >= 40 ? 3 : stage >= 20 ? 2 : 1; }
+
+// ---- Gold shop (bought with gold; separate from the shard shop) ----
+// cost(lv) = base x growth^lv (lv = levels bought so far); effect(lv) = gain x lv, capped at max.
+//  hand:     gold gain + effect (no cap)
+//  pouch:    chance per kill that its gold is multiplied by JACKPOT_MULT
+//  merchant: ticket price x (1 - effect); the bare-hands ticket cap stays as is
+export const JACKPOT_MULT = 10;
+export const GOLD_SHOP = [
+  { id: 'hand', name: '황금 손길', desc: '골드 획득량이 늘어나요', gain: 0.15, cap: Infinity, base: 300, growth: 1.6 },
+  { id: 'pouch', name: '행운의 주머니', desc: `처치 시 확률로 골드 ×${JACKPOT_MULT} 대박!`, gain: 0.02, cap: 0.3, base: 1500, growth: 4 },
+  { id: 'merchant', name: '상인의 인맥', desc: '뽑기권이 싸져요', gain: 0.04, cap: 0.4, base: 2000, growth: 5 },
+];
+export function goldShopItem(id) { return GOLD_SHOP.find((x) => x.id === id); }
+// Levels that can be bought (Infinity for hand).
+export function goldShopMaxLv(id) { const it = goldShopItem(id); return it ? (it.cap === Infinity ? Infinity : Math.round(it.cap / it.gain)) : 0; }
+export function goldShopCost(id, lv) { const it = goldShopItem(id); return it ? Math.round(it.base * Math.pow(it.growth, lv)) : Infinity; }
+export function goldShopEffect(id, lv) { const it = goldShopItem(id); return it ? Math.min(it.cap, Math.round(it.gain * (lv || 0) * 1e6) / 1e6) : 0; }

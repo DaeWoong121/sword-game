@@ -2,7 +2,8 @@
 #   npm run build && python3 tests/smoke.py
 # Uses Playwright with the system Chrome, headless, file:// URL (no server).
 # Writes dist/shot-start.png, shot.png, shot-gacha.png, shot-inventory.png, shot-enhance.png,
-# shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png (+ a few readability shots).
+# shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png, shot-shop.png, shot-jackpot.png,
+# shot-1080-shop.png, shot-720-shop.png (+ a few readability shots).
 import os, sys, json
 from playwright.sync_api import sync_playwright
 
@@ -365,6 +366,37 @@ with sync_playwright() as p:
     pg.wait_for_timeout(180)
     pg.screenshot(path=os.path.join(DIST, 'shot-enhance.png'))
 
+    # ---- gold shop (상점 탭): visible, buying spends gold and raises the level
+    pg.click('#tab_shop')
+    pg.wait_for_timeout(150)
+    check(pg.is_visible('#goldShopList') and pg.locator('#goldShopList .item').count() == 3 and '골드 강화' in pg.inner_text('#shop'),
+          'gold shop visible on the 상점 tab')
+    pg.evaluate('() => { const s = window.__game.state; s.gold = 0; s.goldShop = { hand: 0, pouch: 0, merchant: 0 }; }')
+    pg.wait_for_timeout(120)
+    check(pg.is_disabled('#gshop_hand') and pg.is_disabled('#gshop_pouch'), 'gold shop buttons disabled without gold')
+    pg.evaluate('() => { window.__game.state.gold = 1e7; }')
+    pg.wait_for_timeout(120)
+    g0 = S(pg, 'gold')
+    pg.click('#gshop_hand')
+    pg.wait_for_timeout(120)
+    check(S(pg, 'goldShop.hand') == 1 and S(pg, 'gold') < g0, f'buying 황금 손길 spends gold and raises the level ({S(pg, "goldShop.hand")}, {g0} -> {S(pg, "gold")})')
+    check('Lv 1' in pg.inner_text('#gshoplv_hand') and '→' in pg.inner_text('#gshopeff_hand'),
+          f'gold shop row shows level and effect now -> next ({pg.inner_text("#gshoplv_hand")} / {pg.inner_text("#gshopeff_hand")})')
+    pg.click('#gshop_pouch'); pg.click('#gshop_merchant')
+    pg.wait_for_timeout(120)
+    check(S(pg, 'goldShop.pouch') == 1 and S(pg, 'goldShop.merchant') == 1, 'buying 행운의 주머니 / 상인의 인맥 works')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'no scroll at 1280x800 on the shop tab ({d})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-shop.png'))
+    # jackpot: forced through the real kill logic -> "대박!" float text
+    r = pg.evaluate('() => window.__game.forceJackpot()')
+    pg.wait_for_timeout(120)
+    jt = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'jackpot').map(t => t.text)")
+    check(bool(r) and r['jackpot'] is True and any(t.startswith('대박! +') for t in jt), f'jackpot float text appears ({r}, {jt})')
+    pg.wait_for_timeout(250)
+    pg.screenshot(path=os.path.join(DIST, 'shot-jackpot.png'))
+    pg.click('#tab_enhance')
+
     # ---- 1920x1080 layout
     pg.set_viewport_size({'width': 1920, 'height': 1080})
     pg.wait_for_timeout(300)
@@ -375,6 +407,10 @@ with sync_playwright() as p:
     ok, d = no_scroll(pg, 1920, 1080)
     check(ok, f'1920x1080 inventory tab fits ({d})')
     pg.screenshot(path=os.path.join(DIST, 'shot-1080.png'))
+    pg.click('#tab_shop')
+    ok, d = no_scroll(pg, 1920, 1080)
+    check(ok, f'1920x1080 shop tab fits ({d})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-1080-shop.png'))
     pg.click('#tab_enhance')
     pg.set_viewport_size({'width': 1280, 'height': 800})
     pg.wait_for_timeout(200)
@@ -428,6 +464,10 @@ with sync_playwright() as p:
     pg.click('#tab_inv')
     nd = pg.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
     check(nd, '720x700: inventory tab no horizontal overflow')
+    pg.click('#tab_shop')
+    nd = pg.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
+    check(nd, '720x700: shop tab no horizontal overflow')
+    pg.screenshot(path=os.path.join(DIST, 'shot-720-shop.png'), full_page=True)
     pg.set_viewport_size({'width': 1280, 'height': 800})
     pg.wait_for_timeout(200)
     ok, d = no_scroll(pg, 1280, 800)

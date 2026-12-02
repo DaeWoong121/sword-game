@@ -1,10 +1,11 @@
 // Screen wiring: DOM panels (tabs: 강화 / 뽑기 / 보관함 / 상점), input, the rAF
 // loop, saving, sound, the gacha opening and the ending.
 import { MAX_LV, SHOP, KILLS_PER_STAGE, INV_MAX, PITY, RARITIES, enhanceCost, autoCost, autoRate,
-  shardsOnDestroy, weaponById, weaponTrait, sellPrice } from './balance.js';
+  shardsOnDestroy, weaponById, weaponTrait, sellPrice, GOLD_SHOP, JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv } from './balance.js';
 import { formatNum } from './format.js';
 import { newState, equipped, weaponPower, autoEquipBest, tryEnhance, effectiveOdds, click, tick, buyAuto, buyShop,
-  setStage, retreat, clickDamage, autoDps, recommendedStage, hitsToKill, bossReady, challengeBoss, setAutoAdvance } from './logic.js';
+  setStage, retreat, clickDamage, autoDps, recommendedStage, hitsToKill, bossReady, challengeBoss, setAutoAdvance,
+  buyGoldShop, spawnMonster } from './logic.js';
 import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm } from './gacha.js';
 import { SAVE_KEY, saveToStorage, loadFromStorage } from './save.js';
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
@@ -36,6 +37,14 @@ function ui_pct(x) {
   if (x <= 0) return '0%';
   if (x >= 1) return '100%';
   return (Math.round(x * 1000) / 10).toFixed(1) + '%';
+}
+// Gold shop effect line: now -> next (or the capped value).
+function ui_goldShopLine(id, lv, full) {
+  const pct = (v) => (Math.round(v * 1000) / 10) + '%';
+  const now = goldShopEffect(id, lv), next = goldShopEffect(id, lv + 1);
+  const fmt = id === 'hand' ? (v) => `골드 +${pct(v)}` : id === 'pouch' ? (v) => `대박 확률 ${pct(v)}` : (v) => `뽑기권 −${pct(v)}`;
+  const tail = id === 'pouch' ? ` (골드 ×${JACKPOT_MULT})` : '';
+  return full ? `${fmt(now)}${tail} · 최대` : `${fmt(now)} → ${fmt(next).replace(/^[^+−0-9]*/, '')}${tail}`;
 }
 function ui_time(sec) {
   const s = Math.floor(sec), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
@@ -141,6 +150,26 @@ function main_boot() {
     shopEls[item.id] = { btn, lv, cost };
     btn.addEventListener('click', () => {
       if (buyShop(state, item.id)) { audio.sfx('buy'); setMsg(`${item.name} 구매!`, 'c-cyan'); update(); }
+    });
+  }
+
+  // ---- gold shop list (built once): level, effect now -> next, gold cost
+  const goldShopEls = {};
+  for (const item of GOLD_SHOP) {
+    const row = document.createElement('div');
+    row.className = 'item gitem';
+    row.title = item.desc;
+    row.innerHTML = `<div class="iname">${item.name}<span class="ilv"></span></div>
+      <div class="idesc"></div><button class="btn">${ui_icon('coin', 14)}<span></span></button>`;
+    $('goldShopList').appendChild(row);
+    const btn = row.querySelector('button');
+    btn.id = 'gshop_' + item.id;
+    const lv = row.querySelector('.ilv'); lv.id = 'gshoplv_' + item.id;
+    const eff = row.querySelector('.idesc'); eff.id = 'gshopeff_' + item.id;
+    const cost = btn.querySelector('span'); cost.id = 'gshopcost_' + item.id;
+    goldShopEls[item.id] = { btn, lv, eff, cost };
+    btn.addEventListener('click', () => {
+      if (buyGoldShop(state, item.id)) { audio.sfx('buy'); setMsg(`${item.name} Lv ${state.goldShop[item.id]}!`, 'c-gold'); update(); }
     });
   }
 
@@ -447,8 +476,12 @@ function main_boot() {
           audio.sfx('hit', ev.crit, ev.src !== 'click');
           break;
         case 'kill':
-          fx.kill(ev.isBoss, ev.gold);
+          fx.kill(ev.isBoss, ev.jackpot ? null : ev.gold);
           audio.sfx('kill', ev.isBoss);
+          if (ev.jackpot) { // 행운의 주머니: big gold text + coin burst
+            fx.jackpot(ev.gold);
+            audio.sfx('jackpot');
+          }
           if (ev.isBoss) {
             const sub = ev.tickets ? { text: `뽑기권 +${ev.tickets}`, color: '#ff9ad0', size: 15, pop: true, dy: 4 } : null;
             banner(92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 }, 1.0, sub);
@@ -647,7 +680,8 @@ function main_boot() {
     show(bi, !!invBadge);
     cls(bi, 'warn', invBadge === '가득');
     cls(bi, 'new', invBadge === 'NEW' || invBadge === '▲');
-    const shopReady = SHOP.some((it) => !(it.id === 'protect' ? s.protect >= it.max : s.shopLv[it.id] >= it.max) && s.shards >= it.cost(s.shopLv[it.id]));
+    const shopReady = SHOP.some((it) => !(it.id === 'protect' ? s.protect >= it.max : s.shopLv[it.id] >= it.max) && s.shards >= it.cost(s.shopLv[it.id]))
+      || GOLD_SHOP.some((it) => s.goldShop[it.id] < goldShopMaxLv(it.id) && s.gold >= goldShopCost(it.id, s.goldShop[it.id]));
     const bs = $('badge_shop');
     text(bs, '!');
     show(bs, shopReady && tab !== 'shop');
@@ -692,7 +726,16 @@ function main_boot() {
     text($('autoBtn').querySelector('.t'), s.autoLv ? '업그레이드' : '구매');
     dis($('autoBtn'), s.gold < ac || s.cleared);
 
-    // ---- shop
+    // ---- shop: gold upgrades
+    for (const item of GOLD_SHOP) {
+      const e = goldShopEls[item.id];
+      const n = s.goldShop[item.id], max = goldShopMaxLv(item.id), full = n >= max, c = goldShopCost(item.id, n);
+      text(e.lv, max === Infinity ? `Lv ${n}` : `${n}/${max}`);
+      text(e.eff, ui_goldShopLine(item.id, n, full));
+      text(e.cost, full ? 'MAX' : formatNum(c));
+      dis(e.btn, full || s.gold < c);
+    }
+    // ---- shop: shard upgrades
     for (const item of SHOP) {
       const e = shopEls[item.id];
       const n = s.shopLv[item.id], full = item.id === 'protect' ? s.protect >= item.max : n >= item.max;
@@ -769,6 +812,20 @@ function main_boot() {
     reset,
     setTab,
     fx, // for the smoke test (banner and gacha checks)
+    // Test hook (smoke test only): kill the current normal monster with a forced
+    // 행운의 주머니 jackpot (through the real kill logic), so the fx can be checked.
+    forceJackpot() {
+      if (state.cleared || (state.monster && state.monster.isBoss)) return null;
+      if (!state.monster) spawnMonster(state);
+      const lv0 = state.goldShop.pouch;
+      state.goldShop.pouch = Math.max(1, lv0);
+      state.monster.hp = Math.min(state.monster.hp, 1e-9);
+      const r = click(state, () => 0);
+      state.goldShop.pouch = lv0;
+      push(r.events, 'click');
+      const k = r.events.find((e) => e.type === 'kill');
+      return k ? { gold: k.gold, jackpot: k.jackpot } : null;
+    },
     // Test hook (smoke test only): add these weapon ids as one free pull and play
     // the reveal, so legend/mythic openings can be checked without luck.
     forcePull(ids) {

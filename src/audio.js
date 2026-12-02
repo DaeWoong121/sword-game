@@ -106,6 +106,11 @@ export function createAudio() {
     },
     equip() { tone(523, 0, 0.06, 'square', 0.06); tone(1047, 0.05, 0.1, 'triangle', 0.08); noise(0, 0.08, 0.1, 6000, 2000); },
     sell() { tone(1319, 0, 0.05, 'square', 0.05); tone(1760, 0.05, 0.05, 'square', 0.05); tone(2093, 0.1, 0.12, 'square', 0.04); },
+    jackpot() { // coin cascade
+      [1319, 1568, 1760, 2093, 2637].forEach((f, i) => tone(f, i * 0.06, 0.1, 'square', 0.06));
+      [1568, 2093, 2637].forEach((f, i) => tone(f, 0.34 + i * 0.05, 0.16, 'triangle', 0.07));
+      noise(0, 0.3, 0.08, 7000, 3000);
+    },
     ticket() { [880, 1175, 1568].forEach((f, k) => tone(f, k * 0.07, 0.12, 'square', 0.06)); },
     ending() { [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => tone(f, i * 0.12, i === 6 ? 0.8 : 0.14, 'square', 0.08)); },
   };

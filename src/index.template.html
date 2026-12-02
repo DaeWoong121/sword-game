@@ -119,6 +119,8 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .iname { font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 .ilv { font: 700 11px var(--mono); color: var(--dim); background: #120d14; padding: 1px 5px; }
 .idesc { font-size: 11px; color: var(--dim); grid-column: 1; }
+.shardTitle { margin-top: 12px; padding-top: 10px; border-top: 2px solid #2e2430; }
+.c-gold { color: var(--gold); }
 .item .btn { grid-row: 1 / span 2; grid-column: 2; min-width: 74px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: 700 13px var(--mono); }
 
 /* hunt bar */
@@ -410,7 +412,9 @@ body.narrow .tabPanel { overflow: visible; }
     </section>
 
     <section id="shop" class="panel tabPanel">
-      <div class="cardTitle">파편 상점<span class="r">무기가 파괴되면 파편을 얻어요</span></div>
+      <div class="cardTitle">골드 강화<span class="r">골드로 사는 영구 강화</span></div>
+      <div id="goldShopList"></div>
+      <div class="cardTitle shardTitle">파편 상점<span class="r">무기가 파괴되면 파편을 얻어요</span></div>
       <div id="shopList"></div>
     </section>
   </aside>
