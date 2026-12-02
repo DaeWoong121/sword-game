@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { SWORDS } from '../src/balance.js';
+import { SWORDS, WEAPONS, RARITIES } from '../src/balance.js';
 import { SPRITES, MONSTERS, monsterSpriteId } from '../src/sprites.js';
-import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX } from '../src/render.js';
+import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX, gachaTimeline, gachaLayout, auraStep } from '../src/render.js';
 
 const opaque = (s) => s.rows.reduce((n, r) => n + [...r].filter((c) => c !== '.').length, 0);
 
@@ -148,4 +148,66 @@ test('kill gold text sits above the damage band', () => {
   const g = t.find((x) => x.slot === 'gold');
   const minDmgY = Math.min(...t.filter((x) => !x.slot).map((x) => x.y));
   assert.ok(g.y < minDmgY, `gold y ${g.y} < damage y ${minDmgY}`);
+});
+
+test('every WEAPONS spriteId exists; fist and chest frames exist', () => {
+  for (const w of WEAPONS) assert.ok(SPRITES[w.spriteId], `${w.id}: missing sprite ${w.spriteId}`);
+  for (const id of ['fist', 'chest', 'chest_open']) assert.ok(SPRITES[id], id);
+  assert.ok(SPRITES.chest.seam && SPRITES.chest_open.mouth, 'chest light-leak metadata');
+});
+
+test('average opaque pixels per rarity grow with rarity (rarer = grander)', () => {
+  let prev = -1;
+  for (const r of RARITIES) {
+    const ws = WEAPONS.filter((w) => w.rarity === r.id);
+    const avg = ws.reduce((a, w) => a + opaque(SPRITES[w.spriteId]), 0) / ws.length;
+    assert.ok(avg > prev, `${r.id} avg ${avg} <= ${prev}`);
+    prev = avg;
+  }
+});
+
+test('aura steps at +5/+10/+15/+20', () => {
+  assert.deepEqual([0, 4, 5, 9, 10, 15, 19, 20, 25].map(auraStep), [0, 0, 1, 1, 2, 3, 3, 4, 4]);
+});
+
+test('gacha fx: callable without a 2D context; active until skipped', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  assert.equal(r.fx.gachaActive(), false);
+  r.fx.gacha([{ id: 'dawn_holy', rarity: 'legend' }], { skip: false });
+  assert.equal(r.fx.gachaActive(), true);
+  r.fx.gachaSkip();
+  assert.equal(r.fx.gachaActive(), false);
+  r.fx.gachaSkip(); // closing the hold is harmless
+  const eleven = WEAPONS.slice(0, 11).map((w) => ({ id: w.id, rarity: w.rarity }));
+  r.fx.gacha(eleven, { skip: true });
+  assert.equal(r.fx.gachaActive(), false, 'skip shows results at once');
+  r.fx.gacha(eleven, { skip: false });
+  assert.equal(r.fx.gachaActive(), true);
+});
+
+test('gacha timing: single <= 2 s, 11-pull <= 4 s even with legends; legend freezes 0.4 s', () => {
+  for (const r of RARITIES) assert.ok(gachaTimeline([{ rarity: r.id }]).realEnd <= 2, r.id);
+  const lg = gachaTimeline([{ rarity: 'legend' }]);
+  assert.equal(lg.freezes.length, 1);
+  assert.ok(lg.realEnd - lg.end === 0.4 || Math.abs(lg.realEnd - lg.end - 0.4) < 1e-9);
+  for (const k of [0, 1, 3, 11]) {
+    const res = Array.from({ length: 11 }, (_, i) => ({ rarity: i < k ? 'legend' : 'common' }));
+    const tl = gachaTimeline(res);
+    assert.ok(tl.realEnd <= 4, `${k} legends: ${tl.realEnd}`);
+    assert.equal(tl.reveals.length, 11);
+  }
+});
+
+test('gacha layout: 11 cards in 6+5 rows inside the view, no overlap; 1 card centred', () => {
+  const L = gachaLayout(11);
+  assert.equal(L.length, 11);
+  assert.equal(new Set(L.map((b) => b.y)).size, 2);
+  assert.equal(L.filter((b) => b.y === L[0].y).length, 6);
+  for (const b of L) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= W && b.y + b.h <= H, JSON.stringify(b));
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const a = L[i], b = L[j];
+    assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${i} overlaps ${j}`);
+  }
+  const one = gachaLayout(1)[0];
+  assert.equal(one.x + one.w / 2, W / 2);
 });

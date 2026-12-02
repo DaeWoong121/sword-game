@@ -2,8 +2,8 @@
 // internal resolution, scaled by an integer factor. All fx live here and are
 // advanced by draw(state, t). Top-level names are prefixed rnd_ (bundling).
 import { SPRITES, MONSTERS, monsterZone, monsterSpriteId } from './sprites.js';
-import { SWORDS, KILLS_PER_STAGE, BOSS_TIME } from './balance.js';
-import { swordOf } from './logic.js';
+import { KILLS_PER_STAGE, BOSS_TIME, RARITIES, weaponById } from './balance.js';
+import { equipped } from './logic.js';
 import { formatNum } from './format.js';
 
 export const VIEW_W = 480, VIEW_H = 270;
@@ -20,19 +20,19 @@ export const TEXT_MAX = 24; // live floating texts; the oldest is dropped beyond
 const RND_LANES = [[-56, 0], [0, 20], [56, 40], [56, 0], [-56, 20], [0, 40], [0, 0], [56, 20], [-56, 40]];
 const RND_CRIT_LANES = [-60, 60]; // crits sit left/right of the centred kill-gold text
 
-// Per sword tier: glow colour (pulsing pixel halo), particle aura, extras.
-const RND_TIER = [
-  { name: '#b9b2a6' },
-  { name: '#dfe5ec' },
-  { name: '#cfe0ee', glint: true },
-  { name: '#e8f6ff', glint: true, glow: '#9ee6ff', sparkle: ['#ffffff', '#9ee6ff'] },
-  { name: '#ffb43c', glint: true, glow: '#ff7a1f', aura: ['#fff6c0', '#ffd84a', '#ff7a1f', '#c8321c'], rise: true },
-  { name: '#9ee4f8', glint: true, glow: '#78d6f2', aura: ['#ffffff', '#c8f6ff', '#78d6f2'], snow: true },
-  { name: '#fff59a', glint: true, glow: '#ffe84a', aura: ['#fff59a', '#a77bff'], bolts: true },
-  { name: '#ff7a4a', glint: true, glow: '#ff3a2a', aura: ['#ffd84a', '#ff7a4a', '#d8342a'], rise: true },
-  { name: '#ffe9a8', glint: true, glow: '#fff0b0', aura: ['#ffffff', '#ffe08a', '#7fd4ff'], rays: '#fff6c0', sparkle: ['#ffffff'] },
-  { name: '#ffffff', glint: true, glow: 'rainbow', aura: RND_RAINBOW, rays: 'rainbow', sparkle: ['#ffffff'] },
-];
+// Per-sprite aura flavour (particle colours / motion) on top of the rarity colour.
+const RND_FLAVOR = {
+  sword4: { cols: ['#fff6c0', '#ffd84a', '#ff7a1f', '#c8321c'] },
+  sword5: { cols: ['#ffffff', '#c8f6ff', '#78d6f2'], snow: true },
+  sword6: { cols: ['#fff59a', '#a77bff', '#ffffff'], bolts: true },
+  sword7: { cols: ['#ffd84a', '#ff7a4a', '#d8342a'] },
+  sword8: { cols: ['#ffffff', '#ffe08a', '#7fd4ff'] },
+  sword9: { cols: RND_RAINBOW, rainbow: true },
+  wpn_hammer: { cols: ['#fff1b8', '#ffe08a', '#e0a83a', '#ff8a8a'] },
+  wpn_staff: { cols: ['#fff1b8', '#ffe08a', '#8affb8', '#2ec878'] },
+};
+// Aura grows in steps at +5 / +10 / +15 / +20 (k = 0..4).
+export function auraStep(lv) { return Math.max(0, Math.min(4, Math.floor((lv || 0) / 5))); }
 
 // Hunting ground looks per zone (1..5).
 const RND_ZONES = [
@@ -135,6 +135,85 @@ function rnd_glow(r, color) {
     if (v > RND_BAYER[(j % 4) * 4 + (i % 4)]) x.fillRect(i * 2, j * 2, 2, 2);
   }
   return c;
+}
+
+// Hex colour mix: t = 0 -> a, 1 -> b.
+function rnd_mix(a, b, t) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const A = p(a), B = p(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+// Rarity rank 0..4 and colour set for a rarity id.
+function rnd_rarity(id) {
+  const rank = Math.max(0, RARITIES.findIndex((r) => r.id === id)), r = RARITIES[rank];
+  return { rank, name: r.name, color: r.color, light: rnd_mix(r.color, '#ffffff', 0.5),
+    pale: rnd_mix(r.color, '#ffffff', 0.8), deep: rnd_mix(r.color, '#000000', 0.55) };
+}
+// What the forge shows for a state: the equipped weapon, or bare hands.
+function rnd_look(state) {
+  const it = state ? equipped(state) : null, w = it ? weaponById(it.id) : null;
+  if (!w) return { key: 'fist', spriteId: 'fist', name: '맨손', lv: 0, rar: null, flavor: {} };
+  return { key: it.uid, spriteId: w.spriteId, name: w.name, lv: it.lv, rar: rnd_rarity(w.rarity), flavor: RND_FLAVOR[w.spriteId] || {} };
+}
+// Rotating pixel light rays around (cx, cy); colors cycles per ray.
+function rnd_rays(c, cx, cy, n, r0, r1, colors, rot, alpha) {
+  for (let r = 0; r < n; r++) {
+    const a = rot + r * Math.PI * 2 / n;
+    c.fillStyle = colors[r % colors.length];
+    for (let d = r0; d < r1; d += 2) {
+      c.globalAlpha = alpha * (1 - (d - r0) / (r1 - r0));
+      const w = 1 + Math.floor(d / 22);
+      for (let k = -w; k <= w; k++) {
+        const px = cx + Math.cos(a) * d - Math.sin(a) * k * 2, py = cy + Math.sin(a) * d + Math.cos(a) * k * 2;
+        c.fillRect(Math.round(px / 2) * 2, Math.round(py / 2) * 2, 2, 2);
+      }
+    }
+  }
+  c.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- gacha timing / layout (pure)
+const RND_FREEZE = 0.4;     // legend hit-stop
+const RND_MAX_FREEZES = 2;  // a 10-pull with many legends still ends within 4 s
+// Anim-time schedule of a gacha opening; real time adds RND_FREEZE per freeze.
+export function gachaTimeline(results) {
+  const n = results.length, ranks = results.map((r) => rnd_rarity(r.rarity).rank);
+  const freezes = [], reveals = [];
+  let open, end;
+  if (n <= 1) {
+    open = 0.75; reveals.push(open);
+    if (ranks[0] === 4) freezes.push(open);
+    end = open + 0.8;
+  } else {
+    open = 0.7;
+    const step = Math.min(0.13, 1.3 / (n - 1));
+    for (let i = 0; i < n; i++) {
+      const at = 1.0 + i * step;
+      reveals.push(at);
+      if (ranks[i] === 4 && freezes.length < RND_MAX_FREEZES) freezes.push(at);
+    }
+    end = reveals[n - 1] + 0.55;
+  }
+  return { n, open, reveals, freezes, ranks, end, realEnd: end + freezes.length * RND_FREEZE };
+}
+// Real elapsed -> anim time (held still during each freeze); also which freeze is on.
+function rnd_animTime(tl, e) {
+  let t = e, freezing = -1;
+  tl.freezes.forEach((at, j) => {
+    const ra = at + j * RND_FREEZE;
+    if (e > ra) { t -= Math.min(e - ra, RND_FREEZE); if (e < ra + RND_FREEZE) freezing = j; }
+  });
+  return { t, freezing };
+}
+// Card boxes for an n-item result: one row up to 6, else two rows (11 -> 6 + 5).
+export function gachaLayout(n) {
+  const W = 72, H = 100, gap = 6, rows = n <= 6 ? [n] : [Math.ceil(n / 2), Math.floor(n / 2)];
+  const top = rows.length === 1 ? 80 : 26, out = [];
+  rows.forEach((cnt, ri) => {
+    const x0 = Math.round((VIEW_W - (cnt * W + (cnt - 1) * gap)) / 2);
+    for (let i = 0; i < cnt; i++) out.push({ x: x0 + i * (W + gap), y: top + ri * (H + 8), w: W, h: H });
+  });
+  return out;
 }
 
 function rnd_drawTiles(x, tile, x0, y0, w, h) {
@@ -257,18 +336,24 @@ export function createRenderer(canvas) {
   let lane = 0, critLane = 0; // rotating damage-number lanes
   const rings = [];      // expanding shockwave rings
   const bolts = [];      // short-lived lightning polylines
+  const gparts = [], grings = [], gbeams = []; // gacha overlay layers (advance in anim time)
+  let gacha = null;      // live gacha opening, see fx.gacha
   const fl = { a: 0, t0: 0, dur: 0, color: '#fff' };
   const sh = { amp: 0, t0: 0, dur: 0 };
-  const sword = { id: null, popT: -9, hiddenUntil: -1, flashT: -9 };
+  const sword = { id: null, key: null, popT: -9, hiddenUntil: -1, flashT: -9 };
+  let look = rnd_look(null); // equipped weapon (or bare hands) as last drawn
   const mon = { ref: null, id: 'mob1', spawnT: -9, hitT: -9, lag: 1, lastFrac: 1 };
   let auraAcc = 0, ambAcc = 0, emberAcc = 0, nextBolt = 0;
 
   function part(x, y, vx, vy, color, life, size, g, drag) {
     parts.push({ x, y, vx, vy, color, life, max: life, size: size || 2, g: g == null ? 0 : g, drag: drag || 0 });
   }
+  function gpart(x, y, vx, vy, color, life, size, g, drag) { // gacha-overlay particle
+    gparts.push({ x, y, vx, vy, color, life, max: life, size: size || 2, g: g == null ? 0 : g, drag: drag || 0 });
+  }
   function pick(c) { return Array.isArray(c) ? c[Math.floor(Math.random() * c.length)] : c; }
   function swordDraw() { // top-left + size of the current sword on screen
-    const s = SPRITES[sword.id || 'sword0'];
+    const s = SPRITES[sword.id || 'fist'];
     const bob = Math.round(Math.sin(now * 2) * 3);
     return { s, x: Math.round(SWORD_POS.x - s.w), y: Math.round(SWORD_POS.y - s.h + bob) };
   }
@@ -333,8 +418,7 @@ export function createRenderer(canvas) {
       mon.ref = undefined; // hide the corpse until the next spawn
     },
     success(lv = 1) {
-      const tier = RND_TIER[SWORDS.indexOf(swordOf(lv))] || RND_TIER[0];
-      const col = tier.aura || [tier.name, '#ffffff', '#ffe84a'];
+      const col = look.rar ? (look.flavor.cols || [look.rar.pale, look.rar.light, look.rar.color]) : ['#ffffff', '#8aff8a', '#ffe84a'];
       const big = lv >= 15;
       fx.burst(SWORD_POS.x, SWORD_POS.y, col, (16 + lv * 4) * (big ? 2.5 : 1), 70 + lv * 6 + (big ? 80 : 0));
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.45 + lv * 0.01, r: 40 + lv * 3, color: pick(col) });
@@ -351,6 +435,26 @@ export function createRenderer(canvas) {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.6, r: 60, color: '#6ad8ff' });
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#6ad8ff', '#2f6fe0'], 24, 90);
       fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: 14, life: 1.3, slot: 'sword', z: 1 });
+    },
+    // Gacha opening overlay. results: [{id, rarity}] (1 or up to 11). The
+    // animation blocks input while gachaActive(); afterwards the result stays
+    // on screen for a short hold (input free) unless gachaSkip() is called again.
+    gacha(results, opts = {}) {
+      const items = (results || []).map((r) => {
+        const w = weaponById(r.id) || { name: r.id, spriteId: 'fist' };
+        return { id: r.id, name: w.name, spriteId: w.spriteId, rar: rnd_rarity(r.rarity || w.rarity) };
+      });
+      if (!items.length) { gacha = null; return; }
+      gparts.length = 0; grings.length = 0; gbeams.length = 0;
+      const tl = gachaTimeline(items.map((it, i) => ({ rarity: RARITIES[it.rar.rank].id, i })));
+      gacha = { items, tl, t0: null, a: 0, lastA: 0, fired: 0, opened: false, skipped: !!opts.skip, holdT0: null,
+        top: Math.max(...items.map((it) => it.rar.rank)), layout: items.length > 1 ? gachaLayout(items.length) : null };
+    },
+    gachaActive() { return !!gacha && !gacha.skipped && (gacha.t0 == null || now - gacha.t0 < gacha.tl.realEnd); },
+    gachaSkip() {
+      if (!gacha) return;
+      if (fx.gachaActive()) { gacha.skipped = true; gacha.holdT0 = null; gparts.length = 0; gbeams.length = 0; grings.length = 0; }
+      else gacha = null; // second skip during the hold closes the overlay
     },
     shatter(spriteId) {
       const id = spriteId || sword.id || 'sword0', b = pix(id), s = SPRITES[id];
@@ -369,6 +473,294 @@ export function createRenderer(canvas) {
       fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '파괴!', { color: '#ff4a4a', size: 20, pop: true, rise: 10, life: 1.4, slot: 'sword', z: 1 });
     },
   };
+
+  // ---------------------------------------------------------------- gacha overlay
+  const RND_GOLD = ['#ffffff', '#fff1b8', '#ffe08a', '#ffb020', '#e0a83a'];
+  function gachaEvents(G) {
+    const tl = G.tl, ev = [{ at: 0.25, type: 'land' }];
+    const legendFirst = G.items.length === 1 && tl.freezes.length;
+    ev.push({ at: tl.open + (legendFirst ? 1e-3 : 0), type: 'open' });
+    if (G.items.length > 1) tl.reveals.forEach((at, i) => ev.push({ at: at + (tl.freezes.includes(at) ? 1e-3 : 0), type: 'reveal', i }));
+    return ev.sort((p, q) => p.at - q.at);
+  }
+  function cardCenter(G, i) { const L = G.layout[i]; return [L.x + L.w / 2, L.y + L.h / 2]; }
+  function chestPos(G) { return G.items.length > 1 ? { x: 240, y: 186 } : { x: 240, y: 228 }; } // bottom centre
+  function revealBurst(x, y, R, big, a) {
+    const cols = R.rank >= 4 ? RND_GOLD : [R.pale, R.light, R.color, '#ffffff'];
+    if (R.rank <= 1) {
+      for (let q = 0; q < 10; q++) { const an = q / 10 * Math.PI * 2; gpart(x, y, Math.cos(an) * 60, Math.sin(an) * 60, pick(cols), 0.45, 2, 0, 3); }
+      grings.push({ x, y, t0: a, dur: 0.35, r: big ? 46 : 26, color: R.light });
+      return;
+    }
+    const n = [0, 0, 22, 40, 110][R.rank] * (big ? 1.5 : 1), sp = [0, 0, 110, 150, 230][R.rank] * (big ? 1.3 : 1);
+    for (let q = 0; q < n; q++) {
+      const an = Math.random() * Math.PI * 2, v = sp * (0.3 + Math.random() * 0.8);
+      gpart(x, y, Math.cos(an) * v, Math.sin(an) * v - sp * 0.2, pick(cols), 0.5 + Math.random() * 0.7, Math.random() < 0.3 ? 4 : 2, sp * 1.2, 1.4);
+    }
+    gbeams.push({ x, y0: y + (big ? 0 : 46), w: [0, 0, 22, 34, 50][R.rank] * (big ? 1.4 : 1), t0: a, dur: R.rank >= 4 ? 1.1 : 0.75, R });
+    grings.push({ x, y, t0: a, dur: 0.5, r: [0, 0, 40, 64, 150][R.rank] * (big ? 1.4 : 1), color: R.light });
+    if (R.rank >= 3) { fx.flash(R.rank >= 4 ? 1.6 : 0.5, R.rank >= 4 ? '#fff6c0' : R.light); fx.shake(R.rank >= 4 ? 2.6 : 0.8); }
+    else fx.shake(0.3);
+    if (R.rank >= 4) {
+      grings.push({ x, y, t0: a + 0.08, dur: 0.8, r: 260, color: '#ffffff' });
+      for (let q = 0; q < 46; q++) gpart(Math.random() * VIEW_W, -6 - Math.random() * 60, (Math.random() - 0.5) * 30, 60 + Math.random() * 80,
+        pick(['#ffe08a', '#ffb020', '#fff1b8']), 1.6 + Math.random() * 0.6, 4, 260, 0); // coin rain
+    }
+  }
+  function fireGacha(G, ev, a) {
+    const cp = chestPos(G);
+    if (ev.type === 'land') {
+      fx.shake(0.4);
+      for (let q = 0; q < 14; q++) gpart(cp.x + (Math.random() - 0.5) * 70, cp.y - 2, (Math.random() - 0.5) * 90, -20 - Math.random() * 40, pick(['#5e544e', '#8a7e76', '#3a2e2e']), 0.5, 2, 200, 1);
+    } else if (ev.type === 'open') {
+      G.opened = true; G.openA = a;
+      const T = G.items.length === 1 ? G.items[0].rar : rnd_rarity(RARITIES[G.top].id);
+      const my = cp.y - 52;
+      for (let q = 0; q < 30; q++) gpart(cp.x + (Math.random() - 0.5) * 56, my, (Math.random() - 0.5) * 120, -120 - Math.random() * 160,
+        pick(T.rank >= 2 ? [T.pale, T.light, '#ffffff'] : ['#ffffff', '#fff6c0', '#c0b8b0']), 0.6 + Math.random() * 0.5, 2, 320, 0.5);
+      if (G.items.length === 1) revealBurst(cp.x, my, T, true, a);
+      else { fx.flash(0.6, T.rank >= 2 ? T.light : '#ffffff'); fx.shake(0.7); grings.push({ x: cp.x, y: my, t0: a, dur: 0.4, r: 90, color: '#ffffff' }); }
+    } else if (ev.type === 'reveal') {
+      const [x, y] = cardCenter(G, ev.i);
+      revealBurst(x, y, G.items[ev.i].rar, false, a);
+    }
+  }
+
+  function drawChest(c, G, a, freezing, alpha) {
+    const cp = chestPos(G), open = G.opened;
+    const s = SPRITES[open ? 'chest_open' : 'chest'], b = bake(open ? 'chest_open' : 'chest');
+    const W2 = s.w * RND_PX, H2 = s.h * RND_PX;
+    const T = rnd_rarity(RARITIES[G.top].id), tease = T.rank >= 2 ? T : null;
+    let ox = 0, oy = 0, q = 0;
+    if (a < 0.25) oy = -170 * (1 - Math.pow(a / 0.25, 2));
+    else if (!open) {
+      q = Math.min(1, (a - 0.25) / (G.tl.open - 0.25));
+      const amp = 1 + q * q * (tease ? 4 + T.rank : 3);
+      if (freezing < 0) { ox = Math.round(Math.sin(a * 70) * amp / 2) * 2; oy = -Math.round(Math.abs(Math.sin(a * 17)) * q * 4 / 2) * 2; }
+      else q = 1;
+    }
+    const x = Math.round((cp.x - W2 / 2 + ox) / 2) * 2, y = Math.round(cp.y - H2 + oy);
+    // light behind the chest (teases the best rarity inside)
+    if (tease && (q > 0 || open)) {
+      const key = 'gdisc' + T.deep, gd = halos[key] || (halos[key] = rnd_glow(70, T.deep));
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = alpha * (open ? Math.max(0, 1 - (a - G.openA) / 0.8) : q * (0.6 + 0.4 * Math.sin(a * 30)));
+      c.drawImage(gd, cp.x - 70, y + H2 / 2 - 70);
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    }
+    if (freezing >= 0) rnd_rays(c, cp.x, y + 36, 10, 30, 110, ['#ffe08a', '#ffffff'], now * 0.2, 0.55 * alpha);
+    c.globalAlpha = alpha;
+    c.drawImage(b.img, x, y, W2, H2);
+    if (!open && q > 0) { // light leaking through the lid seam and keyhole
+      const sm = s.seam, leak = freezing >= 0 ? (Math.floor(now * 20) % 2 ? '#ffffff' : '#ffe08a') : tease ? T.pale : '#fff6c0';
+      c.fillStyle = leak;
+      c.globalAlpha = alpha * Math.min(1, q * (tease ? 1 : 0.6)) * (0.7 + 0.3 * Math.sin(a * 40));
+      c.fillRect(x + sm.x0 * RND_PX, y + sm.y * RND_PX, (sm.x1 - sm.x0 + 1) * RND_PX, RND_PX);
+      c.fillRect(x + sm.key.x * RND_PX, y + sm.key.y * RND_PX, 2 * RND_PX, 3 * RND_PX);
+      if (tease || freezing >= 0) for (let i = 0; i < 6; i++) { // short light spikes up out of the seam
+        const lx = x + (sm.x0 + 3 + i * 5) * RND_PX, len = 2 + Math.round((q + 0.3 * Math.sin(a * 23 + i * 2)) * (freezing >= 0 ? 10 : 5));
+        c.globalAlpha = alpha * q * 0.6;
+        c.fillRect(lx, y + sm.y * RND_PX - len * 2, RND_PX, len * 2);
+      }
+    }
+    if (open) { // glowing mouth
+      const m = s.mouth, k = Math.max(0, 1 - (a - G.openA) / 1.2);
+      c.fillStyle = tease ? T.pale : '#fff6c0';
+      c.globalAlpha = alpha * (0.35 + 0.65 * k);
+      c.fillRect(x + m.x * RND_PX, y + m.y * RND_PX, m.w * RND_PX, m.h * RND_PX);
+    }
+    c.globalAlpha = 1;
+  }
+
+  function drawBeams(c, a, alpha) {
+    for (const bm of gbeams) {
+      const k = (a - bm.t0) / bm.dur; if (k < 0 || k >= 1) continue;
+      const w = bm.w * (k < 0.08 ? 0.4 + k / 0.08 * 0.9 : 1.3 - k), al = alpha * Math.pow(1 - k, 0.7);
+      const R = bm.R, cols = R.rank >= 4 ? ['#ffb020', '#ffe08a', '#ffffff'] : [R.color, R.light, '#ffffff'];
+      [[1, 0.35], [0.6, 0.6], [0.22, 0.95]].forEach(([f, aa], i) => {
+        const ww = Math.max(2, Math.round(w * f / 2) * 2);
+        c.globalAlpha = al * aa; c.fillStyle = cols[i];
+        c.fillRect(Math.round((bm.x - ww / 2) / 2) * 2, 0, ww, Math.round(bm.y0));
+      });
+      c.fillStyle = '#ffffff';
+      for (let j = 0; j < 10; j++) { // motes rising inside the beam
+        const yy = bm.y0 - ((a * 240 + j * 41) % Math.max(1, bm.y0));
+        c.globalAlpha = al * 0.9;
+        c.fillRect(Math.round((bm.x + (rnd_hash(j * 13 + bm.x) - 0.5) * w * 0.8) / 2) * 2, Math.round(yy / 2) * 2, 2, 4);
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
+  function drawCard(c, it, L, st, alpha) {
+    const sc = st.scale || 1, w = Math.round(L.w * sc / 2) * 2, h = Math.round(L.h * sc / 2) * 2;
+    const x = Math.round((L.x + L.w / 2 - w / 2) / 2) * 2, y = Math.round((L.y + L.h / 2 - h / 2) / 2) * 2;
+    c.globalAlpha = alpha;
+    c.fillStyle = RND_OUT; c.fillRect(x - 2, y - 2, w + 4, h + 4);
+    if (!st.revealed) {
+      c.fillStyle = '#3e3440'; c.fillRect(x, y, w, h);
+      c.fillStyle = '#241c2a'; c.fillRect(x + 2, y + 2, w - 4, h - 4);
+      c.fillStyle = '#2e2632';
+      for (let j = 4; j < h - 4; j += 8) for (let i = 4 + ((j / 8) % 2) * 4; i < w - 4; i += 8) c.fillRect(x + i, y + j, 2, 2);
+      if (st.glow) { // legend card charging during the hit-stop
+        c.globalAlpha = alpha * (0.5 + 0.5 * Math.sin(now * 40));
+        c.fillStyle = '#ffe08a'; c.fillRect(x - 2, y - 2, w + 4, 2); c.fillRect(x - 2, y + h, w + 4, 2); c.fillRect(x - 2, y, 2, h); c.fillRect(x + w, y, 2, h);
+        c.globalAlpha = alpha;
+      }
+      if (sc > 0.6) rnd_text(c, '?', x + w / 2, y + h / 2, st.glow ? '#ffe08a' : '#6a5a7a', 16);
+      c.globalAlpha = 1;
+      return;
+    }
+    const R = it.rar;
+    c.fillStyle = R.color; c.fillRect(x, y, w, h);
+    c.fillStyle = rnd_mix(R.color, '#000000', 0.8); c.fillRect(x + 2, y + 2, w - 4, h - 4);
+    c.fillStyle = rnd_mix(R.color, '#000000', 0.68); c.fillRect(x + 2, y + 2, w - 4, 14);
+    if (R.rank >= 3) { // light running round the border
+      const per = 2 * (w + h), pos = Math.floor((now * 120 + L.x) % per);
+      c.fillStyle = '#ffffff';
+      for (let d = 0; d < 10; d += 2) {
+        const p = (pos + d) % per;
+        const [px, py] = p < w ? [x + p, y] : p < w + h ? [x + w - 2, y + p - w] : p < 2 * w + h ? [x + w - (p - w - h), y + h - 2] : [x, y + h - (p - 2 * w - h)];
+        c.fillRect(Math.round(px / 2) * 2, Math.round(py / 2) * 2, 2, 2);
+      }
+    }
+    rnd_text(c, R.name, x + w / 2, y + 9, R.light, 9);
+    const s = SPRITES[it.spriteId], b = bake(it.spriteId), k = sc >= 1.15 ? 2 : 1;
+    const sw = s.w * k, shh = s.h * k;
+    if (k === 1) c.drawImage(b.img, Math.round(x + w / 2 - sw / 2), Math.round(y + 16 + (h - 44) / 2 - shh / 2 + 4), sw, shh);
+    else c.drawImage(b.img, Math.round(x + w / 2 - sw / 2), Math.round(y + h / 2 - shh / 2 - 6), sw, shh);
+    rnd_text(c, it.name, x + w / 2, y + h - 10, R.rank >= 2 ? R.pale : '#ece4f0', 9);
+    if (st.white > 0) { c.globalAlpha = alpha * st.white; c.fillStyle = '#ffffff'; c.fillRect(x - 2, y - 2, w + 4, h + 4); }
+    c.globalAlpha = 1;
+  }
+
+  function drawGacha(c) {
+    const G = gacha; if (!G) return;
+    if (G.t0 == null) { G.t0 = now; G.events = gachaEvents(G); }
+    const e = now - G.t0;
+    let a = G.tl.end + 5, freezing = -1;
+    if (!G.skipped) ({ t: a, freezing } = rnd_animTime(G.tl, e));
+    const done = G.skipped || e >= G.tl.realEnd;
+    if (done && G.holdT0 == null) G.holdT0 = now;
+    let fade = 1;
+    if (done) {
+      const h = now - G.holdT0, HOLD = G.items.length > 1 ? 2.6 : 1.8;
+      if (h > HOLD + 0.3) { gacha = null; return; }
+      if (h > HOLD) fade = 1 - (h - HOLD) / 0.3;
+      if (G.skipped) { G.opened = true; G.openA = G.openA == null ? -9 : G.openA; }
+    }
+    // one-shot events, then the overlay's own particles in anim time (still during hit-stop)
+    if (!G.skipped) while (G.fired < G.events.length && a >= G.events[G.fired].at) fireGacha(G, G.events[G.fired++], a);
+    const da = Math.max(0, Math.min(0.1, a - G.lastA)); G.lastA = a;
+    for (let i = gparts.length - 1; i >= 0; i--) {
+      const p = gparts[i]; p.life -= da;
+      if (p.life <= 0) { gparts.splice(i, 1); continue; }
+      p.vy += p.g * da; const d = Math.max(0, 1 - p.drag * da); p.vx *= d; p.vy *= d; p.x += p.vx * da; p.y += p.vy * da;
+    }
+    for (let i = grings.length - 1; i >= 0; i--) if (a - grings[i].t0 > grings[i].dur) grings.splice(i, 1);
+    for (let i = gbeams.length - 1; i >= 0; i--) if (a - gbeams[i].t0 > gbeams[i].dur) gbeams.splice(i, 1);
+
+    // dim the game
+    c.fillStyle = '#07050a';
+    c.globalAlpha = fade * Math.min(1, Math.max(0.2, a / 0.2)) * (freezing >= 0 ? 0.93 : 0.84);
+    c.fillRect(-12, -12, VIEW_W + 24, VIEW_H + 24);
+    c.globalAlpha = 1;
+
+    const single = G.items.length === 1, oa = G.opened ? a - G.openA : -1;
+    if (single) {
+      const it = G.items[0], R = it.rar, cp = chestPos(G);
+      const p = G.skipped ? 1 : oa < 0 ? 0 : Math.min(1, oa / 0.35), ease = 1 - Math.pow(1 - p, 3);
+      const cy = 182 + (100 - 182) * ease + (p >= 1 ? Math.round(Math.sin(now * 2) * 2) : 0);
+      if (G.opened && R.rank >= 2) { // glow disc + rays behind the prize
+        const key = 'gdisc2' + R.deep, gd = halos[key] || (halos[key] = rnd_glow(80, R.deep));
+        c.globalCompositeOperation = 'lighter'; c.globalAlpha = fade * Math.min(1, p * 1.5) * 0.9;
+        c.drawImage(gd, 240 - 80, Math.round(cy) - 80);
+        c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+        rnd_rays(c, 240, cy, 8 + R.rank * 2, 34, 64 + R.rank * 22, R.rank >= 4 ? ['#ffe08a', '#ffffff'] : [R.light], now * 0.5, fade * Math.min(1, p * 2) * (0.22 + 0.06 * R.rank));
+      }
+      drawBeams(c, a, fade);
+      const chestA = fade * (G.skipped ? 0 : !G.opened ? 1 : Math.max(0, 1 - (oa - 0.35) / 0.3));
+      if (chestA > 0) drawChest(c, G, a, freezing, chestA);
+      if (G.opened) {
+        const s = SPRITES[it.spriteId], b = bake(it.spriteId), sc = 0.5 + 0.5 * ease + (p < 1 ? 0 : 0);
+        const W2 = Math.round(s.w * RND_PX * sc), H2 = Math.round(s.h * RND_PX * sc);
+        const x = Math.round(240 - W2 / 2), y = Math.round(cy - H2 / 2);
+        c.globalAlpha = fade; c.drawImage(b.img, x, y, W2, H2);
+        if (p < 1) { c.globalAlpha = fade * (1 - p); c.drawImage(b.white, x, y, W2, H2); }
+        c.globalAlpha = 1;
+        if (R.rank <= 1 && p >= 1) for (let q = 0; q < 4; q++) { // gentle twinkles for low rarities
+          const ph = now * 1.3 + q * 0.25, fr = ph - Math.floor(ph), r = fr < 0.5 ? (fr < 0.25 ? 1 : 2) : 0;
+          if (!r) continue;
+          const sx = Math.round((240 + (rnd_hash(Math.floor(ph) * 5 + q) - 0.5) * 120) / 2) * 2, sy = Math.round((cy + (rnd_hash(Math.floor(ph) * 9 + q) - 0.5) * 80) / 2) * 2;
+          c.fillStyle = R.pale; c.globalAlpha = fade; c.fillRect(sx, sy - r * 2, 2, r * 4 + 2); c.fillRect(sx - r * 2, sy, r * 4 + 2, 2); c.globalAlpha = 1;
+        }
+      }
+      const la = G.skipped ? 1 : oa - 0.3;
+      if (G.opened && la >= 0) {
+        const pop = Math.min(1, la / 0.15), big = 1 + 0.5 * (1 - pop);
+        c.globalAlpha = fade * 0.7 * pop; c.fillStyle = '#07050a'; c.fillRect(0, 160, VIEW_W, 46);
+        c.globalAlpha = fade;
+        const tag = R.rank >= 2 ? `★ ${R.name} ★` : R.name;
+        rnd_text(c, tag, 240, 172, R.rank >= 4 && Math.floor(now * 6) % 3 === 0 ? '#ffffff' : R.color, Math.round(12 * big));
+        rnd_text(c, it.name, 240, 194, R.rank >= 4 ? '#fff1b8' : R.light, Math.round(18 * big));
+        c.globalAlpha = 1;
+      }
+    } else {
+      const cp = chestPos(G);
+      // rays behind revealed epic/legend cards
+      G.items.forEach((it, i) => {
+        const rv = G.skipped ? -9 : G.tl.reveals[i];
+        if (it.rar.rank < 3 || (!G.skipped && a < rv + (G.tl.freezes.includes(rv) ? 1e-3 : 0))) return;
+        const [x, y] = cardCenter(G, i), R = it.rar;
+        rnd_rays(c, x, y, R.rank >= 4 ? 12 : 8, 30, R.rank >= 4 ? 96 : 66, R.rank >= 4 ? ['#ffe08a', '#ffffff'] : [R.light], now * 0.6 + i, fade * (R.rank >= 4 ? 0.4 : 0.25));
+      });
+      const chestA = fade * (G.skipped ? 0 : !G.opened ? 1 : Math.max(0, 1 - (oa - 0.25) / 0.25));
+      if (chestA > 0) drawChest(c, G, a, -1, chestA);
+      if (G.opened) G.items.forEach((it, i) => {
+        const L = G.layout[i], rv = G.tl.reveals[i], fz = G.tl.freezes.indexOf(rv);
+        const f = G.skipped ? 1 : Math.max(0, Math.min(1, (oa - i * 0.02) / 0.3)), ef = 1 - Math.pow(1 - f, 3);
+        if (f <= 0) return;
+        const revealed = G.skipped || a >= rv + (fz >= 0 ? 1e-3 : 0);
+        const ra = G.skipped ? 9 : a - rv, pop = Math.min(1, ra / 0.22);
+        const big = it.rar.rank >= 2 && revealed ? 1 + [0, 0, 0.2, 0.3, 0.45][it.rar.rank] * (1 - pop) : 1;
+        const [tx, ty] = cardCenter(G, i), sx = cp.x + (tx - cp.x) * ef, sy = cp.y - 52 + (ty - cp.y + 52) * ef;
+        const LL = { x: sx - L.w / 2, y: sy - L.h / 2, w: L.w, h: L.h };
+        drawCard(c, it, LL, { revealed, scale: (0.3 + 0.7 * ef) * big, white: revealed ? 1 - pop : 0, glow: fz >= 0 && fz === freezing }, fade);
+      });
+      drawBeams(c, a, fade * 0.8); // pillars over the cards: short-lived, so nothing stays hidden
+      if (freezing >= 0) { // gold motes sucked into the charging card
+        const i = G.tl.reveals.indexOf(G.tl.freezes[freezing]), [x, y] = cardCenter(G, i);
+        const fp = (e - (G.tl.freezes[freezing] + freezing * RND_FREEZE)) / RND_FREEZE;
+        c.fillStyle = '#ffe08a';
+        for (let q = 0; q < 16; q++) { const an = q / 16 * Math.PI * 2, r = 90 * (1 - fp) + 10; c.fillRect(Math.round((x + Math.cos(an) * r) / 2) * 2, Math.round((y + Math.sin(an) * r) / 2) * 2, 2, 2); }
+      }
+      if (done || a > G.tl.reveals[G.items.length - 1] + 0.2) {
+        const T = rnd_rarity(RARITIES[G.top].id);
+        c.globalAlpha = fade * 0.85; c.fillStyle = '#07050a'; c.fillRect(0, 0, VIEW_W, 23);
+        c.globalAlpha = fade;
+        rnd_text(c, `${G.items.length}개 획득!  최고 등급: ${T.name}`, 240, 12, T.rank >= 4 ? '#ffe08a' : T.light, 11);
+        c.globalAlpha = 1;
+      }
+    }
+    if (single && freezing >= 0) { // motes converging on the chest during the legend hit-stop
+      const cp = chestPos(G), fp = e - G.tl.freezes[0];
+      c.fillStyle = '#ffe08a';
+      for (let q = 0; q < 20; q++) { const an = q / 20 * Math.PI * 2 + 0.3, r = 140 * (1 - fp / RND_FREEZE) + 12; c.fillRect(Math.round((cp.x + Math.cos(an) * r) / 2) * 2, Math.round((cp.y - 36 + Math.sin(an) * r) / 2) * 2, 2, 2); }
+    }
+    for (const r of grings) {
+      const k = (a - r.t0) / r.dur; if (k < 0) continue;
+      const rad = r.r * Math.sqrt(k), n = Math.max(12, Math.floor(rad * 0.8));
+      c.fillStyle = r.color; c.globalAlpha = fade * (1 - k);
+      for (let i = 0; i < n; i++) { const an = i / n * Math.PI * 2; c.fillRect(Math.round((r.x + Math.cos(an) * rad) / 2) * 2, Math.round((r.y + Math.sin(an) * rad) / 2) * 2, 2, 2); }
+    }
+    for (const p of gparts) { c.globalAlpha = fade * Math.min(1, p.life / p.max * 2.5); c.fillStyle = p.color; c.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size); }
+    c.globalAlpha = 1;
+    if (!done) {
+      c.globalAlpha = 0.55 + 0.35 * Math.sin(now * 4);
+      rnd_text(c, '클릭하면 건너뛰기', 240, 262, '#b8a8c8', 9);
+      c.globalAlpha = 1;
+    }
+  }
 
   function resize(maxW, maxH) {
     const box = canvas.parentElement ? canvas.parentElement.getBoundingClientRect() : canvas.getBoundingClientRect();
@@ -410,50 +802,47 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawSword(c, tierIdx) {
-    const tier = RND_TIER[tierIdx] || RND_TIER[0];
+  // Equipped weapon with its enhancement aura. k = auraStep(lv): +5 halo,
+  // +10 glow disc + rising motes, +15 rays + sparkles, +20 orbiting stars + arcs.
+  // Colours come from the rarity; some weapons add their own flavour.
+  function drawSword(c) {
     const { s, x, y } = swordDraw(), b = bake(sword.id);
     const W2 = s.w * RND_PX, H2 = s.h * RND_PX;
     if (now < sword.hiddenUntil) return;
-    // rays behind (tiers 8-9)
-    if (tier.rays) {
-      const n = 10;
-      for (let r = 0; r < n; r++) {
-        const a = now * 0.4 + r * Math.PI * 2 / n;
-        const col = tier.rays === 'rainbow' ? RND_RAINBOW[r % 6] : tier.rays;
-        c.fillStyle = col;
-        for (let d = 30; d < 76; d += 2) {
-          c.globalAlpha = 0.32 * (1 - (d - 30) / 46) * (0.7 + 0.3 * Math.sin(now * 3 + r));
-          const w = 1 + Math.floor(d / 22);
-          for (let k = -w; k <= w; k += 1) {
-            const px = SWORD_POS.x + Math.cos(a) * d - Math.sin(a) * k * 2, py = SWORD_POS.y + Math.sin(a) * d + Math.cos(a) * k * 2;
-            c.fillRect(Math.round(px / 2) * 2, Math.round(py / 2) * 2, 2, 2);
-          }
-        }
-      }
-      c.globalAlpha = 1;
+    const R = look.rar, k = R ? auraStep(look.lv) : 0, rank = R ? R.rank : 0, fl0 = look.flavor;
+    const cx = x + W2 / 2, cy = y + H2 / 2;
+    if (R && k >= 2) { // coloured glow disc behind (additive)
+      const key = 'disc' + R.deep + k, gd = halos[key] || (halos[key] = rnd_glow(36 + k * 10, R.deep));
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = 0.55 + 0.1 * k + 0.15 * Math.sin(now * 2.6);
+      c.drawImage(gd, Math.round(cx - gd.width / 2), Math.round(cy - gd.height / 2));
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     }
-    // pulsing halo
-    if (tier.glow) {
-      const col = tier.glow === 'rainbow' ? RND_RAINBOW[Math.floor(now * 4) % 6] : tier.glow;
-      const key = sword.id + col;
-      const h = halos[key] || (halos[key] = rnd_halo(s, col));
-      c.globalAlpha = 0.55 + 0.45 * Math.sin(now * 3.2);
+    if (R && k >= 3) {
+      const cols = fl0.rainbow ? RND_RAINBOW : k >= 4 && rank >= 4 ? [R.light, '#ffffff'] : [R.light];
+      rnd_rays(c, cx, cy, k >= 4 ? 12 : 8, 28, k >= 4 ? 92 : 70, cols, now * (k >= 4 ? 0.55 : 0.4),
+        (k >= 4 ? 0.4 : 0.28) * (0.75 + 0.25 * Math.sin(now * 3)));
+    }
+    if (R && (k >= 1 || rank >= 4)) { // pulsing halo, stronger every step
+      const col = fl0.rainbow && k >= 3 ? RND_RAINBOW[Math.floor(now * 4) % 6] : k >= 4 ? (Math.floor(now * 6) % 2 ? R.pale : R.light) : R.light;
+      const key = sword.id + col, h = halos[key] || (halos[key] = rnd_halo(s, col));
+      const base = [0.25, 0.4, 0.55, 0.7, 0.85][k];
+      c.globalAlpha = base * (0.6 + 0.4 * Math.sin(now * (3 + k * 0.5)));
       c.drawImage(h, x - 4 * RND_PX, y - 4 * RND_PX, h.width * RND_PX, h.height * RND_PX);
       c.globalAlpha = 1;
     }
-    // pop-in scale after a new sword appears
+    // pop-in scale after a new weapon appears
     const pt = now - sword.popT;
     if (pt < 0.25) {
-      const k = 1 + 0.25 * Math.sin(pt / 0.25 * Math.PI);
-      c.drawImage(b.img, Math.round(SWORD_POS.x - W2 * k / 2), Math.round(SWORD_POS.y - H2 * k / 2), Math.round(W2 * k), Math.round(H2 * k));
+      const kk = 1 + 0.25 * Math.sin(pt / 0.25 * Math.PI);
+      c.drawImage(b.img, Math.round(SWORD_POS.x - W2 * kk / 2), Math.round(SWORD_POS.y - H2 * kk / 2), Math.round(W2 * kk), Math.round(H2 * kk));
     } else c.drawImage(b.img, x, y, W2, H2);
-    // white flash right after enhancing
     const ft = now - sword.flashT;
     if (ft < 0.3) { c.globalAlpha = 1 - ft / 0.3; c.drawImage(b.white, x, y, W2, H2); c.globalAlpha = 1; }
-    // glint sweeping from pommel to tip every few seconds
-    if (tier.glint) {
-      const period = tierIdx >= 7 ? 2.2 : 3.4, gt = (now % period) / 0.55;
+    if (!R) return;
+    // glint sweeping pommel -> tip
+    if (rank >= 2 || k >= 1) {
+      const period = k >= 3 ? 1.8 : rank >= 3 ? 2.6 : 3.4, gt = (now % period) / 0.55;
       if (gt < 1) {
         const u0 = Math.floor(gt * (s.w + s.h));
         c.fillStyle = '#ffffff';
@@ -464,39 +853,55 @@ export function createRenderer(canvas) {
         c.globalAlpha = 1;
       }
     }
-    // twinkling sparkles on the blade
-    if (tier.sparkle) {
-      for (let k = 0; k < 3; k++) {
-        const ph = now * 1.6 + k * 0.37, idx = Math.floor(ph), fr = ph - idx;
-        const p = b.body[Math.floor(rnd_hash(idx * 7 + k * 101) * b.body.length)];
+    // twinkles on the weapon
+    if (rank >= 3 || k >= 3) {
+      const nTw = k >= 4 ? 5 : 3;
+      for (let q = 0; q < nTw; q++) {
+        const ph = now * 1.6 + q * 0.37, idx = Math.floor(ph), fr = ph - idx;
+        const p = b.body[Math.floor(rnd_hash(idx * 7 + q * 101) * b.body.length)];
         const sx = x + p.x * RND_PX, sy = y + p.y * RND_PX, r = fr < 0.5 ? (fr < 0.25 ? 1 : 2) : (fr < 0.75 ? 1 : 0);
         if (!r) continue;
-        c.fillStyle = tier.sparkle[k % tier.sparkle.length];
+        c.fillStyle = q % 2 ? R.pale : '#ffffff';
         c.fillRect(sx, sy - r * 2, 2, r * 4 + 2); c.fillRect(sx - r * 2, sy, r * 4 + 2, 2);
+      }
+    }
+    // +20: stars orbiting on a tilted ellipse
+    if (k >= 4) {
+      for (let q = 0; q < 6; q++) {
+        const a = now * 1.7 + q * Math.PI / 3, ox = Math.cos(a) * 54, oy = Math.sin(a) * 20;
+        const px = Math.round((cx + ox * 0.8 + oy * 0.6) / 2) * 2, py = Math.round((cy - ox * 0.45 + oy) / 2) * 2;
+        const front = Math.sin(a) > 0;
+        c.fillStyle = front ? '#ffffff' : R.light;
+        c.fillRect(px, py, 2, 2);
+        if (front) { c.fillStyle = R.color; c.fillRect(px - 2, py, 2, 2); c.fillRect(px + 2, py, 2, 2); c.fillRect(px, py - 2, 2, 2); c.fillRect(px, py + 2, 2, 2); }
       }
     }
   }
 
-  function emitAura(tierIdx, dt) {
-    const tier = RND_TIER[tierIdx];
-    if (!tier || !tier.aura || now < sword.hiddenUntil) return;
+  function emitAura(dt) {
+    const R = look.rar;
+    if (!R || now < sword.hiddenUntil) return;
+    const k = auraStep(look.lv), fl0 = look.flavor;
+    const rate = [0, 3, 9, 16, 28][k] + (k ? R.rank * 2 : 0);
+    if (!rate) return;
+    const cols = fl0.cols || [R.pale, R.light, R.color];
     const { x, y } = swordDraw(), b = pix(sword.id);
-    auraAcc += dt * (8 + tierIdx * 3);
+    auraAcc += dt * rate;
     while (auraAcc >= 1) {
       auraAcc -= 1;
       const p = b.body[Math.floor(Math.random() * b.body.length)];
       const px = x + p.x * RND_PX, py = y + p.y * RND_PX;
-      if (tier.snow) part(px + (Math.random() - 0.5) * 30, py - 10, (Math.random() - 0.5) * 10, 14 + Math.random() * 16, pick(tier.aura), 1.2, 2, 0, 0);
-      else if (tier.rise) part(px, py, (Math.random() - 0.5) * 16, -25 - Math.random() * 35, pick(tier.aura), 0.6 + Math.random() * 0.5, 2, -10, 0);
-      else part(px + (Math.random() - 0.5) * 8, py + (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, pick(tier.aura), 0.5 + Math.random() * 0.4, 2, 0, 1);
+      if (fl0.snow) part(px + (Math.random() - 0.5) * 30, py - 10, (Math.random() - 0.5) * 10, 14 + Math.random() * 16, pick(cols), 1.2, 2, 0, 0);
+      else part(px, py, (Math.random() - 0.5) * 16, -22 - Math.random() * (20 + k * 8), pick(cols), 0.5 + Math.random() * 0.5, k >= 4 && Math.random() < 0.2 ? 4 : 2, -10, 0);
     }
-    if (tier.bolts && now >= nextBolt) {
-      nextBolt = now + 0.35 + Math.random() * 0.7;
+    if ((fl0.bolts && k >= 2) || k >= 4) {
+      if (now < nextBolt) return;
+      nextBolt = now + (k >= 4 ? 0.25 : 0.4) + Math.random() * 0.6;
       const p = b.body[Math.floor(Math.random() * b.body.length)];
       let bx = x + p.x * RND_PX, by = y + p.y * RND_PX;
       const pts = [[bx, by]], a = Math.random() * Math.PI * 2;
-      for (let k = 0; k < 5; k++) { bx += Math.cos(a) * 7 + (Math.random() - 0.5) * 10; by += Math.sin(a) * 7 + (Math.random() - 0.5) * 10; pts.push([bx, by]); }
-      bolts.push({ pts, t0: now, dur: 0.14 });
+      for (let q = 0; q < 5; q++) { bx += Math.cos(a) * 7 + (Math.random() - 0.5) * 10; by += Math.sin(a) * 7 + (Math.random() - 0.5) * 10; pts.push([bx, by]); }
+      bolts.push({ pts, t0: now, dur: 0.14, color: fl0.bolts ? '#fff59a' : R.pale });
     }
   }
 
@@ -536,11 +941,11 @@ export function createRenderer(canvas) {
   }
 
   function drawHud(c, state, box) {
-    const t = RND_TIER[SWORDS.indexOf(swordOf(state.lv))] || RND_TIER[0];
-    const sw = swordOf(state.lv);
-    let nameCol = t.name;
-    if (t.glow === 'rainbow') nameCol = RND_RAINBOW[Math.floor(now * 6) % 6];
-    rnd_text(c, `+${state.lv} ${sw.name}`, 120, 16, nameCol, 14);
+    const R = look.rar;
+    let nameCol = R ? R.light : '#d8ccc0';
+    if (R && R.rank >= 4) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : R.light;
+    rnd_text(c, R ? `+${look.lv} ${look.name}` : look.name, 120, 16, nameCol, 14);
+    if (R) rnd_text(c, R.name, 120, 31, R.color, 10);
     // stage label + boss timer
     const kills = Math.min(state.kills, KILLS_PER_STAGE);
     rnd_text(c, `스테이지 ${state.stage} (${kills}/${KILLS_PER_STAGE})`, 360, 16, '#ffffff', 12);
@@ -610,13 +1015,12 @@ export function createRenderer(canvas) {
     const dt = lastT == null ? 0 : Math.max(0, Math.min(0.1, t - lastT));
     lastT = t; now = t;
     const c = ctx;
-    const tierIdx = Math.max(0, SWORDS.indexOf(swordOf(state.lv)));
-    const sid = SWORDS[tierIdx].spriteId;
-    if (sid !== sword.id) { if (sword.id) sword.popT = Math.max(now, sword.hiddenUntil); sword.id = sid; }
+    look = rnd_look(state);
+    if (look.key !== sword.key) { if (sword.key != null) sword.popT = Math.max(now, sword.hiddenUntil); sword.key = look.key; sword.id = look.spriteId; }
     if (sword.hiddenUntil > now) sword.popT = sword.hiddenUntil;
     const z = monsterZone(state.stage);
 
-    step(dt); emitAura(tierIdx, dt); ambient(z, dt);
+    step(dt); emitAura(dt); ambient(z, dt);
     if (state.monster) mon.lag += (state.monster.hp / state.monster.maxHp - mon.lag) * Math.min(1, dt * 4);
     if (state.monster && mon.lag < state.monster.hp / state.monster.maxHp) mon.lag = state.monster.hp / state.monster.maxHp;
 
@@ -650,7 +1054,7 @@ export function createRenderer(canvas) {
     // anvil
     const an = SPRITES.anvil;
     c.drawImage(bake('anvil').img, SWORD_POS.x - an.w, RND_GROUND - an.h * RND_PX, an.w * RND_PX, an.h * RND_PX);
-    drawSword(c, tierIdx);
+    drawSword(c);
 
     // divider pillar
     c.fillStyle = RND_OUT; c.fillRect(236, 0, 8, VIEW_H);
@@ -678,7 +1082,7 @@ export function createRenderer(canvas) {
     }
     // bolts
     for (const bo of bolts) {
-      c.fillStyle = (now - bo.t0) < bo.dur / 2 ? '#ffffff' : '#fff59a';
+      c.fillStyle = (now - bo.t0) < bo.dur / 2 ? '#ffffff' : (bo.color || '#fff59a');
       for (let i = 1; i < bo.pts.length; i++) {
         const [x0, y0] = bo.pts[i - 1], [x1, y1] = bo.pts[i], n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 2);
         for (let k = 0; k <= n; k++) c.fillRect(Math.round((x0 + (x1 - x0) * k / n) / 2) * 2, Math.round((y0 + (y1 - y0) * k / n) / 2) * 2, 2, 2);
@@ -704,6 +1108,8 @@ export function createRenderer(canvas) {
       rnd_text(c, tx.text, Math.round(tx.x), y, tx.color, size);
     }
     c.globalAlpha = 1;
+
+    drawGacha(c);
 
     // flash overlay (no shake offset)
     c.setTransform(scale, 0, 0, scale, 0, 0);
