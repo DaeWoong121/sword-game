@@ -221,6 +221,8 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .rates .rb i { display: block; height: 100%; background: var(--rc); min-width: 2px; }
 .rates .rp { font-family: var(--mono); color: var(--text); text-align: right; }
 .rateNote { margin-top: 6px; font-size: 11px; color: var(--dim); }
+.priceNote { margin-top: 4px; font-size: 11px; color: var(--dim); text-align: center; }
+.priceNote b { color: #ff9ad0; font-weight: 700; }
 
 /* inventory tab */
 .seg { display: inline-flex; gap: 2px; }
@@ -380,10 +382,11 @@ body.narrow .tabPanel { overflow: visible; }
         <button id="buy1" class="btn ghost two buy">뽑기권 1장 구매<small><span id="buy1Icon"></span><span id="buy1Cost" class="num">0</span></small></button>
         <button id="buy10" class="btn ghost two buy">10장 구매 (−10%)<small><span id="buy10Icon"></span><span id="buy10Cost" class="num">0</span></small></button>
       </div>
+      <div id="priceNote" class="priceNote">살 때마다 가격이 올라요 · 다음 1장 <b id="nextPrice" class="num">0</b>G</div>
       <div id="gachaMsg" class="gNote"></div>
       <div class="pity"><div class="row"><span>천장: 유니크 이상 확정까지</span><b id="pityLeft">50회</b></div><div class="pityBar"><i id="pityBar"></i></div></div>
       <div id="rateTable" class="rates"></div>
-      <div class="rateNote">10연차는 레어 이상 1개 확정 · 뽑기권 가격은 최고 스테이지에 따라 올라요</div>
+      <div class="rateNote">10연차는 레어 이상 1개 확정 · 10장 구매는 다음 10장 값의 10% 할인</div>
     </section>
 
     <section id="inv" class="panel tabPanel">
@@ -599,7 +602,7 @@ function monsterHp(stage, isBoss) {
 // each 10-stage zone so every zone takes a similar time (sim: zone times in
 // sim/RESULT.md). A boss kill pays 20 normal kills.
 const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
-// Zone 1 pays more so the first bought ticket (TICKET_PRICE) comes after ~4 min.
+// Zone 1 pays more so the first bought ticket (ticketPrice(0)) comes after ~4 min.
 const GOLD_ZONE = [13, 8.5, 12.5, 10.5, 6.3];
 function monsterGold(stage, isBoss) {
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
@@ -626,12 +629,17 @@ const SHOP = [
 ];
 
 // ---- Gacha economy ----
-// One fixed ticket price for the whole game (no stage scaling): a new player buys the
-// first ticket after a few minutes of play, and later the price stays put while income
-// grows, so tickets get cheap late on; the 20-slot inventory and selling pace the pulls.
-// The low gacha rates (RARITIES) keep the top rarities rare even with many pulls.
-const TICKET_PRICE = 6500;
-function ticketPrice() { return TICKET_PRICE; }
+// Every bought ticket makes the next one dearer: price(n) = TICKET_BASE x TICKET_GROWTH^n,
+// n = tickets bought so far (state.ticketsBought; the free first ticket and boss tickets do
+// not count, the bare-hands ticket does). No stage term: income grows about x10^7 over a run,
+// mostly in jumps when a new zone opens, and a geometric price follows it on its own. A new
+// zone lets the player buy a burst of tickets, then the price settles at a minute or two of
+// income until the next boss, so the total pulls per run stay in the low hundreds.
+const TICKET_BASE = 6500, TICKET_GROWTH = 1.2;
+function ticketPrice(bought = 0) {
+  const n = Number.isFinite(bought) && bought > 0 ? Math.floor(bought) : 0;
+  return Math.round(TICKET_BASE * Math.pow(TICKET_GROWTH, n));
+}
 // sellBase (a +0 weapon) stays far below a ticket even at stage 1, so pulling to
 // sell never pays; enhanced weapons refund SELL_REFUND of the gold spent enhancing
 // them (steep in lv). Never more than that, so enhance-and-sell cannot print gold.
@@ -694,7 +702,7 @@ function makeRng(seed) {
 // ---- logic.js ----
 function newState() {
   return {
-    gold: 0, shards: 0, tickets: 1, pity: 0,
+    gold: 0, shards: 0, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1,
     bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },
@@ -1032,26 +1040,32 @@ function pull(state, n, rng) {
   return { ok: true, items };
 }
 
-// One ticket's price after the gold shop's 상인의 인맥 discount.
-function ticketUnitPrice(state) {
+// Price of the ticket `ahead` purchases from now (0 = the next one) after the gold shop's
+// 상인의 인맥 discount. The price only depends on state.ticketsBought (see ticketPrice).
+function ticketUnitPrice(state, ahead = 0) {
   const disc = goldShopEffect('merchant', (state.goldShop && state.goldShop.merchant) || 0);
-  return Math.max(1, Math.round(ticketPrice(state.maxStage) * (1 - disc)));
+  return Math.max(1, Math.round(ticketPrice((state.ticketsBought || 0) + ahead) * (1 - disc)));
 }
-// Gold for n (1 or 10) tickets: ticketUnitPrice each, 10 at a 10% discount.
+// Gold for n tickets: the sum of the next n unit prices; a 10-pack is 10% off that sum.
 // A player with no weapon AND no ticket in hand pays at most BARE_TICKET_PRICE for a
 // single ticket (the way out of a stuck bare-handed start); anything else is full price.
 function ticketCost(state, n) {
-  if (n === 10) return Math.round(ticketUnitPrice(state) * 10 * 0.9);
-  const p = ticketUnitPrice(state);
-  const bare = n === 1 && state.inv.length === 0 && state.tickets === 0;
-  return n * (bare ? Math.min(p, BARE_TICKET_PRICE) : p);
+  if (n === 1) {
+    const p = ticketUnitPrice(state);
+    return state.inv.length === 0 && state.tickets === 0 ? Math.min(p, BARE_TICKET_PRICE) : p;
+  }
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += ticketUnitPrice(state, i);
+  return n === 10 ? Math.round(sum * 0.9) : sum;
 }
 
+// Every bought ticket (bare-hands one included) raises the price of the next.
 function buyTickets(state, n) {
   const cost = ticketCost(state, n);
-  if (state.gold < cost) return false;
+  if (!(state.gold >= cost)) return false;
   state.gold -= cost;
   state.tickets += n;
+  state.ticketsBought = (state.ticketsBought || 0) + n;
   return true;
 }
 
@@ -1120,6 +1134,7 @@ function deserialize(str) {
   out.maxStage = clampInt(out.maxStage, 1, STAGES);
   out.tickets = clampInt(out.tickets, 0, Number.MAX_SAFE_INTEGER);
   out.pity = clampInt(out.pity, 0, PITY - 1);
+  out.ticketsBought = clampInt(out.ticketsBought, 0, Number.MAX_SAFE_INTEGER); // missing in older saves: 0
   out.kills = clampInt(out.kills, 0, KILLS_PER_STAGE);
   // Inventory: keep at most INV_MAX well-formed items of known weapons with unique
   // integer uids >= 1, clamp lv, keep equip only if it exists, repair nextUid.
@@ -4519,6 +4534,7 @@ function main_boot() {
     text($('invFree'), `보관함 빈칸 ${free}`);
     text($('buy1Cost'), formatNum(c1));
     text($('buy10Cost'), formatNum(c10));
+    text($('nextPrice'), formatNum(c1));
     dis($('buy1'), busy || s.gold < c1);
     dis($('buy10'), busy || s.gold < c10);
     dis($('pull1'), busy || s.tickets < 1 || free < 1);

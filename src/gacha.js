@@ -60,26 +60,32 @@ export function pull(state, n, rng) {
   return { ok: true, items };
 }
 
-// One ticket's price after the gold shop's 상인의 인맥 discount.
-export function ticketUnitPrice(state) {
+// Price of the ticket `ahead` purchases from now (0 = the next one) after the gold shop's
+// 상인의 인맥 discount. The price only depends on state.ticketsBought (see ticketPrice).
+export function ticketUnitPrice(state, ahead = 0) {
   const disc = goldShopEffect('merchant', (state.goldShop && state.goldShop.merchant) || 0);
-  return Math.max(1, Math.round(ticketPrice(state.maxStage) * (1 - disc)));
+  return Math.max(1, Math.round(ticketPrice((state.ticketsBought || 0) + ahead) * (1 - disc)));
 }
-// Gold for n (1 or 10) tickets: ticketUnitPrice each, 10 at a 10% discount.
+// Gold for n tickets: the sum of the next n unit prices; a 10-pack is 10% off that sum.
 // A player with no weapon AND no ticket in hand pays at most BARE_TICKET_PRICE for a
 // single ticket (the way out of a stuck bare-handed start); anything else is full price.
 export function ticketCost(state, n) {
-  if (n === 10) return Math.round(ticketUnitPrice(state) * 10 * 0.9);
-  const p = ticketUnitPrice(state);
-  const bare = n === 1 && state.inv.length === 0 && state.tickets === 0;
-  return n * (bare ? Math.min(p, BARE_TICKET_PRICE) : p);
+  if (n === 1) {
+    const p = ticketUnitPrice(state);
+    return state.inv.length === 0 && state.tickets === 0 ? Math.min(p, BARE_TICKET_PRICE) : p;
+  }
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += ticketUnitPrice(state, i);
+  return n === 10 ? Math.round(sum * 0.9) : sum;
 }
 
+// Every bought ticket (bare-hands one included) raises the price of the next.
 export function buyTickets(state, n) {
   const cost = ticketCost(state, n);
-  if (state.gold < cost) return false;
+  if (!(state.gold >= cost)) return false;
   state.gold -= cost;
   state.tickets += n;
+  state.ticketsBought = (state.ticketsBought || 0) + n;
   return true;
 }
 

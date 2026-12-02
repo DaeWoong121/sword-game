@@ -221,6 +221,8 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .rates .rb i { display: block; height: 100%; background: var(--rc); min-width: 2px; }
 .rates .rp { font-family: var(--mono); color: var(--text); text-align: right; }
 .rateNote { margin-top: 6px; font-size: 11px; color: var(--dim); }
+.priceNote { margin-top: 4px; font-size: 11px; color: var(--dim); text-align: center; }
+.priceNote b { color: #ff9ad0; font-weight: 700; }
 
 /* inventory tab */
 .seg { display: inline-flex; gap: 2px; }
@@ -380,10 +382,11 @@ body.narrow .tabPanel { overflow: visible; }
         <button id="buy1" class="btn ghost two buy">뽑기권 1장 구매<small><span id="buy1Icon"></span><span id="buy1Cost" class="num">0</span></small></button>
         <button id="buy10" class="btn ghost two buy">10장 구매 (−10%)<small><span id="buy10Icon"></span><span id="buy10Cost" class="num">0</span></small></button>
       </div>
+      <div id="priceNote" class="priceNote">살 때마다 가격이 올라요 · 다음 1장 <b id="nextPrice" class="num">0</b>G</div>
       <div id="gachaMsg" class="gNote"></div>
       <div class="pity"><div class="row"><span>천장: 유니크 이상 확정까지</span><b id="pityLeft">50회</b></div><div class="pityBar"><i id="pityBar"></i></div></div>
       <div id="rateTable" class="rates"></div>
-      <div class="rateNote">10연차는 레어 이상 1개 확정 · 뽑기권 가격은 최고 스테이지에 따라 올라요</div>
+      <div class="rateNote">10연차는 레어 이상 1개 확정 · 10장 구매는 다음 10장 값의 10% 할인</div>
     </section>
 
     <section id="inv" class="panel tabPanel">

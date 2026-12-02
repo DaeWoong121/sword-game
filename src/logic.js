@@ -6,7 +6,7 @@ import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
 
 export function newState() {
   return {
-    gold: 0, shards: 0, tickets: 1, pity: 0,
+    gold: 0, shards: 0, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1,
     bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },

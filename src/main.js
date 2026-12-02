@@ -599,6 +599,7 @@ function main_boot() {
     text($('invFree'), `보관함 빈칸 ${free}`);
     text($('buy1Cost'), formatNum(c1));
     text($('buy10Cost'), formatNum(c10));
+    text($('nextPrice'), formatNum(c1));
     dis($('buy1'), busy || s.gold < c1);
     dis($('buy10'), busy || s.gold < c10);
     dis($('pull1'), busy || s.tickets < 1 || free < 1);

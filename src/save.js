@@ -45,6 +45,7 @@ export function deserialize(str) {
   out.maxStage = clampInt(out.maxStage, 1, STAGES);
   out.tickets = clampInt(out.tickets, 0, Number.MAX_SAFE_INTEGER);
   out.pity = clampInt(out.pity, 0, PITY - 1);
+  out.ticketsBought = clampInt(out.ticketsBought, 0, Number.MAX_SAFE_INTEGER); // missing in older saves: 0
   out.kills = clampInt(out.kills, 0, KILLS_PER_STAGE);
   // Inventory: keep at most INV_MAX well-formed items of known weapons with unique
   // integer uids >= 1, clamp lv, keep equip only if it exists, repair nextUid.

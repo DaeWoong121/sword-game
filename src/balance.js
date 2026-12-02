@@ -155,7 +155,7 @@ export function monsterHp(stage, isBoss) {
 // each 10-stage zone so every zone takes a similar time (sim: zone times in
 // sim/RESULT.md). A boss kill pays 20 normal kills.
 export const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
-// Zone 1 pays more so the first bought ticket (TICKET_PRICE) comes after ~4 min.
+// Zone 1 pays more so the first bought ticket (ticketPrice(0)) comes after ~4 min.
 export const GOLD_ZONE = [13, 8.5, 12.5, 10.5, 6.3];
 export function monsterGold(stage, isBoss) {
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
@@ -182,12 +182,17 @@ export const SHOP = [
 ];
 
 // ---- Gacha economy ----
-// One fixed ticket price for the whole game (no stage scaling): a new player buys the
-// first ticket after a few minutes of play, and later the price stays put while income
-// grows, so tickets get cheap late on; the 20-slot inventory and selling pace the pulls.
-// The low gacha rates (RARITIES) keep the top rarities rare even with many pulls.
-export const TICKET_PRICE = 6500;
-export function ticketPrice() { return TICKET_PRICE; }
+// Every bought ticket makes the next one dearer: price(n) = TICKET_BASE x TICKET_GROWTH^n,
+// n = tickets bought so far (state.ticketsBought; the free first ticket and boss tickets do
+// not count, the bare-hands ticket does). No stage term: income grows about x10^7 over a run,
+// mostly in jumps when a new zone opens, and a geometric price follows it on its own. A new
+// zone lets the player buy a burst of tickets, then the price settles at a minute or two of
+// income until the next boss, so the total pulls per run stay in the low hundreds.
+export const TICKET_BASE = 6500, TICKET_GROWTH = 1.2;
+export function ticketPrice(bought = 0) {
+  const n = Number.isFinite(bought) && bought > 0 ? Math.floor(bought) : 0;
+  return Math.round(TICKET_BASE * Math.pow(TICKET_GROWTH, n));
+}
 // sellBase (a +0 weapon) stays far below a ticket even at stage 1, so pulling to
 // sell never pays; enhanced weapons refund SELL_REFUND of the gold spent enhancing
 // them (steep in lv). Never more than that, so enhance-and-sell cannot print gold.

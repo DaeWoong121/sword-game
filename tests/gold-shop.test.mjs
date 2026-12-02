@@ -77,16 +77,16 @@ test('no pouch: kill draws no extra rng (old behaviour unchanged)', () => {
 });
 
 test('상인의 인맥 lowers the ticket price; bare-hands cap unchanged', () => {
-  const s = arm(newState()); s.maxStage = 30;
-  const full = ticketPrice(30);
+  const s = arm(newState()); s.maxStage = 30; s.ticketsBought = 12;
   s.goldShop.merchant = 5;
-  assert.equal(ticketCost(s, 1), Math.round(full * 0.8));
-  assert.equal(ticketCost(s, 10), Math.round(Math.round(full * 0.8) * 10 * 0.9));
-  s.gold = ticketCost(s, 1); assert.equal(buyTickets(s, 1), true); assert.equal(s.gold, 0);
+  assert.equal(ticketCost(s, 1), Math.round(ticketPrice(12) * 0.8));
+  let sum = 0; for (let i = 0; i < 10; i++) sum += Math.round(ticketPrice(12 + i) * 0.8);
+  assert.equal(ticketCost(s, 10), Math.round(sum * 0.9));
+  s.gold = ticketCost(s, 1); assert.equal(buyTickets(s, 1), true); assert.equal(s.gold, 0); assert.equal(s.ticketsBought, 13);
   s.goldShop.merchant = 10;
-  assert.equal(ticketCost(s, 1), Math.round(full * 0.6));
+  assert.equal(ticketCost(s, 1), Math.round(ticketPrice(13) * 0.6));
   const b = newState(); b.maxStage = 40; b.tickets = 0; b.goldShop.merchant = 3;
-  assert.equal(ticketCost(b, 1), Math.min(Math.round(ticketPrice(40) * 0.88), BARE_TICKET_PRICE));
+  assert.equal(ticketCost(b, 1), Math.min(Math.round(ticketPrice(0) * 0.88), BARE_TICKET_PRICE));
 });
 
 test('pulling +0 weapons to sell never pays even at the max merchant discount', async () => {
@@ -115,8 +115,8 @@ test('save: goldShop roundtrips; a v2 save without it loads with zeros; bad valu
   assert.ok(d.hand <= 1000 && Number.isInteger(d.hand)); assert.equal(d.pouch, 0); assert.equal(d.merchant, 0);
 });
 
-test('balance: ticket price never falls as maxStage grows; normal hp climbs inside every zone', async () => {
+test('balance: ticket price never falls as tickets are bought; normal hp climbs inside every zone', async () => {
   const { monsterHp, STAGES } = await import('../src/balance.js');
-  for (let st = 2; st <= STAGES; st++) assert.ok(ticketPrice(st) >= ticketPrice(st - 1), `ticket ${st}`);
+  for (let n = 1; n <= 200; n++) assert.ok(ticketPrice(n) >= ticketPrice(n - 1), `ticket ${n}`);
   for (let st = 2; st <= STAGES; st++) if ((st - 1) % 10 !== 0) assert.ok(monsterHp(st, false) > monsterHp(st - 1, false), `hp ${st}`);
 });

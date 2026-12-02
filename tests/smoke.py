@@ -39,6 +39,13 @@ def canvas_click(pg):
 def wait_gacha_closed(pg, ms=8000):
     pg.wait_for_function('() => !window.__game.fx.gachaShown()', timeout=ms)
 
+def parse_kr(t):
+    # inverse of formatNum (floor to 0.1 of the unit): '6,500' -> 6500, '4.6만' -> 46000
+    t = t.strip().replace(',', '')
+    for u, v in (('해', 1e20), ('경', 1e16), ('조', 1e12), ('억', 1e8), ('만', 1e4)):
+        if t.endswith(u): return float(t[:-1]) * v
+    return float(t)
+
 def no_scroll(pg, w, h):
     d = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
     return d['sw'] <= w and d['sh'] <= h, d
@@ -117,8 +124,24 @@ with sync_playwright() as p:
     # ---- buy 10 tickets with gold, 10-pull -> 11 more weapons
     pg.evaluate('() => { window.__game.state.gold = 1e12; }')
     pg.click('#tab_gacha')
+    pg.wait_for_timeout(100)
+    note0 = pg.inner_text('#priceNote')
+    p0 = pg.inner_text('#nextPrice')
+    check(pg.is_visible('#priceNote') and '살 때마다 가격이 올라요' in note0 and p0 == pg.inner_text('#buy1Cost'),
+          f'price line under the buy buttons shows the next single price ({note0!r}, buy1 {pg.inner_text("#buy1Cost")})')
+    check(S(pg, 'ticketsBought') == 0, 'free ticket does not count as bought')
     pg.click('#buy10')
     check(S(pg, 'tickets') == 10, f'10 tickets bought ({S(pg, "tickets")})')
+    pg.wait_for_timeout(100)
+    p1 = pg.inner_text('#nextPrice')
+    check(S(pg, 'ticketsBought') == 10 and parse_kr(p1) > parse_kr(p0), f'buying raises the next price ({p0} -> {p1})')
+    g0 = S(pg, 'gold'); t0 = S(pg, 'tickets')
+    pg.click('#buy1')
+    paid = g0 - S(pg, 'gold'); shown = parse_kr(p1)
+    check(S(pg, 'tickets') == t0 + 1 and shown <= paid < shown * 1.1 + 1, f'single charged the shown price ({p1} vs {paid})')
+    pg.wait_for_timeout(100)
+    check(parse_kr(pg.inner_text('#nextPrice')) > shown, f'next price rises again ({pg.inner_text("#nextPrice")})')
+    pg.evaluate('() => { window.__game.state.tickets = 10; }')
     inv0 = S(pg, 'inv.length')
     pg.click('#pull10')
     pg.wait_for_timeout(1700)
