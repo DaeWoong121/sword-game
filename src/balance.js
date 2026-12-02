@@ -6,13 +6,13 @@ export const MAX_LV = 25;
 // Mults stay close together (~1.35x per step, under half an enhance level) so the run
 // time tolerates gacha luck; the rarer weapons stand out by their stronger traits.
 export const RARITIES = [
-  { id: 'common',   name: '커먼',   mult: 1,    rate: 0.62097, color: '#b8b8b8', sellBase: 4 },
+  { id: 'common',   name: '커먼',   mult: 1,    rate: 0.62065, color: '#b8b8b8', sellBase: 4 },
   { id: 'uncommon', name: '언커먼', mult: 1.35, rate: 0.250, color: '#5fd35f', sellBase: 6 },
   { id: 'rare',     name: '레어',   mult: 1.85, rate: 0.086, color: '#4fa3ff', sellBase: 10 },
   { id: 'epic',     name: '에픽',   mult: 2.5,  rate: 0.030, color: '#c070ff', sellBase: 40 },
   { id: 'unique',   name: '유니크', mult: 3.4,  rate: 0.010, color: '#ffd84a', sellBase: 100 },
   { id: 'legend',   name: '레전드', mult: 4.6,  rate: 0.003, color: '#ff8a1c', sellBase: 200 },
-  { id: 'mythic',   name: '미스틱', mult: 6.3,  rate: 0.00003, color: '#ff3cc8', sellBase: 400 },
+  { id: 'mythic',   name: '미스틱', mult: 6.3,  rate: 0.00035, color: '#ff3cc8', sellBase: 400 },
 ];
 
 // Every weapon has traits {type, value}[]: one per weapon, two on mythic weapons.
@@ -125,18 +125,20 @@ export const CRIT_MULT = 3;
 // the stages are passed one by one while the weapon grows, instead of all at once and
 // then a long stop in front of the boss. A destroyed sword drops to an earlier stage
 // via setStage and climbs back.
-// The first wall is low (+4): with fixed, dear early tickets a player meets the stage 10
+// The first wall is low (+4): with few, dear early tickets a player meets the stage 10
 // boss with a common or uncommon weapon.
-export const BOSS_GATE = [4, 9.5, 14.5, 19, 23.5];
+export const BOSS_GATE = [4, 9.35, 14.5, 19, 23.5];
 // Sized for the realistic 3 clicks/s (R8): 3 hits/s x 30 s = 90 gate-level hits;
 // auto attacks and crits give the margin.
 export const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * BOSS_SCALE[k]
 // Later bosses get more hp because auto attacks grow (the 20 boss comes before much auto);
 // the last one less than before, so the stage 50 boss is not a second wall.
-export const BOSS_SCALE = [1, 1, 1.7, 2, 2.1];
+export const BOSS_SCALE = [1, 1, 1.5, 2, 2.1];
 // v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
 // wall also expects the rarity a player typically holds by then (gacha luck included).
-export const GATE_RARITY = [1, 2, 2.95, 4.5, 6.1];
+// With the escalating ticket price a run has ~95 pulls (not ~900) and tickets take
+// ~45% of the gold, so the late walls expect less rarity than before (sim-tuned).
+export const GATE_RARITY = [1, 1.9, 2.6, 3.9, 5.0];
 const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 // Power a zone is entered with: bare-hands-ish for zone 0, else the previous wall.
 const zoneFrom = (z) => (z === 0 ? 1.5 * swordAtk(0) : wall(z - 1));
@@ -156,7 +158,7 @@ export function monsterHp(stage, isBoss) {
 // sim/RESULT.md). A boss kill pays 20 normal kills.
 export const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
 // Zone 1 pays more so the first bought ticket (ticketPrice(0)) comes after ~4 min.
-export const GOLD_ZONE = [13, 8.5, 12.5, 10.5, 6.3];
+export const GOLD_ZONE = [13, 10.5, 12.2, 9.4, 5.7];
 export function monsterGold(stage, isBoss) {
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
@@ -188,7 +190,7 @@ export const SHOP = [
 // mostly in jumps when a new zone opens, and a geometric price follows it on its own. A new
 // zone lets the player buy a burst of tickets, then the price settles at a minute or two of
 // income until the next boss, so the total pulls per run stay in the low hundreds.
-export const TICKET_BASE = 6500, TICKET_GROWTH = 1.2;
+export const TICKET_BASE = 6500, TICKET_GROWTH = 1.25;
 export function ticketPrice(bought = 0) {
   const n = Number.isFinite(bought) && bought > 0 ? Math.floor(bought) : 0;
   return Math.round(TICKET_BASE * Math.pow(TICKET_GROWTH, n));

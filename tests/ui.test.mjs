@@ -48,6 +48,8 @@ test('rate text', () => {
   assert.equal(uiRatePct(0.012), '1.2%');
   assert.equal(uiRatePct(0.0025), '0.25%');
   assert.equal(uiRatePct(0.00003), '0.003%');
+  assert.equal(uiRatePct(0.00035), '0.035%');
+  assert.equal(uiRatePct(0.62065), '62.065%');
   assert.equal(uiRatePct(0), '0%');
 });
 

@@ -47,7 +47,7 @@ export const UI_TRAIT_MARK = {
 // Two decimals; rates under 0.01% keep two significant digits (0.003%).
 export function uiRatePct(rate) {
   const pct = rate * 100;
-  return String(pct > 0 && pct < 0.01 ? Number(pct.toPrecision(2)) : Math.round(rate * 10000) / 100) + '%';
+  return String(pct > 0 ? Number(pct.toPrecision(5)) : 0) + '%'; // exact up to 5 digits: 62.065%, 0.035%
 }
 
 // Real-time schedule (s) of a gacha opening for the sounds, from the renderer's

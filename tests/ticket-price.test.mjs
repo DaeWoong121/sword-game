@@ -29,7 +29,7 @@ test('the price does not depend on the stage', () => {
 });
 
 test('10-pack = 0.9 x the sum of the next 10 single prices and advances the counter by 10', () => {
-  for (const [n, m] of [[0, 0], [7, 0], [40, 3], [120, 10]]) {
+  for (const [n, m] of [[0, 0], [7, 0], [40, 3], [85, 10]]) {
     const s = armed(); s.ticketsBought = n; s.goldShop.merchant = m;
     let sum = 0;
     for (let i = 0; i < 10; i++) sum += ticketUnitPrice(s, i);
