@@ -6,13 +6,13 @@ export const MAX_LV = 25;
 // Mults stay close together (~1.35x per step, under half an enhance level) so the run
 // time tolerates gacha luck; the rarer weapons stand out by their stronger traits.
 export const RARITIES = [
-  { id: 'common',   name: '커먼',   mult: 1,    rate: 0.5225, color: '#b8b8b8', sellBase: 4 },
+  { id: 'common',   name: '커먼',   mult: 1,    rate: 0.62097, color: '#b8b8b8', sellBase: 4 },
   { id: 'uncommon', name: '언커먼', mult: 1.35, rate: 0.250, color: '#5fd35f', sellBase: 6 },
-  { id: 'rare',     name: '레어',   mult: 1.85, rate: 0.120, color: '#4fa3ff', sellBase: 10 },
-  { id: 'epic',     name: '에픽',   mult: 2.5,  rate: 0.060, color: '#c070ff', sellBase: 40 },
-  { id: 'unique',   name: '유니크', mult: 3.4,  rate: 0.033, color: '#ffd84a', sellBase: 100 },
-  { id: 'legend',   name: '레전드', mult: 4.6,  rate: 0.012, color: '#ff8a1c', sellBase: 200 },
-  { id: 'mythic',   name: '미스틱', mult: 6.3,  rate: 0.0025, color: '#ff3cc8', sellBase: 400 },
+  { id: 'rare',     name: '레어',   mult: 1.85, rate: 0.086, color: '#4fa3ff', sellBase: 10 },
+  { id: 'epic',     name: '에픽',   mult: 2.5,  rate: 0.030, color: '#c070ff', sellBase: 40 },
+  { id: 'unique',   name: '유니크', mult: 3.4,  rate: 0.010, color: '#ffd84a', sellBase: 100 },
+  { id: 'legend',   name: '레전드', mult: 4.6,  rate: 0.003, color: '#ff8a1c', sellBase: 200 },
+  { id: 'mythic',   name: '미스틱', mult: 6.3,  rate: 0.00003, color: '#ff3cc8', sellBase: 400 },
 ];
 
 // Every weapon has traits {type, value}[]: one per weapon, two on mythic weapons.
@@ -178,17 +178,12 @@ export const SHOP = [
 ];
 
 // ---- Gacha economy ----
-// Ticket price: TICKET_START up to stage 6, then x TICKET_START_RAMP per stage up to
-// stage 10 (the first stages fly by, so a price that chased the stage would run away
-// from a new player); from stage 11 on TICKET_KILLS normal kills of the furthest
-// reached stage, x TICKET_RAMP per stage on top, because income grows faster than
-// monster gold (gold shop, auto attacks). Sim: a ticket costs ~0.6 min of income.
-export const TICKET_START = 500, TICKET_START_RAMP = 1.9, TICKET_KILLS = 250, TICKET_RAMP = 1.1;
-export function ticketPrice(maxStage) {
-  const st = maxStage || 1;
-  if (st <= 10) return Math.round(TICKET_START * Math.pow(TICKET_START_RAMP, Math.max(0, st - 6)));
-  return Math.max(1, Math.round(monsterGold(st, false) * TICKET_KILLS * Math.pow(TICKET_RAMP, st - 11)));
-}
+// One fixed ticket price for the whole game (no stage scaling): a new player buys the
+// first ticket after a few minutes of play, and later the price stays put while income
+// grows, so tickets get cheap late on; the 20-slot inventory and selling pace the pulls.
+// The low gacha rates (RARITIES) keep the top rarities rare even with many pulls.
+export const TICKET_PRICE = 6500;
+export function ticketPrice() { return TICKET_PRICE; }
 // sellBase (a +0 weapon) stays far below a ticket even at stage 1, so pulling to
 // sell never pays; enhanced weapons refund SELL_REFUND of the gold spent enhancing
 // them (steep in lv). Never more than that, so enhance-and-sell cannot print gold.

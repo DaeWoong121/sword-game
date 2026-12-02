@@ -47,6 +47,8 @@ test('rate text', () => {
   assert.equal(uiRatePct(0.5225), '52.25%');
   assert.equal(uiRatePct(0.012), '1.2%');
   assert.equal(uiRatePct(0.0025), '0.25%');
+  assert.equal(uiRatePct(0.00003), '0.003%');
+  assert.equal(uiRatePct(0), '0%');
 });
 
 test('reveal sound schedule follows the hit-stops', () => {

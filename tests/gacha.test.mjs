@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RARITIES, WEAPONS, PITY, weaponById, sellPrice, enhanceSpent, ticketPrice, bossTickets, INV_MAX, BARE_TICKET_PRICE, monsterHp, BARE_ATK, monsterGold } from '../src/balance.js';
+import { RARITIES, WEAPONS, PITY, weaponById, sellPrice, enhanceSpent, ticketPrice, TICKET_PRICE, bossTickets, INV_MAX, BARE_TICKET_PRICE, monsterHp, BARE_ATK, monsterGold } from '../src/balance.js';
 import { newState, click, challengeBoss } from '../src/logic.js';
 import { makeRng } from '../src/rng.js';
 const RARE_UP=['rare','epic','unique','legend','mythic'], UNIQUE_UP=['unique','legend','mythic'];
@@ -16,14 +16,24 @@ test('rates roughly match over 20000 single pulls', () => {
   const rng=makeRng(7), cnt={}; const s=newState();
   for(let i=0;i<20000;i++){ s.tickets=1; s.inv=[]; s.pity=0; // raw rates (pity tested separately)
     const r=pull(s,1,rng); const k=weaponById(r.items[0].id).rarity; cnt[k]=(cnt[k]||0)+1; }
-  for(const r of RARITIES){ const f=(cnt[r.id]||0)/20000; const tol=r.rate<0.01?0.6:r.rate<0.1?0.35:0.2; assert.ok(Math.abs(f-r.rate)<=r.rate*tol, `${r.id} ${f}`); }
+  for(const r of RARITIES){ const c=cnt[r.id]||0, f=c/20000;
+    if (r.rate*20000 < 20) { assert.ok(c <= Math.max(3, r.rate*20000*4), `${r.id} ${c}`); continue; } // too rare to sample: only bound it
+    const tol=r.rate<0.01?0.6:r.rate<0.1?0.35:0.2; assert.ok(Math.abs(f-r.rate)<=r.rate*tol, `${r.id} ${f}`); }
+});
+test('ticket price is one fixed number for every stage', () => {
+  for (let st=1; st<=50; st++) assert.equal(ticketPrice(st), TICKET_PRICE, `stage ${st}`);
+  assert.equal(ticketPrice(undefined), TICKET_PRICE);
+});
+test('gacha rates sum to 1 and each rarity is no more likely than the one below it', () => {
+  assert.ok(Math.abs(RARITIES.reduce((a,r)=>a+r.rate,0) - 1) < 1e-9);
+  for (let i=1; i<RARITIES.length; i++) assert.ok(RARITIES[i].rate <= RARITIES[i-1].rate, `${RARITIES[i].id} ${RARITIES[i].rate} > ${RARITIES[i-1].id}`);
 });
 test('buyTickets spends gold, refuses when poor', () => {
   const s=newState(); s.maxStage=5; s.inv=[{uid:1,id:WEAPONS[0].id,lv:0}]; s.equip=1; s.nextUid=2; const p=ticketPrice(5);
   assert.equal(buyTickets(s,1),false); assert.equal(s.tickets,1);
   s.gold=p*10; assert.equal(buyTickets(s,1),true); assert.equal(s.tickets,2); assert.equal(s.gold,p*9);
   s.gold=Math.round(p*9); assert.equal(buyTickets(s,10),true); assert.equal(s.tickets,12); assert.equal(s.gold,0);
-  assert.ok(ticketPrice(10)>ticketPrice(5));
+  assert.equal(ticketPrice(10), ticketPrice(5));
 });
 test('sell equipped refused; sell other gives sellPrice', () => {
   const s=newState(); s.tickets=2; pull(s,1,makeRng(3)); pull(s,1,makeRng(4));

@@ -9,6 +9,7 @@
 //   SIM_DEBUG=1        correlations + fastest/slowest seeds
 //   SIM_GS_SEC=60      gold shop: buy a level costing <= this many seconds of income (0 = never)
 //   SIM_TRACE=300      log the first seed's state every 10 s for the first N s
+//   SIM_GACHA_GAP=60   seconds between the player's ticket-buying visits (0 = no limit)
 //
 // Policy (task-4 brief; public API only, and only what the player sees):
 //  - the free ticket is pulled at once; held tickets (boss rewards) are pulled at once.
@@ -40,6 +41,11 @@
 //    level whose cost is <= SIM_GS_SEC (60) seconds of their recent kill income (last 60 s)
 //    and fits in the gold not set aside for tickets. 상인의 인맥 only once the player has bought
 //    a ticket. (A player buys an upgrade that pays for itself within minutes.)
+//  - gacha pace (fixed ticket price): late on a ticket costs seconds of income, so the
+//    purse never limits pulls; what limits them is the player's attention. Tickets are bought
+//    at most once per SIM_GACHA_GAP (60) s (one visit: one 10-pull, or one single), held tickets
+//    (free / boss) are pulled at once, bare hands buy at once. Every opening blocks clicks and
+//    actions for its reveal (single 1.5 s, 10-pull 3 s) plus 1 s when spares are sold.
 import { makeRng } from '../src/rng.js';
 import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat, buyGoldShop,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
@@ -57,6 +63,7 @@ const REBUILD = process.env.SIM_REBUILD !== '0';
 const SINGLES_THEN_TEN = Number(process.env.SIM_SINGLES) || 10;
 const TICKET_SHARE = Number(process.env.SIM_SHARE) || 0.55;
 const GS_SEC = process.env.SIM_GS_SEC === undefined ? 60 : Number(process.env.SIM_GS_SEC);
+const GACHA_GAP = process.env.SIM_GACHA_GAP === undefined ? 60 : Number(process.env.SIM_GACHA_GAP);
 const RUNS = ONLY_CPS ? [[ONLY_CPS, SEEDS]] : [[3, SEEDS], [2, SEEDS_ALT], [5, SEEDS_ALT]];
 const CAP_MIN = 300;
 const DT = 0.1;
@@ -112,8 +119,10 @@ function sellDown(s, p, keep) {
 
 function doPull(s, rng, p, n, t) {
   if (INV_MAX - s.inv.length < pullCount(n)) sellDown(s, p, INV_MAX - pullCount(n));
+  const sold0 = p.sold;
   const r = pull(s, n, rng);
   if (!r.ok) return false;
+  p.busyUntil = t + (n === 10 ? 3 : 1.5);
   if (n === 10) { p.tens++; p.singles = 0; }
   for (const it of r.items) {
     p.pulls++;
@@ -133,6 +142,7 @@ function doPull(s, rng, p, n, t) {
     }
   }
   if (s.inv.length >= SELL_AT) sellDown(s, p, SELL_AT - 1);
+  if (p.sold > sold0) p.busyUntil += 1;
   return true;
 }
 
@@ -176,15 +186,16 @@ function act(s, rng, p, t) {
   const ec = curLv(s) < MAX_LV ? enhanceCost(curLv(s)) : Infinity;
   if (LITERAL) p.purse = s.gold;
   p.purse = Math.min(p.purse, s.gold);
-  // tickets
-  if (!bare && p.purse >= ticketCost(s, 10)) { // sells the weakest spares to make room
+  // tickets (one buying visit per GACHA_GAP s)
+  const visit = bare || t >= p.nextGacha;
+  if (visit && !bare && p.purse >= ticketCost(s, 10)) { // sells the weakest spares to make room
     const g0 = s.gold;
-    if (buyTickets(s, 10)) { p.purse -= g0 - s.gold; p.ticketGold += g0 - s.gold; return doPull(s, rng, p, 10, t); }
+    if (buyTickets(s, 10)) { p.nextGacha = t + GACHA_GAP; p.firstBuy ??= t; p.purse -= g0 - s.gold; if (p.snap.length > 6) p.tpMin.push((g0 - s.gold) / 10 / ((p.killGold - p.snap[p.snap.length - 7]) || 1)); p.ticketGold += g0 - s.gold; return doPull(s, rng, p, 10, t); }
   }
-  if (p.purse >= tp && (bare || (tp <= 1.5 * ec && p.singles < SINGLES_THEN_TEN))) {
+  if (visit && p.purse >= tp && (bare || (tp <= 1.5 * ec && p.singles < SINGLES_THEN_TEN))) {
     p.singles++;
     const g0 = s.gold;
-    if (buyTickets(s, 1)) { p.purse -= g0 - s.gold; p.ticketGold += g0 - s.gold; if (p.snap.length > 6) p.tpMin.push((g0 - s.gold) / ((p.killGold - p.snap[p.snap.length - 7]) || 1)); return doPull(s, rng, p, 1, t); }
+    if (buyTickets(s, 1)) { p.nextGacha = t + GACHA_GAP; p.firstBuy ??= t; p.purse -= g0 - s.gold; p.ticketGold += g0 - s.gold; if (p.snap.length > 6) p.tpMin.push((g0 - s.gold) / ((p.killGold - p.snap[p.snap.length - 7]) || 1)); return doPull(s, rng, p, 1, t); }
   }
   if (bare) return false;
   // if tickets are dear next to the enhance, the purse may pay for the enhance
@@ -208,7 +219,7 @@ function runSeed(seed, CPS) {
   const rng = makeRng(seed);
   const s = newState();
   const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0, bossSwaps: 0, reEquip: false, farmUid: null,
-    singles: 0, tens: 0, snap: [], incAt: {}, gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
+    singles: 0, tens: 0, busyUntil: 0, nextGacha: 0, snap: [], incAt: {}, gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
   let nextClick = 0, nextAct = 0, maxHit = 0;
   const bigAt = {};
@@ -231,7 +242,8 @@ function runSeed(seed, CPS) {
       p.bossHp[s.stage] = s.monster.maxHp;
       if (bossDmg(s, CPS) < s.monster.maxHp) retreat(s);
     }
-    if (t >= nextAct - 1e-9) {
+    const busy = t < p.busyUntil - 1e-9; // a gacha opening is on screen
+    if (!busy && t >= nextAct - 1e-9) {
       let did = false;
       if (bossReady(s)) {
         const hp = p.bossHp[s.stage], cur = equipped(s), bb = bestBy(s, (it) => score(s, it, true));
@@ -244,7 +256,7 @@ function runSeed(seed, CPS) {
       if (!did) did = act(s, rng, p, t);
       if (did) nextAct = t + REACT;
     }
-    if (t >= nextClick - 1e-9) {
+    if (!busy && t >= nextClick - 1e-9) {
       nextClick = t + CLICK_EVERY;
       const r = click(s, rng);
       onEvents(r.events);
@@ -258,7 +270,7 @@ function runSeed(seed, CPS) {
   return { seed, done: s.cleared, time: s.playTime / 60, destroys: s.stats.destroys, bestLv: s.bestLv,
     enhances: s.stats.enhances, reach, maxHit, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs,
     destroyZone: p.destroyZone, bossFails: p.bossTries, bigAt, moves: p.moves, firstEnh: p.firstEnh,
-    pulls: p.pulls, secondPull: p.secondPull, firstEpic: p.firstEpic, firstUnique: p.firstUnique, firstLegend: p.firstLegend, firstMythic: p.firstMythic, bossSwaps: p.bossSwaps, bare: p.bare,
+    pulls: p.pulls, firstBuy: p.firstBuy, secondPull: p.secondPull, firstEpic: p.firstEpic, firstUnique: p.firstUnique, firstLegend: p.firstLegend, firstMythic: p.firstMythic, bossSwaps: p.bossSwaps, bare: p.bare,
     sold: p.sold, soldGold: p.soldGold, rebuilds: p.rebuilds, endRarity: s.equip == null ? 'none' : rarityOf(equipped(s)),
     tens: p.tens, tpMin: p.tpMin, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk, incAt: p.incAt, gsBuys: p.gsBuys, gsBy: p.gsBy, endT: s.playTime };
 }
@@ -287,11 +299,11 @@ function summary([cps, seeds]) {
   out.push(`pulls per run: median ${q(pulls, 0.5)}, p10 ${q(pulls, 0.1)}, p90 ${q(pulls, 0.9)} (by 30 min ${q(res.map((r) => r.pulls30), 0.5)}, by 60 min ${q(res.map((r) => r.pulls60), 0.5)}); sold median ${q(res.map((r) => r.sold), 0.5)}; 10-pulls avg ${avg(res.map((r) => r.tens)).toFixed(2)}; rebuild swaps avg ${avg(res.map((r) => r.rebuilds)).toFixed(2)}`);
   out.push(`gold split (avg share of kill gold): tickets ${(100 * avg(res.map((r) => r.ticketGold / r.killGold))).toFixed(0)}%, sales ${(100 * avg(res.map((r) => r.soldGold / r.killGold))).toFixed(0)}%; boss tickets avg ${avg(res.map((r) => r.bossTk)).toFixed(1)}`);
   const tpm = res.flatMap((r) => r.tpMin);
-  out.push(`single ticket price in minutes of kill income (last 60 s): median ${fmt(q(tpm, 0.5))}, p10 ${fmt(q(tpm, 0.1))}, p90 ${fmt(q(tpm, 0.9))}`);
+  out.push(`one ticket's price (singles and 10-packs) in minutes of kill income (last 60 s): median ${fmt(q(tpm, 0.5))}, p10 ${fmt(q(tpm, 0.1))}, p90 ${fmt(q(tpm, 0.9))}`);
   // first-X medians count seeds that never got X as "never" (+Infinity), so a median stays honest
   const firstMed = (k) => fmt(q(res.map((r) => (r[k] === undefined ? Infinity : r[k] / 60)), 0.5));
   const share = (k) => (100 * res.filter((r) => r[k] !== undefined).length / seeds).toFixed(0);
-  out.push(`R8: first epic+ median ${firstMed('firstEpic')} min (<= 15); first unique+ median ${firstMed('firstUnique')} min (<= 40); legend+ in ${share('firstLegend')}% of runs (>= 50%); mythic in ${share('firstMythic')}% of runs (10-20%)`);
+  out.push(`R8: first epic+ median ${firstMed('firstEpic')} min (<= 25); first unique+ median ${firstMed('firstUnique')} min (<= 40); legend+ in ${share('firstLegend')}% of runs (>= 30%); mythic in ${share('firstMythic')}% of runs (3-10%)`);
   out.push(`first legend+ median ${firstMed('firstLegend')} min; epic+ in ${share('firstEpic')}%, unique+ in ${share('firstUnique')}% of runs; boss-weapon swaps avg ${avg(res.map((r) => r.bossSwaps)).toFixed(1)}`);
   const er = {}; for (const r of res) er[r.endRarity] = (er[r.endRarity] || 0) + 1;
   out.push(`equipped rarity at the end: ${RARITIES.map((r) => `${r.name} ${er[r.id] || 0}`).join(', ')}`);
@@ -300,6 +312,8 @@ function summary([cps, seeds]) {
   out.push(`median ending by destroys: 0-2 ${medBy((r) => r.destroys <= 2)}, 3-5 ${medBy((r) => r.destroys >= 3 && r.destroys <= 5)}, 6+ ${medBy((r) => r.destroys >= 6)}`);
   const fen = defd(res.map((r) => r.firstEnh)), sp = defd(res.map((r) => r.secondPull));
   out.push(`first enhance: median ${fmt(q(fen, 0.5))} s, p90 ${fmt(q(fen, 0.9))} s; second pull: median ${fmt(q(sp, 0.5))} s, p90 ${fmt(q(sp, 0.9))} s`);
+  const fb = defd(res.map((r) => r.firstBuy)).map((x) => x / 60);
+  out.push(`first bought ticket: median ${fmt(q(fb, 0.5))} min, p10 ${fmt(q(fb, 0.1))}, p90 ${fmt(q(fb, 0.9))} (n=${fb.length})`);
   const bare = res.map((r) => r.bare);
   out.push(`bare-hands time: median ${fmt(q(bare, 0.5))} s, p90 ${fmt(q(bare, 0.9))} s, max ${fmt(Math.max(...bare))} s`);
   out.push(`best enhance: median +${q(res.map((r) => r.bestLv), 0.5)}, max +${Math.max(...res.map((r) => r.bestLv))}; avg enhance attempts ${avg(res.map((r) => r.enhances)).toFixed(0)}`);

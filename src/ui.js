@@ -44,7 +44,11 @@ export const UI_TRAIT_MARK = {
 };
 
 // Probability as text: 0.5225 -> '52.25%', 0.012 -> '1.2%'.
-export function uiRatePct(rate) { return String(Math.round(rate * 10000) / 100) + '%'; }
+// Two decimals; rates under 0.01% keep two significant digits (0.003%).
+export function uiRatePct(rate) {
+  const pct = rate * 100;
+  return String(pct > 0 && pct < 0.01 ? Number(pct.toPrecision(2)) : Math.round(rate * 10000) / 100) + '%';
+}
 
 // Real-time schedule (s) of a gacha opening for the sounds, from the renderer's
 // timeline: freezes (hit-stops) delay everything after them.
