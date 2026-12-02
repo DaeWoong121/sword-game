@@ -1,191 +1,118 @@
-# Balance sim result
+# Balance sim result (v2: gacha weapons)
 
-Final output of `npm run sim` (seeds 1..200, deterministic). Runs: `smart` at 3 (realistic, ruling R8), 2 and 5 clicks/s, and `spec` (brief policy verbatim) at 3 clicks/s. `SIM_CPS=n` / `SIM_POLICY=smart|spec` restrict the runs.
-Both policies use the game's own `recommendedStage()` rule (highest reached stage where a normal monster dies in ≤ 5 clicks): after a destroy, or when the current stage needs > 8 hits, drop to it, and climb back as the sword recovers. The smart boss check uses the run's click rate; a maxed (+25) sword keeps retrying bosses.
+Final output of `npm run sim` (deterministic): 3 clicks/s on seeds 1..200, 2 and 5 clicks/s on seeds 1..100. Policy: see the header of `sim/simulate.mjs` (task-4 brief policy; tickets bought from a purse of 55% of income because the brief's rule verbatim never saves for an enhance — `SIM_TICKETS=literal` → 20/20 seeds unfinished, 112 pulls, 0 destroys).
 
-Criteria (R8 round):
-- smart @3/s: median 82–98 → 88.4 ✓ · p10 ≥ 60 → 75.0 ✓ · p90 ≤ 130 → 116.0 ✓ · unfinished 0 ✓
-- smart @2/s: median ≤ 125 → 102.1 ✓ · unfinished 0 ✓
-- smart @5/s: median ≥ 60 → 66.9 ✓
-- spec @3/s: median ≤ 115 → 107.3 ✓ · p90 ≤ 160 → 135.3 ✓ · unfinished 0 ✓
-- destroys avg 2–6, p90 ≤ 9: 2.77/5, 2.67/6, 2.50/5, 2.40/5 ✓
-- @3/s: first ≥1억 hit at median 42.5 min (mid-run); every seed (n=200) hits ≥1조 before its ending ✓
-- first enhance @3/s: median 42.1 s (≤ ~60 s) ✓
+Criteria (3 clicks/s unless noted):
+- ending median 82–98 → 89.9 ✓ · p10 ≥ 60 → 61.2 ✓ · p90 ≤ 130 → 126.8 ✓ · unfinished 0 ✓
+- 2 clicks/s median ≤ 125 → 109.3 ✓, unfinished 0 ✓ · 5 clicks/s median ≥ 60 → 64.4 ✓
+- destroys avg 2–6 → 2.40 ✓, p90 ≤ 9 → 4 ✓ (2 cps 2.70/6, 5 cps 2.22/4)
+- pulls median 40–80 → 58 ✓ (2 cps 63, 5 cps 50)
+- first enhance ≤ 60 s → 6.5 s ✓ · second pull ≤ 120 s → 97.7 s (p90 108.5) ✓
+- bare-hands median ≤ 1 min → 0 s, max ≤ 5 min → 0 s ✓ (no seed ever lost its last weapon; a bare player pays at most BARE_TICKET_PRICE = 40 G ≈ 10 s of stage-1 kills, see tests)
+- first ≥1억 hit at median 36.3 min (mid-run) ✓ · ≥1조 before the ending in 200/200 seeds ✓
+
+Checks: hold-out seeds 201..400 @3 cps: median 92.6, p10 63.7, p90 132.0 (just over 130: the p10/p90 window is tight for gacha luck), unfinished 0. Ticket share sensitivity @3 cps (200 seeds): 35% → median 81.8 / 33 pulls, 75% → median 119.5 / 104 pulls, unfinished 0 in both.
+Pull rarity with pity (200k single pulls): common 61.6%, uncommon 24.5%, rare 11.4%, epic 2.15%, legend 0.39%.
+
+Before tuning (Task 3 numbers, this sim, 3 cps): median 16.2 min, p10 10.0, p90 24.1, 54 pulls, first epic 8.7 min, second pull 155 s (boss tickets were re-farmable: 18.8 per run).
 
 ```
+
+> sword-forge@0.1.0 sim
 > node sim/simulate.mjs
 
-# Sword Forge balance sim
+# Sword Forge balance sim (v2)
 
-## policy: smart @ 3 clicks/s (only fights winnable bosses — realistic player) — 200 seeds, cap 300 min
+## 3 clicks/s — 200 seeds, cap 300 min
 
-ending time (min): median 88.4, p10 75.0, p90 116.0  (min 68.3, max 180.6)
+ending time (min): median 89.9, p10 61.2, p90 126.8  (min 45.3, max 200.2)
 unfinished seeds (>300 min): 0
-avg destroys: 2.77  (p10 1, p90 5, 0-destroy seeds: 6, max 18)
-median ending by destroys: 0-1 → 81.1 (n=70), 2-3 → 88.9 (n=87), 4-6 → 108.4 (n=28), 7+ → 119.6 (n=15)
-destroyed-at level median 14, range 7..23
-first enhance at: median 42.1 s, p90 44.1 s
-best enhance: median +23, max +24
-avg enhance attempts: 83
+destroys: avg 2.40, p90 4, max 10, 0-destroy seeds 8; by zone 0.00 / 0.51 / 0.55 / 0.69 / 0.65
+destroyed-at level median 14, range 7..24
+pulls per run: median 58, p10 39, p90 83 (by 30 min 16, by 60 min 34); sold median 40; rebuild swaps avg 2.30
+gold split (avg share of kill gold): tickets 40%, sales 0%; boss tickets avg 11.0
+single ticket price in minutes of kill income (last 60 s): median 0.7, p10 0.4, p90 1.0
+first epic+: median 76.4 min (87% of seeds); first legend: median 80.0 min (22% of seeds)
+equipped rarity at the end: 일반 11, 고급 25, 희귀 118, 영웅 34, 전설 12
+median ending by end rarity: 일반 94.6 (n=11), 고급 110.4 (n=25), 희귀 89.8 (n=118), 영웅 89.0 (n=34), 전설 86.2 (n=12)
+median ending by destroys: 0-2 88.2 (n=127), 3-5 95.0 (n=60), 6+ 105.8 (n=13)
+first enhance: median 6.5 s, p90 8.5 s; second pull: median 97.7 s, p90 108.5 s
+bare-hands time: median 0.0 s, p90 0.0 s, max 0.0 s
+best enhance: median +24, max +25; avg enhance attempts 89
 
-stage reach time, median min (all seeds that reached it):
-  stage 10     1.6  (+1.6, n=200)
-  stage 20    15.3  (+13.7, n=200)
-  stage 30    35.5  (+20.2, n=200)
-  stage 40    57.4  (+22.0, n=200)
-  stage 50    76.8  (+19.4, n=200)
-  ending      88.4  (+11.6, n=200)
+stage reach time, median min:
+  stage 10     1.2  (+1.2, n=200)
+  stage 20     2.1  (+0.9, n=200)
+  stage 30    25.7  (+23.6, n=200)
+  stage 40    52.8  (+27.1, n=200)
+  stage 50    76.5  (+23.6, n=200)
+  ending      89.9  (+13.4, n=200)
+  longest 10-stage gap: 27.1 min
+avg boss timeouts per run: 0.0
+max hit median 1.8조; first ≥1억 at median 36.3 min (n=200); ≥1조 at median 87.0 min (200/200 finished seeds before the ending)
+final autoLv median 45; perm atk median +125%, luck median +1%p; stage moves avg 15.5
+
+(sim took 20.8 s)
+
+## 2 clicks/s — 100 seeds, cap 300 min
+
+ending time (min): median 109.3, p10 81.6, p90 143.8  (min 50.2, max 165.0)
+unfinished seeds (>300 min): 0
+destroys: avg 2.70, p90 6, max 9, 0-destroy seeds 4; by zone 0.00 / 0.54 / 0.69 / 0.66 / 0.81
+destroyed-at level median 14, range 7..23
+pulls per run: median 63, p10 46, p90 88 (by 30 min 14, by 60 min 30); sold median 47; rebuild swaps avg 2.60
+gold split (avg share of kill gold): tickets 42%, sales 0%; boss tickets avg 11.0
+single ticket price in minutes of kill income (last 60 s): median 0.7, p10 0.4, p90 1.1
+first epic+: median 85.4 min (92% of seeds); first legend: median 92.2 min (13% of seeds)
+equipped rarity at the end: 일반 6, 고급 11, 희귀 65, 영웅 16, 전설 2
+median ending by end rarity: 일반 145.8 (n=6), 고급 97.9 (n=11), 희귀 109.3 (n=65), 영웅 100.0 (n=16), 전설 94.1 (n=2)
+median ending by destroys: 0-2 97.9 (n=61), 3-5 111.4 (n=28), 6+ 126.3 (n=11)
+first enhance: median 7.6 s, p90 10.1 s; second pull: median 153.1 s, p90 167.1 s
+bare-hands time: median 0.0 s, p90 0.0 s, max 0.0 s
+best enhance: median +24, max +25; avg enhance attempts 96
+
+stage reach time, median min:
+  stage 10     1.5  (+1.5, n=100)
+  stage 20     3.1  (+1.6, n=100)
+  stage 30    28.4  (+25.3, n=100)
+  stage 40    65.1  (+36.7, n=100)
+  stage 50    87.4  (+22.3, n=100)
+  ending     109.3  (+21.9, n=100)
+  longest 10-stage gap: 36.7 min
+avg boss timeouts per run: 0.0
+max hit median 2.3조; first ≥1억 at median 44.7 min (n=100); ≥1조 at median 101.9 min (100/100 finished seeds before the ending)
+final autoLv median 45; perm atk median +125%, luck median +1%p; stage moves avg 16.6
+
+(sim took 12.0 s)
+
+## 5 clicks/s — 100 seeds, cap 300 min
+
+ending time (min): median 64.4, p10 46.5, p90 84.7  (min 26.5, max 115.5)
+unfinished seeds (>300 min): 0
+destroys: avg 2.22, p90 4, max 12, 0-destroy seeds 7; by zone 0.00 / 0.41 / 0.64 / 0.62 / 0.55
+destroyed-at level median 14, range 7..23
+pulls per run: median 50, p10 37, p90 67 (by 30 min 22, by 60 min 43); sold median 33; rebuild swaps avg 2.06
+gold split (avg share of kill gold): tickets 39%, sales 0%; boss tickets avg 11.0
+single ticket price in minutes of kill income (last 60 s): median 0.5, p10 0.4, p90 0.7
+first epic+: median 57.4 min (70% of seeds); first legend: median 59.2 min (14% of seeds)
+equipped rarity at the end: 일반 4, 고급 15, 희귀 64, 영웅 14, 전설 3
+median ending by end rarity: 일반 88.3 (n=4), 고급 68.5 (n=15), 희귀 64.2 (n=64), 영웅 58.6 (n=14), 전설 63.0 (n=3)
+median ending by destroys: 0-2 62.9 (n=71), 3-5 67.9 (n=25), 6+ 92.6 (n=4)
+first enhance: median 3.1 s, p90 4.1 s; second pull: median 48.5 s, p90 54.3 s
+bare-hands time: median 0.0 s, p90 0.0 s, max 0.0 s
+best enhance: median +24, max +25; avg enhance attempts 83
+
+stage reach time, median min:
+  stage 10     0.6  (+0.6, n=100)
+  stage 20     1.1  (+0.5, n=100)
+  stage 30    12.9  (+11.8, n=100)
+  stage 40    34.9  (+22.0, n=100)
+  stage 50    52.3  (+17.5, n=100)
+  ending      64.4  (+12.1, n=100)
   longest 10-stage gap: 22.0 min
-avg destroys by zone (stages 1-10, 11-20, ...): 0.00 / 0.29 / 0.83 / 0.79 / 0.86
-avg boss timeouts per run: 0.2 (~0 min spent in lost boss fights)
+avg boss timeouts per run: 0.0
+max hit median 1.5조; first ≥1억 at median 20.7 min (n=100); ≥1조 at median 63.7 min (100/100 finished seeds before the ending)
+final autoLv median 45; perm atk median +125%, luck median +0%p; stage moves avg 15.1
 
-sword tier first reached, median min:
-  + 0 녹슨 검      0.0  (n=200)
-  + 3 철검        2.9  (n=200)
-  + 6 강철 검     16.6  (n=200)
-  + 8 은빛 검     21.3  (n=200)
-  +11 불꽃의 검    39.2  (n=200)
-  +14 서리의 검    57.0  (n=200)
-  +16 번개의 검    64.8  (n=200)
-  +18 용살검      74.0  (n=200)
-  +20 천공의 검    80.7  (n=200)
-  +22 전설의 검    84.3  (n=200)
-  minutes between tiers: 2.9, 13.7, 4.6, 17.9, 17.8, 7.8, 9.2, 6.7, 3.6  (median 7.8, max 17.9)
-
-auto damage share by 15-min window (0-15, 15-30, ..., 75+): 38% / 60% / 67% / 72% / 76% / 80%
-max hit: median 1.6조; biggest hit first ≥1억 at median 42.5 min (n=200), ≥1조 at 87.9 min (n=200)
-avg stage-select moves per run: 45.0
-final autoLv median 43; perm atk median +50%, luck median +0%p
-normal monster hits-to-kill on first arrival (no crit), median by zone 1-10/11-20/...: 2.9 / 3.2 / 5.9 / 4.7 / 5.6
-
-(sim took 18.1 s)
-
-## policy: smart @ 2 clicks/s (only fights winnable bosses — realistic player) — 200 seeds, cap 300 min
-
-ending time (min): median 102.1, p10 85.2, p90 127.0  (min 75.3, max 161.8)
-unfinished seeds (>300 min): 0
-avg destroys: 2.67  (p10 1, p90 6, 0-destroy seeds: 14, max 15)
-median ending by destroys: 0-1 → 93.9 (n=79), 2-3 → 105.1 (n=78), 4-6 → 106.9 (n=24), 7+ → 134.7 (n=19)
-destroyed-at level median 15, range 7..23
-first enhance at: median 52.6 s, p90 55.1 s
-best enhance: median +23, max +24
-avg enhance attempts: 81
-
-stage reach time, median min (all seeds that reached it):
-  stage 10     2.0  (+2.0, n=200)
-  stage 20    17.7  (+15.7, n=200)
-  stage 30    42.5  (+24.8, n=200)
-  stage 40    66.4  (+23.9, n=200)
-  stage 50    88.6  (+22.2, n=200)
-  ending     102.1  (+13.5, n=200)
-  longest 10-stage gap: 24.8 min
-avg destroys by zone (stages 1-10, 11-20, ...): 0.00 / 0.32 / 0.79 / 0.81 / 0.77
-avg boss timeouts per run: 0.0 (~0 min spent in lost boss fights)
-
-sword tier first reached, median min:
-  + 0 녹슨 검      0.0  (n=200)
-  + 3 철검        3.7  (n=200)
-  + 6 강철 검     19.2  (n=200)
-  + 8 은빛 검     24.4  (n=200)
-  +11 불꽃의 검    44.3  (n=200)
-  +14 서리의 검    65.5  (n=200)
-  +16 번개의 검    74.4  (n=200)
-  +18 용살검      83.0  (n=200)
-  +20 천공의 검    91.3  (n=200)
-  +22 전설의 검    96.0  (n=200)
-  minutes between tiers: 3.7, 15.5, 5.2, 20.0, 21.2, 8.9, 8.6, 8.3, 4.7  (median 8.6, max 21.2)
-
-auto damage share by 15-min window (0-15, 15-30, ..., 75+): 42% / 63% / 68% / 74% / 78% / 83%
-max hit: median 1.9조; biggest hit first ≥1억 at median 49.1 min (n=200), ≥1조 at 100.0 min (n=200)
-avg stage-select moves per run: 30.5
-final autoLv median 43; perm atk median +50%, luck median +0%p
-normal monster hits-to-kill on first arrival (no crit), median by zone 1-10/11-20/...: 2.9 / 3.2 / 3.2 / 4.7 / 4.0
-
-(sim took 17.6 s)
-
-## policy: smart @ 5 clicks/s (only fights winnable bosses — realistic player) — 200 seeds, cap 300 min
-
-ending time (min): median 66.9, p10 54.5, p90 92.7  (min 44.6, max 130.0)
-unfinished seeds (>300 min): 0
-avg destroys: 2.50  (p10 1, p90 5, 0-destroy seeds: 10, max 14)
-median ending by destroys: 0-1 → 60.3 (n=88), 2-3 → 70.0 (n=76), 4-6 → 86.5 (n=20), 7+ → 97.1 (n=16)
-destroyed-at level median 15, range 7..22
-first enhance at: median 21.1 s, p90 22.1 s
-best enhance: median +23, max +23
-avg enhance attempts: 77
-
-stage reach time, median min (all seeds that reached it):
-  stage 10     0.8  (+0.8, n=200)
-  stage 20     7.5  (+6.7, n=200)
-  stage 30    21.6  (+14.1, n=200)
-  stage 40    39.4  (+17.8, n=200)
-  stage 50    56.6  (+17.2, n=200)
-  ending      66.9  (+10.4, n=200)
-  longest 10-stage gap: 17.8 min
-avg destroys by zone (stages 1-10, 11-20, ...): 0.00 / 0.33 / 0.63 / 0.74 / 0.81
-avg boss timeouts per run: 0.0 (~0 min spent in lost boss fights)
-
-sword tier first reached, median min:
-  + 0 녹슨 검      0.0  (n=200)
-  + 3 철검        1.5  (n=200)
-  + 6 강철 검      8.4  (n=200)
-  + 8 은빛 검     11.7  (n=200)
-  +11 불꽃의 검    24.1  (n=200)
-  +14 서리의 검    38.6  (n=200)
-  +16 번개의 검    46.3  (n=200)
-  +18 용살검      53.4  (n=200)
-  +20 천공의 검    58.9  (n=200)
-  +22 전설의 검    63.2  (n=200)
-  minutes between tiers: 1.5, 7.0, 3.2, 12.4, 14.5, 7.7, 7.1, 5.5, 4.3  (median 7.0, max 14.5)
-
-auto damage share by 15-min window (0-15, 15-30, ..., 75+): 40% / 51% / 57% / 63% / 65% / 66%
-max hit: median 1.4조; biggest hit first ≥1억 at median 26.5 min (n=200), ≥1조 at 66.3 min (n=200)
-avg stage-select moves per run: 57.3
-final autoLv median 43; perm atk median +50%, luck median +0%p
-normal monster hits-to-kill on first arrival (no crit), median by zone 1-10/11-20/...: 2.9 / 5.9 / 5.9 / 4.7 / 5.6
-
-(sim took 14.4 s)
-
-## policy: spec @ 3 clicks/s (brief policy verbatim) — 200 seeds, cap 300 min
-
-ending time (min): median 107.3, p10 87.7, p90 135.3  (min 76.7, max 189.8)
-unfinished seeds (>300 min): 0
-avg destroys: 2.40  (p10 1, p90 5, 0-destroy seeds: 15, max 13)
-median ending by destroys: 0-1 → 94.6 (n=80), 2-3 → 110.3 (n=85), 4-6 → 125.9 (n=25), 7+ → 165.2 (n=10)
-destroyed-at level median 14, range 7..23
-first enhance at: median 42.1 s, p90 44.1 s
-best enhance: median +23, max +24
-avg enhance attempts: 74
-
-stage reach time, median min (all seeds that reached it):
-  stage 10     1.6  (+1.6, n=200)
-  stage 20    16.8  (+15.2, n=200)
-  stage 30    42.4  (+25.6, n=200)
-  stage 40    66.2  (+23.8, n=200)
-  stage 50    90.9  (+24.7, n=200)
-  ending     107.3  (+16.4, n=200)
-  longest 10-stage gap: 25.6 min
-avg destroys by zone (stages 1-10, 11-20, ...): 0.00 / 0.39 / 0.68 / 0.69 / 0.66
-avg boss timeouts per run: 40.4 (~20 min spent in lost boss fights)
-
-sword tier first reached, median min:
-  + 0 녹슨 검      0.0  (n=200)
-  + 3 철검        3.4  (n=200)
-  + 6 강철 검     18.6  (n=200)
-  + 8 은빛 검     24.3  (n=200)
-  +11 불꽃의 검    46.9  (n=200)
-  +14 서리의 검    65.3  (n=200)
-  +16 번개의 검    74.3  (n=200)
-  +18 용살검      87.5  (n=200)
-  +20 천공의 검    96.0  (n=200)
-  +22 전설의 검   101.0  (n=200)
-  minutes between tiers: 3.4, 15.2, 5.6, 22.6, 18.4, 9.0, 13.2, 8.5, 5.0  (median 9.0, max 22.6)
-
-auto damage share by 15-min window (0-15, 15-30, ..., 75+): 36% / 57% / 64% / 69% / 73% / 79%
-max hit: median 1.6조; biggest hit first ≥1억 at median 50.7 min (n=200), ≥1조 at 105.9 min (n=200)
-avg stage-select moves per run: 37.5
-final autoLv median 43; perm atk median +50%, luck median +0%p
-normal monster hits-to-kill on first arrival (no crit), median by zone 1-10/11-20/...: 2.9 / 3.2 / 5.6 / 4.7 / 5.6
-
-(sim took 18.5 s)
+(sim took 8.2 s)
 ```
