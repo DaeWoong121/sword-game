@@ -1,13 +1,16 @@
-// Screen wiring: DOM panels, input, the rAF loop, saving, sound and the ending.
-import { MAX_LV, SWORDS, SHOP, KILLS_PER_STAGE, enhanceCost, autoCost, autoRate, swordAtk, shardsOnDestroy } from './balance.js';
+// Screen wiring: DOM panels (tabs: 강화 / 뽑기 / 보관함 / 상점), input, the rAF
+// loop, saving, sound, the gacha opening and the ending.
+import { MAX_LV, SHOP, KILLS_PER_STAGE, INV_MAX, PITY, RARITIES, enhanceCost, autoCost, autoRate,
+  shardsOnDestroy, weaponById, weaponTrait, sellPrice } from './balance.js';
 import { formatNum } from './format.js';
-import { newState, swordOf, tryEnhance, effectiveOdds, click, tick, buyAuto, buyShop, setStage, retreat, clickDamage, autoDps, recommendedStage, hitsToKill } from './logic.js';
+import { newState, equipped, weaponPower, autoEquipBest, tryEnhance, effectiveOdds, click, tick, buyAuto, buyShop,
+  setStage, retreat, clickDamage, autoDps, recommendedStage, hitsToKill, bossReady, challengeBoss, setAutoAdvance } from './logic.js';
+import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm } from './gacha.js';
 import { SAVE_KEY, saveToStorage, loadFromStorage } from './save.js';
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
 import { createAudio } from './audio.js';
-
-// Name colours per sword tier (same as the canvas label).
-const UI_TIER_COLORS = ['#b9b2a6', '#dfe5ec', '#cfe0ee', '#e8f6ff', '#ffb43c', '#9ee4f8', '#fff59a', '#ff7a4a', '#ffe9a8', 'rainbow'];
+import { uiSpriteSize, uiSortInv, uiBatchList, uiJosa, uiTraitLines, uiRatePct, uiRevealSchedule, uiSpriteURL, uiRankOf, uiRarityOf,
+  UI_TRAIT_MARK, UI_BATCH_MAX_LV } from './ui.js';
 
 // Tiny pixel icons as crisp SVG.
 const UI_ICONS = {
@@ -19,6 +22,8 @@ const UI_ICONS = {
     { k: '#0e2040', C: '#6ad8ff', W: '#e8fbff', c: '#2f6fe0' }],
   crown: [['k..kk..k', 'YkkYYkkY', 'YYYWYYYY', 'YYYYYYYy', 'kYRYYRyk', 'kyyyyyyk', 'kkkkkkkk', '........'],
     { k: '#5a3410', Y: '#ffd23a', W: '#fff6c0', y: '#c88a1a', R: '#ff4a5a' }],
+  ticket: [['........', 'kkkkkkkk', 'kPWPdPPk', '.PPPkPP.', '.PPPdPP.', 'kPPPkPPk', 'kpppdppk', 'kkkkkkkk'],
+    { k: '#3a0a24', P: '#ff7ab8', W: '#ffe0f0', p: '#c03a80', d: '#ffd0e8' }],
 };
 function ui_icon(name, size = 16, cls = '') {
   const [rows, pal] = UI_ICONS[name];
@@ -35,6 +40,20 @@ function ui_pct(x) {
 function ui_time(sec) {
   const s = Math.floor(sec), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return [h, m, s % 60].map((v) => String(v).padStart(2, '0')).join(':');
+}
+// Integer zoom so a sprite fills a box of `box` px without blurring (at least 1x).
+function ui_iconScale(spriteId, box) { const [w, h] = uiSpriteSize(spriteId); return Math.max(1, Math.floor(box / Math.max(w, h))); }
+function ui_cellImgStyle(spriteId) { // fits a 46 px cell: integer zoom, or a smooth shrink for big sprites
+  const [w, h] = uiSpriteSize(spriteId);
+  return Math.max(w, h) > 46 ? `width:${Math.round(w * 44 / Math.max(w, h))}px;image-rendering:auto` : `width:${w * ui_iconScale(spriteId, 46)}px`;
+}
+const ui_esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function ui_traitChips(id) {
+  return uiTraitLines(id).map((l) => `<span class="trait" style="--tc:${UI_TRAIT_MARK[l.type][1]}">${ui_esc(l.text)}</span>`).join('');
+}
+function ui_nameHtml(item) {
+  const w = weaponById(item.id);
+  return `<span class="plus">+${item.lv}</span><span class="nm">${ui_esc(w.name)}</span>`;
 }
 
 function main_boot() {
@@ -73,11 +92,39 @@ function main_boot() {
   const html = (el, v) => put(el, ':h', v, () => { el.innerHTML = v; });
   const dis = (el, v) => put(el, ':d', v, () => { el.disabled = v; });
   const cls = (el, c, on) => put(el, ':c' + c, on, () => el.classList.toggle(c, on));
+  const css = (el, prop, v) => put(el, ':s' + prop, v, () => el.style.setProperty(prop, v));
+  const show = (el, on) => cls(el, 'show', on);
 
   $('goldIcon').innerHTML = ui_icon('coin', 18);
   $('shardIcon').innerHTML = ui_icon('shard', 18);
+  $('ticketIcon').innerHTML = ui_icon('ticket', 18);
+  $('ticketIcon2').innerHTML = ui_icon('ticket', 26);
   $('costIcon').innerHTML = ui_icon('coin', 14);
+  $('buy1Icon').innerHTML = ui_icon('coin', 12);
+  $('buy10Icon').innerHTML = ui_icon('coin', 12);
+  $('sellIcon').innerHTML = ui_icon('coin', 12);
   $('endIcon').innerHTML = ui_icon('crown', 48);
+
+  // ---- probability table (built once): every rarity, its colour and chance
+  const maxRate = Math.max(...RARITIES.map((r) => r.rate));
+  $('rateTable').innerHTML = RARITIES.map((r) => `<span class="rn" style="--rc:${r.color}">${r.name}</span>`
+    + `<span class="rb" style="--rc:${r.color}"><i style="width:${Math.max(1, Math.sqrt(r.rate / maxRate) * 100)}%"></i></span>`
+    + `<span class="rp">${uiRatePct(r.rate)}</span>`).join('');
+
+  // ---- tabs
+  const TABS = ['enhance', 'gacha', 'inv', 'shop'];
+  let tab = '';
+  const newUids = new Set(); // pulled since the inventory was last looked at
+  function setTab(t) {
+    if (!TABS.includes(t) || t === tab) return;
+    if (tab === 'inv') newUids.clear(); // NEW marks were seen
+    tab = t;
+    for (const k of TABS) { $(k).classList.toggle('on', k === t); $('tab_' + k).classList.toggle('on', k === t); }
+    disarmSell(); disarmBatch();
+    update();
+  }
+  for (const k of TABS) $('tab_' + k).addEventListener('click', () => setTab(k));
+  $('goGacha').addEventListener('click', () => setTab('gacha'));
 
   // ---- shop list (built once)
   const shopEls = {};
@@ -102,44 +149,204 @@ function main_boot() {
   const push = (evs, src) => { for (const e of evs) queue.push(src ? Object.assign({ src }, e) : e); };
 
   let msgTimer = 0;
-  function setMsg(s, c, hint) {
+  function setMsg(s, c, ...hints) {
     const el = $('enhMsg');
     el.textContent = s; el.className = 'msg ' + c;
-    if (hint) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = hint; el.appendChild(h); }
+    for (const h of hints) { const sp = document.createElement('span'); sp.className = 'hint'; sp.textContent = h; el.appendChild(sp); }
     void el.offsetWidth; el.classList.add('pop');
     clearTimeout(msgTimer);
     msgTimer = setTimeout(() => { el.classList.remove('pop'); }, 400);
   }
+  // short notes under the gacha / inventory buttons; null = default text
+  const notes = { gachaMsg: null, invMsg: null };
+  function note(id, s, color, ms = 3500) {
+    const n = { s, color, until: performance.now() + ms };
+    notes[id] = n;
+  }
+  function drawNote(id, fallback, fallbackColor) {
+    const n = notes[id], live = n && performance.now() < n.until;
+    const el = $(id);
+    text(el, live ? n.s : fallback || '');
+    css(el, 'color', live ? n.color || '' : fallbackColor || '');
+  }
+
+  // ---- gacha: one opening at a time. A pull is queued (gachaPending) and the
+  // overlay starts in the next frame; until it is closed, pull/buy/sell stay off.
+  let gachaPending = false, gachaRun = null;
+  const gachaTimers = [];
+  const gachaBusy = () => gachaPending || fx.gachaShown();
+  function clearGachaSounds() { for (const t of gachaTimers.splice(0)) clearTimeout(t); }
+  function scheduleGachaSounds(results) {
+    clearGachaSounds();
+    const sc = uiRevealSchedule(results), at = (s, f) => gachaTimers.push(setTimeout(f, s * 1000));
+    at(sc.land, () => audio.sfx('chestLand'));
+    at(sc.open, () => audio.sfx('chestOpen'));
+    for (const f of sc.freezes) at(f.at, () => audio.sfx('riser', f.dur, f.rank >= RARITIES.length - 1));
+    for (const r of sc.reveals) at(r.at, () => audio.sfx('reveal', r.rank, r.i));
+  }
+  function startGacha(items, first) {
+    if (!items.length) return;
+    gachaPending = true;
+    for (const it of items) newUids.add(it.uid);
+    queue.push({ type: 'gacha', items, first });
+    notes.gachaMsg = null;
+    disarmSell(); disarmBatch();
+    update();
+  }
+  function doPull(n) {
+    if (gachaBusy()) return;
+    const first = state.stats.pulls === 0 && !equipped(state);
+    const r = pull(state, n, rng);
+    if (!r.ok) {
+      if (r.reason === 'full') note('gachaMsg', `보관함 빈칸이 부족해요 (${pullCount(n)}칸 필요) — 보관함에서 판매하세요`, 'var(--bad)');
+      else note('gachaMsg', '뽑기권이 부족해요 — 골드로 구매하세요', 'var(--bad)');
+      return;
+    }
+    startGacha(r.items, first);
+  }
+  function gachaDone(run) { // the reveal finished (or was skipped): tell what came out
+    const best = run.items.reduce((b, it) => (uiRankOf(it.id) > uiRankOf(b.id) ? it : b), run.items[0]);
+    const R = uiRarityOf(best.id), w = weaponById(best.id);
+    const eq = equipped(state), ep = eq ? weaponPower(eq) : 0;
+    const stronger = run.items.some((it) => (!eq || it.uid !== eq.uid) && weaponPower(it) > ep);
+    const head = run.items.length > 1 ? `${run.items.length}개 획득! 최고 ${R.name} ${w.name}` : `${R.name} ${w.name} 획득!`;
+    note('gachaMsg', head + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
+    if (run.first) {
+      setTab('enhance');
+      setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 사냥해 골드를 모으고 강화하세요');
+    }
+  }
+  function skipGacha() {
+    if (!fx.gachaShown()) return;
+    if (fx.gachaActive() && gachaRun) {
+      clearGachaSounds();
+      audio.sfx('reveal', Math.max(...gachaRun.items.map((it) => uiRankOf(it.id))), 0);
+    }
+    fx.gachaSkip();
+  }
+
+  $('pull1').addEventListener('click', () => doPull(1));
+  $('pull10').addEventListener('click', () => doPull(10));
+  function doBuy(n) {
+    if (gachaBusy()) return;
+    const cost = ticketCost(state, n);
+    if (!buyTickets(state, n)) { note('gachaMsg', '골드가 부족해요', 'var(--bad)'); return; }
+    audio.sfx('ticket');
+    note('gachaMsg', `뽑기권 ${n}장 구매! (−${formatNum(cost)}G)`, '#ff9ad0', 2500);
+    update();
+  }
+  $('buy1').addEventListener('click', () => doBuy(1));
+  $('buy10').addEventListener('click', () => doBuy(10));
+
+  // ---- inventory: sort, select, equip, sell (two clicks for valuable ones), batch sell
+  let sortMode = 'rarity', selUid = null;
+  let sellArm = null, sellArmTimer = 0, batchArm = false, batchArmTimer = 0;
+  function disarmSell() { sellArm = null; clearTimeout(sellArmTimer); }
+  function disarmBatch() { batchArm = false; clearTimeout(batchArmTimer); }
+  $('sortSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-sort]');
+    if (!b) return;
+    sortMode = b.dataset.sort;
+    for (const x of $('sortSeg').children) x.classList.toggle('on', x === b);
+    update();
+  });
+  $('invGrid').addEventListener('click', (e) => {
+    const c = e.target.closest('.cell[data-uid]');
+    if (!c) return;
+    selUid = Number(c.dataset.uid);
+    disarmSell();
+    update();
+  });
+  function selected() {
+    return state.inv.find((it) => it.uid === selUid) || equipped(state) || uiSortInv(state.inv, sortMode)[0] || null;
+  }
+  $('equipBtn').addEventListener('click', () => {
+    const it = selected();
+    if (!it || state.equip === it.uid) return;
+    if (equip(state, it.uid)) {
+      audio.sfx('equip');
+      const w = weaponById(it.id);
+      note('invMsg', `${w.name} +${it.lv} 장착!`, uiRarityOf(it.id).color, 2500);
+      update();
+    }
+  });
+  $('sellBtn').addEventListener('click', () => {
+    const it = selected();
+    if (!it || state.equip === it.uid || gachaBusy()) return;
+    if (needsConfirm(it) && sellArm !== it.uid) {
+      sellArm = it.uid; clearTimeout(sellArmTimer);
+      sellArmTimer = setTimeout(() => { sellArm = null; update(); }, 3000);
+      update();
+      return;
+    }
+    const w = weaponById(it.id), r = sell(state, it.uid);
+    disarmSell();
+    if (r.ok) {
+      audio.sfx('sell');
+      newUids.delete(it.uid);
+      note('invMsg', `${w.name} +${it.lv} 판매 · +${formatNum(r.gold)}G`, 'var(--gold)', 2500);
+      selUid = null;
+      update();
+    }
+  });
+  $('batchSell').addEventListener('click', () => {
+    if (gachaBusy()) return;
+    const list = uiBatchList(state);
+    if (!list.length) return;
+    if (!batchArm) {
+      batchArm = true; clearTimeout(batchArmTimer);
+      batchArmTimer = setTimeout(() => { batchArm = false; update(); }, 3000);
+      update();
+      return;
+    }
+    disarmBatch();
+    let gold = 0, n = 0;
+    for (const it of list) { const r = sell(state, it.uid); if (r.ok) { gold += r.gold; n++; newUids.delete(it.uid); } }
+    if (n) { audio.sfx('sell'); note('invMsg', `${n}개 일괄 판매 · +${formatNum(gold)}G`, 'var(--gold)', 3000); }
+    if (!state.inv.some((it) => it.uid === selUid)) selUid = null;
+    update();
+  });
 
   // ---- input
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || state.cleared) return;
+    if (e.button !== 0) return;
+    if (fx.gachaShown()) { e.preventDefault(); skipGacha(); return; } // click skips / closes the opening
+    if (gachaPending || state.cleared) return;
     if (!renderer.monsterHitTest(e.clientX, e.clientY)) return;
     e.preventDefault();
     push(click(state, rng).events, 'click');
   });
   canvas.addEventListener('pointermove', (e) => {
-    const hit = !state.cleared && renderer.monsterHitTest(e.clientX, e.clientY);
+    const hit = fx.gachaShown() || (!state.cleared && renderer.monsterHitTest(e.clientX, e.clientY));
     canvas.style.cursor = hit ? 'pointer' : 'default';
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   $('enhanceBtn').addEventListener('click', () => {
-    if (state.cleared) return;
-    const oldLv = state.lv, oldSprite = swordOf(oldLv).spriteId, shards0 = state.shards;
+    if (state.cleared || gachaPending || fx.gachaActive()) return;
+    if (fx.gachaShown()) fx.gachaSkip(); // close the result hold so the forge is visible
+    const it = equipped(state);
+    if (!it) { setMsg('무기가 없어요', 'c-bad', '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요'); return; }
+    const oldLv = it.lv, w = weaponById(it.id), shards0 = state.shards;
     const r = tryEnhance(state, rng);
     if (r.result === 'max') { setMsg('이미 최대 강화입니다', 'c-dim'); return; }
     if (r.result === 'nogold') { setMsg('골드가 부족합니다', 'c-bad'); return; }
     const gained = state.shards - shards0;
-    queue.push({ type: 'enh', result: r.result, lv: r.lv, oldLv, oldSprite, gained });
+    queue.push({ type: 'enh', result: r.result, lv: r.lv, oldLv, oldSprite: w.spriteId, gained });
     if (r.result === 'success') setMsg(`강화 성공! +${oldLv} → +${r.lv}`, 'c-ok');
     else if (r.result === 'down') setMsg(`강화 실패… +${oldLv} → +${r.lv}`, 'c-down');
-    else if (r.result === 'protected') setMsg(`방지권이 +${oldLv} 검을 지켰다! (남은 ${state.protect}장)`, 'c-cyan');
-    else setMsg(`+${oldLv} 검이 파괴되었다…` + (gained ? ` 파편 +${gained}` : ''), 'c-bad', '◀ 추천 스테이지에서 다시 키우세요');
+    else if (r.result === 'protected') setMsg(`방지권이 +${oldLv} ${w.name}을(를) 지켰다! (남은 ${state.protect}장)`, 'c-cyan');
+    else {
+      const head = `${w.name} +${oldLv}${uiJosa(oldLv)} 파괴됐어요` + (gained ? ` · 파편 +${gained}` : '');
+      const next = r.equipped;
+      if (next) setMsg(head, 'c-bad', `${weaponById(next.id).name} +${next.lv} 장착 · ◀ 추천 스테이지에서 다시 키우세요`);
+      else setMsg(head, 'c-bad', '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요', '◀ 추천 스테이지에서 다시 키우세요');
+      if (selUid != null && !state.inv.some((x) => x.uid === selUid)) selUid = null;
+    }
     update();
   });
 
-  // holding Enter/Space on a focused button must not auto-repeat enhance attempts
+  // holding Enter/Space on a focused button must not auto-repeat actions
   document.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
 
   $('autoBtn').addEventListener('click', () => { if (buyAuto(state)) { audio.sfx('buy'); update(); } });
@@ -147,6 +354,8 @@ function main_boot() {
   $('stageNext').addEventListener('click', () => { if (setStage(state, state.stage + 1)) update(); });
   $('stageRec').addEventListener('click', () => { if (setStage(state, recommendedStage(state))) update(); });
   $('retreatBtn').addEventListener('click', () => { if (retreat(state)) { queue.push({ type: 'retreat' }); update(); } });
+  $('bossBtn').addEventListener('click', () => { if (challengeBoss(state)) update(); });
+  $('advBtn').addEventListener('click', () => { setAutoAdvance(state, !state.autoAdvance); update(); });
 
   $('soundBtn').addEventListener('click', () => {
     const on = audio.toggle();
@@ -184,6 +393,8 @@ function main_boot() {
     text($('endBest'), '+' + state.bestLv);
     text($('endEnh'), formatNum(state.stats.enhances));
     text($('endDes'), formatNum(state.stats.destroys));
+    text($('endPulls'), formatNum(state.stats.pulls));
+    text($('endLegends'), formatNum(state.stats.legends));
     $('ending').classList.add('show');
   }
   const hideEnding = () => $('ending').classList.remove('show');
@@ -197,9 +408,15 @@ function main_boot() {
     banners.length = 0;
     clearTimeout(endTimer); endTimer = 0;
     wasBoss = false;
+    clearGachaSounds();
+    while (fx.gachaShown()) fx.gachaSkip();
+    gachaPending = false; gachaRun = null;
+    newUids.clear(); selUid = null; disarmSell(); disarmBatch();
+    notes.gachaMsg = null; notes.invMsg = null;
     hideEnding();
     save();
-    setMsg('새로운 녹슨 검으로 다시 시작!', 'c-dim');
+    setMsg('맨손으로 다시 시작!', 'c-dim');
+    setTab('gacha');
     update();
   }
 
@@ -212,7 +429,11 @@ function main_boot() {
     while (banners.length && t >= bannerHold) {
       const b = banners.shift();
       fx.floatText(MONSTER_POS.x, b.y, b.str, Object.assign({ slot: 'banner', z: 3 }, b.opts));
-      if (b.sub) fx.floatText(MONSTER_POS.x, b.y + 18, b.sub, { color: '#ffd0b0', size: 11, rise: 10, life: b.opts.life, slot: 'bannerSub', z: 3 });
+      if (b.sub) {
+        const sub = typeof b.sub === 'string' ? { text: b.sub } : b.sub;
+        fx.floatText(MONSTER_POS.x, b.y + 18 + (sub.dy || 0), sub.text, { color: sub.color || '#ffd0b0', size: sub.size || 11, rise: 10,
+          life: b.opts.life, pop: !!sub.pop, slot: 'bannerSub', z: 3 });
+      }
       bannerHold = t + b.hold;
     }
   }
@@ -228,15 +449,19 @@ function main_boot() {
         case 'kill':
           fx.kill(ev.isBoss, ev.gold);
           audio.sfx('kill', ev.isBoss);
-          if (ev.isBoss) banner(92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 }, 1.0);
+          if (ev.isBoss) {
+            const sub = ev.tickets ? { text: `뽑기권 +${ev.tickets}`, color: '#ff9ad0', size: 15, pop: true, dy: 4 } : null;
+            banner(92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 }, 1.0, sub);
+            if (ev.tickets) setTimeout(() => audio.sfx('ticket'), 450);
+          }
           break;
         case 'stage':
           banner(70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4 });
           audio.sfx('stage');
           break;
         case 'bossFail':
-          banner(84, '시간 초과!', { color: '#ff5a5a', size: 18, pop: true, rise: 10, life: 2.2 }, 1.2, '검을 강화하고 다시 도전하세요');
-          setMsg('시간 초과! 검을 강화하고 다시 도전하세요', 'c-bad');
+          banner(84, '시간 초과!', { color: '#ff5a5a', size: 18, pop: true, rise: 10, life: 2.2 }, 1.2, '무기를 강화하고 다시 도전하세요');
+          setMsg('시간 초과! 무기를 강화하고 다시 도전하세요', 'c-bad');
           fx.shake(0.6);
           audio.sfx('bossFail');
           break;
@@ -248,13 +473,21 @@ function main_boot() {
           clearTimeout(endTimer);
           endTimer = setTimeout(() => { endTimer = 0; showEnding(); }, 900);
           break;
+        case 'gacha': {
+          const results = ev.items.map((it) => ({ id: it.id, rarity: weaponById(it.id).rarity }));
+          fx.gacha(results);
+          gachaPending = false;
+          gachaRun = { items: ev.items, first: ev.first };
+          scheduleGachaSounds(results);
+          break;
+        }
         case 'enh':
           if (ev.result === 'success') { fx.success(ev.lv); audio.sfx('success', ev.lv); }
           else if (ev.result === 'down') { fx.down(ev.lv); audio.sfx('down'); }
           else if (ev.result === 'protected') { fx.protect(); audio.sfx('protect'); }
           else if (ev.result === 'destroy') {
             fx.shatter(ev.oldSprite); audio.sfx('destroy');
-            if (ev.gained) fx.floatText(SWORD_POS.x, SWORD_POS.y + 34, `파편 +${ev.gained}`, { color: '#c08aff', size: 13, pop: true, rise: 14, life: 1.8, slot: 'swordSub', z: 1 });
+            if (ev.gained) fx.floatText(SWORD_POS.x, SWORD_POS.y + 112, `파편 +${ev.gained}`, { color: '#c08aff', size: 13, pop: true, rise: 10, life: 1.8, slot: 'swordSub', z: 1 });
           }
           break;
       }
@@ -262,60 +495,194 @@ function main_boot() {
   }
 
   // ---- panels
-  function update(t) {
-    const s = state;
+  let lastTickets = state.tickets;
+  function weaponIcon(box, spriteId, rar) {
+    const img = box.querySelector('img');
+    put(img, ':src', spriteId, () => { img.src = uiSpriteURL(spriteId); const k = ui_iconScale(spriteId, 60); img.style.width = uiSpriteSize(spriteId)[0] * k + 'px'; });
+    css(box, '--rc', rar ? rar.color : '#2a2029');
+    css(box, '--rg', rar ? rar.color : 'transparent');
+    cls(box, 'r6', !!rar && rar.id === 'mythic');
+  }
+  function rarityName(el, item) {
+    const R = item ? uiRarityOf(item.id) : null;
+    put(el, ':col', R ? R.id : '', () => {
+      el.classList.toggle('rainbow', !!R && R.id === 'mythic');
+      el.style.color = R ? (R.id === 'mythic' ? '' : R.color) : 'var(--dim)';
+    });
+  }
+  function rarityTag(el, item) {
+    const R = item ? uiRarityOf(item.id) : null;
+    text(el, R ? R.name : '맨손');
+    css(el, '--rc', R ? R.color : '#6c5f62');
+    cls(el, 'myth', !!R && R.id === 'mythic');
+  }
+
+  function update() {
+    const s = state, busy = gachaBusy();
+    const eq = equipped(s), w = eq ? weaponById(eq.id) : null;
+    const eqPower = eq ? weaponPower(eq) : 0;
     text($('gold'), formatNum(s.gold));
     text($('shards'), formatNum(s.shards));
+    text($('tickets'), formatNum(s.tickets));
     text($('playTime'), ui_time(s.playTime));
+    if (s.tickets > lastTickets) { const b = $('ticketBox'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
+    lastTickets = s.tickets;
 
-    // enhance
-    const sw = swordOf(s.lv), tier = Math.max(0, SWORDS.indexOf(sw)), col = UI_TIER_COLORS[tier];
-    const nameEl = $('swordName');
-    html(nameEl, `<span class="plus">+${s.lv}</span><span class="nm">${sw.name}</span>`);
-    put(nameEl, ':col', col, () => { nameEl.classList.toggle('rainbow', col === 'rainbow'); nameEl.style.color = col === 'rainbow' ? '' : col; });
+    // ---- enhance tab: the equipped weapon (or bare hands)
+    weaponIcon($('eqIcon'), w ? w.spriteId : 'fist', eq ? uiRarityOf(eq.id) : null);
+    html($('swordName'), eq ? ui_nameHtml(eq) : '<span class="nm">맨손</span>');
+    rarityName($('swordName'), eq);
+    rarityTag($('eqRarity'), eq);
+    html($('eqTraits'), eq ? ui_traitChips(eq.id) : '<span class="trait" style="--tc:var(--dim)">무기를 뽑으면 강화할 수 있어요</span>');
+    show($('bareNote'), !eq);
     text($('best'), '+' + s.bestLv);
-    text($('atk'), formatNum(swordAtk(s.lv) * (1 + s.perm.atk)));
-    const atMax = s.lv >= MAX_LV;
-    const o = atMax ? { success: 0, down: 0, destroy: 0 } : effectiveOdds(s);
-    text($('oddsSuccess'), atMax ? '-' : ui_pct(o.success));
-    text($('oddsDown'), atMax ? '-' : ui_pct(o.down));
-    text($('oddsDestroy'), atMax ? '-' : ui_pct(o.destroy));
+    text($('atk'), formatNum(clickDamage(s)));
+    const lv = eq ? eq.lv : 0, atMax = lv >= MAX_LV, none = !eq || atMax;
+    const o = none ? { success: 0, down: 0, destroy: 0 } : effectiveOdds(s);
+    text($('oddsSuccess'), none ? '-' : ui_pct(o.success));
+    text($('oddsDown'), none ? '-' : ui_pct(o.down));
+    text($('oddsDestroy'), none ? '-' : ui_pct(o.destroy));
     cls($('oddsDownBox'), 'zero', o.down <= 0);
     cls($('oddsDestroyBox'), 'zero', o.destroy <= 0);
     put($('barS'), ':w', o.success, (v) => { $('barS').style.width = v * 100 + '%'; });
     put($('barD'), ':w', o.down, (v) => { $('barD').style.width = v * 100 + '%'; });
     put($('barX'), ':w', o.destroy, (v) => { $('barX').style.width = v * 100 + '%'; });
-    const sod = shardsOnDestroy(s.lv);
-    text($('destroyHint'), atMax ? '전설의 경지' : o.destroy > 0 ? (sod ? `파괴 시 파편 +${sod}` : '') : s.lv < 3 ? '안전 구간 (+0~+2)' : '파괴 없음');
-    let icons = '';
+    const sod = eq ? Math.floor(shardsOnDestroy(lv) * (1 + weaponTrait(eq.id, 'shard'))) : 0;
+    text($('destroyHint'), !eq ? '' : atMax ? '최대 강화 달성' : o.destroy > 0 ? (sod ? `파괴 시 파편 +${sod}` : '파괴 주의') : lv < 3 ? '안전 구간 (+0~+2)' : '파괴 없음');
+    let icons = '<span style="margin-right:4px">방지권</span>';
     for (let i = 0; i < 3; i++) icons += ui_icon('shield', 16, i < s.protect ? '' : 'empty');
     html($('protectIcons'), icons + `<span class="num">&nbsp;${s.protect}장</span>`);
-    const cost = enhanceCost(s.lv), poor = !atMax && s.gold < cost;
+    const cost = eq ? enhanceCost(lv) : 0, poor = !none && s.gold < cost;
     const eb = $('enhanceBtn');
-    dis(eb, atMax || poor || s.cleared);
+    dis(eb, none || poor || s.cleared || gachaPending || fx.gachaActive());
     cls(eb, 'poor', poor);
-    text(eb.querySelector('.lbl'), atMax ? '최대 강화' : poor ? '골드 부족' : '강화하기');
-    text($('cost'), atMax ? '-' : formatNum(cost));
+    text(eb.querySelector('.lbl'), !eq ? '무기 없음' : atMax ? '최대 강화' : poor ? '골드 부족' : '강화하기');
+    text($('cost'), none ? '-' : formatNum(cost));
 
-    // hunt bar
+    // ---- gacha tab
+    const free = INV_MAX - s.inv.length;
+    const c1 = ticketCost(s, 1), c10 = ticketCost(s, 10);
+    text($('ticketCount'), formatNum(s.tickets));
+    text($('invFree'), `보관함 빈칸 ${free}`);
+    text($('buy1Cost'), formatNum(c1));
+    text($('buy10Cost'), formatNum(c10));
+    dis($('buy1'), busy || s.gold < c1);
+    dis($('buy10'), busy || s.gold < c10);
+    dis($('pull1'), busy || s.tickets < 1 || free < 1);
+    dis($('pull10'), busy || s.tickets < 10 || free < pullCount(10));
+    text($('pull10').querySelector('small'), free < pullCount(10) ? `빈칸 부족 (${pullCount(10)}칸 필요)` : `(10장 → ${pullCount(10)}개)`);
+    const onboard = !eq && s.stats.pulls === 0 && s.tickets > 0;
+    show($('onboard'), onboard);
+    cls($('pull1'), 'glow', !eq && s.tickets > 0);
+    cls($('buy1'), 'glow', !eq && s.tickets === 0);
+    const left = PITY - s.pity;
+    text($('pityLeft'), `${left}회`);
+    text($('pityShort'), `천장까지 ${left}회`);
+    put($('pityBar'), ':w', s.pity, (v) => { $('pityBar').style.width = (v / PITY) * 100 + '%'; });
+    drawNote('gachaMsg',
+      onboard ? '' : free < 1 ? '보관함이 가득 찼어요 — 보관함에서 판매하세요'
+        : free < pullCount(10) ? `보관함 빈칸 ${free}개 — 10연차는 ${pullCount(10)}칸이 필요해요` : '',
+      'var(--ember)');
+
+    // ---- inventory tab
+    const sorted = uiSortInv(s.inv, sortMode);
+    const sel = selected();
+    text($('invCount'), `${s.inv.length}/${INV_MAX}`);
+    cls($('invCount'), 'full', free <= 0);
+    if (tab === 'inv') {
+      let cells = '';
+      for (const it of sorted) {
+        const ww = weaponById(it.id), R = uiRarityOf(it.id), mark = UI_TRAIT_MARK[ww.traits[0].type];
+        const isEq = it.uid === s.equip, up = !isEq && weaponPower(it) > eqPower;
+        cells += `<button class="cell r${uiRankOf(it.id)}${sel && sel.uid === it.uid ? ' sel' : ''}" data-uid="${it.uid}" style="--rc:${R.color}"`
+          + ` title="${ui_esc(`${R.name} ${ww.name} +${it.lv}`)}"><img src="${uiSpriteURL(ww.spriteId)}" alt="" style="${ui_cellImgStyle(ww.spriteId)}">`
+          + `<span class="tm" style="--tc:${mark[1]}">${mark[0]}${ww.traits.length > 1 ? '+' : ''}</span>`
+          + (isEq ? '<span class="eq">장착</span>' : up ? '<span class="up" title="장착 무기보다 공격력이 높아요">▲</span>' : '')
+          + (newUids.has(it.uid) ? '<span class="nw">NEW</span>' : '')
+          + `<span class="lv">+${it.lv}</span></button>`;
+      }
+      for (let i = sorted.length; i < INV_MAX; i++) cells += '<div class="cell empty"></div>';
+      html($('invGrid'), cells);
+    }
+    cls($('detEmpty'), 'show', !sel);
+    $('detEmpty').style.display = sel ? 'none' : '';
+    $('detBody').style.display = sel ? '' : 'none';
+    if (sel) {
+      const sw = weaponById(sel.id), isEq = sel.uid === s.equip;
+      weaponIcon($('detIcon'), sw.spriteId, uiRarityOf(sel.id));
+      html($('detName'), ui_nameHtml(sel));
+      rarityName($('detName'), sel);
+      rarityTag($('detRarity'), sel);
+      text($('detAtk'), formatNum(weaponPower(sel) * (1 + s.perm.atk)));
+      html($('detTraits'), ui_traitChips(sel.id));
+      const eqB = $('equipBtn');
+      dis(eqB, isEq);
+      text(eqB, isEq ? '장착 중' : '장착');
+      const sb = $('sellBtn'), armed = sellArm === sel.uid;
+      dis(sb, isEq || busy);
+      cls(sb, 'danger', armed);
+      text(sb.querySelector('.t'), isEq ? '장착 중 판매 불가' : armed ? '정말 팔까요?' : '판매');
+      $('sellIcon').style.display = isEq ? 'none' : '';
+      $('sellPrice').style.display = isEq ? 'none' : '';
+      text($('sellPrice'), formatNum(sellPrice(sw.rarity, sel.lv)));
+    }
+    const batch = uiBatchList(s), batchGold = batch.reduce((a, it) => a + sellPrice(weaponById(it.id).rarity, it.lv), 0);
+    const bb = $('batchSell');
+    dis(bb, busy || !batch.length);
+    cls(bb, 'danger', batchArm && batch.length > 0);
+    text(bb, !batch.length ? `일괄 판매할 무기 없음 (커먼·언커먼 +0~${UI_BATCH_MAX_LV})`
+      : batchArm ? `정말 ${batch.length}개 팔까요? +${formatNum(batchGold)}G`
+        : `커먼·언커먼 +0~${UI_BATCH_MAX_LV} 일괄 판매 (${batch.length}개 · ${formatNum(batchGold)}G)`);
+    drawNote('invMsg', busy ? '뽑기 연출 중에는 판매할 수 없어요' : '', 'var(--dim)');
+
+    // ---- tab badges
+    const bg = $('badge_gacha');
+    text(bg, s.tickets > 0 ? String(s.tickets) : '');
+    show(bg, s.tickets > 0 && tab !== 'gacha');
+    cls($('tab_gacha'), 'glow', tab !== 'gacha' && !eq && (s.tickets > 0 || s.gold >= c1));
+    const strongerInInv = s.inv.some((it) => it.uid !== s.equip && weaponPower(it) > eqPower);
+    const bi = $('badge_inv');
+    const invBadge = tab === 'inv' ? '' : newUids.size ? 'NEW' : free <= 0 ? '가득' : strongerInInv ? '▲' : '';
+    text(bi, invBadge);
+    show(bi, !!invBadge);
+    cls(bi, 'warn', invBadge === '가득');
+    cls(bi, 'new', invBadge === 'NEW' || invBadge === '▲');
+    const shopReady = SHOP.some((it) => !(it.id === 'protect' ? s.protect >= it.max : s.shopLv[it.id] >= it.max) && s.shards >= it.cost(s.shopLv[it.id]));
+    const bs = $('badge_shop');
+    text(bs, '!');
+    show(bs, shopReady && tab !== 'shop');
+    cls(bs, 'new', true);
+
+    // ---- hunt bar
     const boss = !!(s.monster && s.monster.isBoss);
+    const ready = bossReady(s);
     text($('stageLabel'), `스테이지 ${s.stage}`);
     const rec = recommendedStage(s);
     // too strong: a normal monster here needs more than 10 clicks and a lower stage is recommended
     const tooHard = !boss && !s.cleared && rec < s.stage && hitsToKill(s, s.stage) > 10;
     const sub = s.cleared ? '정복 완료!' : boss ? `보스전 ${Math.max(0, s.monster.timer).toFixed(1)}초`
       : tooHard ? `너무 강해요 · 추천 ${rec}`
-      : s.stage % 10 === 0 && s.kills >= KILLS_PER_STAGE ? '보스 등장 대기' : `${s.kills}/${KILLS_PER_STAGE} 처치 · 최고 ${s.maxStage}`;
+      : ready ? '보스 도전 가능!'
+      : s.kills >= KILLS_PER_STAGE && !s.autoAdvance && s.stage >= s.maxStage ? '자동 진행 꺼짐 · 파밍 중'
+      : `${s.kills}/${KILLS_PER_STAGE} 처치 · 최고 ${s.maxStage}`;
     text($('stageSub'), sub);
     cls($('stageSub'), 'boss', boss);
     cls($('stageSub'), 'warn', tooHard);
+    cls($('stageSub'), 'ready', ready && !tooHard);
     dis($('stagePrev'), boss || s.cleared || s.stage <= 1);
     dis($('stageNext'), boss || s.cleared || s.stage >= (s.maxStage || 1));
     const rb = $('stageRec');
     dis(rb, boss || s.cleared || rec === s.stage);
     cls(rb, 'hint', tooHard);
     put(rb, ':title', rec, (v) => { rb.title = `추천 스테이지 ${v}로 이동 (몬스터를 5번 이하로 잡는 가장 높은 스테이지)`; });
-    cls($('retreatBtn'), 'show', boss && !s.cleared);
+    show($('retreatBtn'), boss && !s.cleared);
+    const bb2 = $('bossBtn');
+    show(bb2, !boss || s.cleared);
+    dis(bb2, !ready);
+    cls(bb2, 'ready', ready);
+    const ab = $('advBtn');
+    cls(ab, 'on', s.autoAdvance);
+    html(ab, `자동 진행<b>${s.autoAdvance ? 'ON' : 'OFF'}</b>`);
     text($('clickDmg'), formatNum(clickDamage(s)));
     text($('autoDps'), s.autoLv ? formatNum(autoDps(s)) : '-');
     text($('autoLv'), 'Lv ' + s.autoLv);
@@ -325,7 +692,7 @@ function main_boot() {
     text($('autoBtn').querySelector('.t'), s.autoLv ? '강화' : '구매');
     dis($('autoBtn'), s.gold < ac || s.cleared);
 
-    // shop
+    // ---- shop
     for (const item of SHOP) {
       const e = shopEls[item.id];
       const n = s.shopLv[item.id], full = item.id === 'protect' ? s.protect >= item.max : n >= item.max;
@@ -353,6 +720,9 @@ function main_boot() {
     const maxH = Math.max(270, innerHeight - hunt.offsetHeight - pad);
     renderer.resize(maxW, maxH);
     $('play').style.width = canvas.style.width;
+    // side column as tall as the play column (tabs never change the layout)
+    const zoom = parseFloat(getComputedStyle($('side')).zoom) || 1;
+    $('side').style.height = Math.max(560, $('play').offsetHeight) / zoom + 'px';
   }
   addEventListener('resize', layout);
   layout();
@@ -377,7 +747,8 @@ function main_boot() {
     flush();
     flushBanners(t);
     renderer.draw(state, t);
-    update(t);
+    if (gachaRun && !fx.gachaActive()) { const run = gachaRun; gachaRun = null; gachaDone(run); }
+    update();
     raf = requestAnimationFrame(frame);
   }
   function start() { if (running) return; running = true; last = null; raf = requestAnimationFrame(frame); }
@@ -396,9 +767,25 @@ function main_boot() {
     set state(v) { state = v; },
     save,
     reset,
-    fx, // for the smoke test (banner checks)
+    setTab,
+    fx, // for the smoke test (banner and gacha checks)
+    // Test hook (smoke test only): add these weapon ids as one free pull and play
+    // the reveal, so legend/mythic openings can be checked without luck.
+    forcePull(ids) {
+      if (gachaBusy()) return null;
+      const items = [];
+      for (const id of ids) {
+        if (!weaponById(id) || state.inv.length >= INV_MAX) break;
+        const it = { uid: state.nextUid++, id, lv: 0 };
+        state.inv.push(it); items.push(it);
+      }
+      if (!equipped(state) && items.length) autoEquipBest(state);
+      startGacha(items, false);
+      return items.map((it) => it.uid);
+    },
   };
 
+  setTab(!equipped(state) && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
   update();
   if (state.cleared) showEnding();
   if (document.visibilityState !== 'hidden') start();

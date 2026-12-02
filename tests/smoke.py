@@ -1,9 +1,9 @@
 # Browser smoke test for the built single-file game.
 #   npm run build && python3 tests/smoke.py
 # Uses Playwright with the system Chrome, headless, file:// URL (no server).
-# Writes dist/shot.png, dist/shot-enhance.png, dist/shot-1080.png, dist/shot-ending.png,
-# dist/shot-destroy.png, dist/shot-720.png.
-import os, sys, time
+# Writes dist/shot-start.png, shot.png, shot-gacha.png, shot-inventory.png, shot-enhance.png,
+# shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png (+ a few readability shots).
+import os, sys, json
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,10 +23,24 @@ if not os.path.isfile(PAGE):
 def S(pg, expr):
     return pg.evaluate('() => window.__game.state.' + expr)
 
+def G(pg, js):
+    return pg.evaluate('() => { const g = window.__game, s = g.state; ' + js + ' }')
+
 def monster_point(pg):
     # MONSTER_POS (360,168) in the 480x270 internal view, mapped to the canvas box
     b = pg.locator('canvas#view').bounding_box()
     return b['x'] + b['width'] * 360 / 480, b['y'] + b['height'] * 160 / 270
+
+def canvas_click(pg):
+    b = pg.locator('canvas#view').bounding_box()
+    pg.mouse.click(b['x'] + b['width'] * 0.3, b['y'] + b['height'] * 0.5)
+
+def wait_gacha_closed(pg, ms=8000):
+    pg.wait_for_function('() => !window.__game.fx.gachaShown()', timeout=ms)
+
+def no_scroll(pg, w, h):
+    d = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
+    return d['sw'] <= w and d['sh'] <= h, d
 
 with sync_playwright() as p:
     br = p.chromium.launch(executable_path='/usr/bin/google-chrome', headless=True)
@@ -40,58 +54,155 @@ with sync_playwright() as p:
     pg.goto(URL)
     pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
     pg.evaluate('() => window.__game.reset()')
-    pg.wait_for_timeout(300)
+    pg.wait_for_timeout(400)
 
-    # layout: no scrolling at 1280x800, canvas drawn crisp at integer scale
-    dims = pg.evaluate('''() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight,
-        cw: document.querySelector('#view').getBoundingClientRect().width })''')
-    check(dims['sw'] <= 1280 and dims['sh'] <= 800, f'no scroll at 1280x800 ({dims["sw"]}x{dims["sh"]})')
-    check(dims['cw'] >= 960, f'canvas at 2x or more ({dims["cw"]}px)')
+    # ---- start: bare hands, one free ticket, onboarding
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'no scroll at 1280x800 ({d})')
+    cw = pg.evaluate("() => document.querySelector('#view').getBoundingClientRect().width")
+    check(cw >= 960, f'canvas at 2x or more ({cw}px)')
+    check(S(pg, 'inv.length') == 0 and S(pg, 'equip') is None and S(pg, 'tickets') == 1, 'start: no weapon, 1 ticket')
+    check(pg.is_visible('#onboard') and '무료 뽑기권으로 첫 무기를 뽑아보세요!' in pg.inner_text('#onboard'), 'onboarding hint visible at start')
+    check(pg.is_visible('#gacha') and pg.evaluate("() => document.querySelector('#pull1').classList.contains('glow')"), 'start: 뽑기 tab open, 1회 뽑기 glows')
+    rates = pg.inner_text('#rateTable')
+    names = ['커먼', '언커먼', '레어', '에픽', '유니크', '레전드', '미스틱']
+    check(all(n in rates for n in names), f'probability table lists all 7 rarities ({rates!r})')
+    check('10장 → 11개' in pg.inner_text('#pull10'), '10연차 button says 10장 → 11개')
+    pg.screenshot(path=os.path.join(DIST, 'shot-start.png'))
+    pg.click('#tab_enhance')
+    check('맨손이에요' in pg.inner_text('#bareNote') and pg.is_disabled('#enhanceBtn'), 'bare hands: enhance tab explains, button off')
+    pg.click('#tab_gacha')
 
-    # 30 monster clicks -> gold > 0
+    # ---- first pull -> equipped
+    pg.click('#pull1')
+    pg.wait_for_timeout(100)
+    check(S(pg, 'tickets') == 0 and S(pg, 'inv.length') == 1, 'first pull uses the ticket and adds a weapon')
+    check(S(pg, 'equip') == S(pg, 'inv[0].uid'), 'first weapon is equipped')
+    check(pg.evaluate('() => window.__game.fx.gachaShown()'), 'gacha opening shown')
+    wait_gacha_closed(pg)
+    pg.wait_for_timeout(200)
+    check(pg.is_visible('#enhance') and not pg.is_visible('#onboard'), 'after the first pull: enhance tab, no onboarding')
+
+    # ---- hunting and enhancing with the weapon
     x, y = monster_point(pg)
     for _ in range(30):
         pg.mouse.click(x, y)
         pg.wait_for_timeout(25)
     gold = S(pg, 'gold')
     check(gold > 0, f'30 monster clicks give gold ({gold})')
-    pg.wait_for_timeout(400)
-    pg.screenshot(path=os.path.join(DIST, 'shot.png'))
 
-    # enhance 10 times with lots of gold
-    pg.evaluate('() => { window.__game.state.gold = 1e9; }')
-    before = pg.evaluate('() => ({ lv: window.__game.state.lv, n: window.__game.state.stats.enhances })')
+    pg.evaluate('() => { window.__game.state.gold = 1e9; window.__game.state.protect = 99; }')
+    n0 = S(pg, 'stats.enhances')
     for _ in range(10):
         pg.click('#enhanceBtn')
         pg.wait_for_timeout(40)
-    after = pg.evaluate('() => ({ lv: window.__game.state.lv, n: window.__game.state.stats.enhances })')
-    check(after['n'] > before['n'] or after['lv'] != before['lv'], f'enhance button works ({before} -> {after})')
-    check(after['n'] == before['n'] + 10, f'10 clicks = 10 attempts ({after["n"] - before["n"]})')
+    check(S(pg, 'stats.enhances') == n0 + 10, f'10 clicks = 10 attempts ({S(pg, "stats.enhances") - n0})')
+    check('%' in pg.inner_text('#oddsSuccess'), 'success odds shown')
+    check('%' in pg.inner_text('#eqTraits'), f'enhance tab shows the weapon trait ({pg.inner_text("#eqTraits")!r})')
 
-    # odds shown match logic
-    shown = pg.inner_text('#oddsSuccess')
-    check('%' in shown, f'success odds shown ({shown})')
-
-    # auto attack purchase
-    pg.evaluate('() => { window.__game.state.gold = 1e9; }')
-    pg.wait_for_timeout(100)
+    pg.evaluate('() => { window.__game.state.protect = 0; }')
     pg.click('#autoBtn')
     check(S(pg, 'autoLv') == 1, 'auto attack purchase')
-
-    # shop purchase
     pg.evaluate('() => { window.__game.state.shards = 100; }')
-    pg.wait_for_timeout(100)
+    pg.click('#tab_shop')
     pg.click('[data-shop="protect"]')
     check(S(pg, 'protect') == 1, 'shop: protect ticket bought')
+    pg.click('#tab_enhance')
+    pg.evaluate('() => { const s = window.__game.state; s.inv[0].lv = 9; s.stage = 4; s.maxStage = 6; s.monster = null; }')
+    for _ in range(12):
+        pg.mouse.click(x, y); pg.wait_for_timeout(60)
+    pg.screenshot(path=os.path.join(DIST, 'shot.png'))
 
-    # persistence across reload
-    snap = pg.evaluate('() => ({ lv: window.__game.state.lv, n: window.__game.state.stats.enhances, auto: window.__game.state.autoLv })')
+    # ---- buy 10 tickets with gold, 10-pull -> 11 more weapons
+    pg.evaluate('() => { window.__game.state.gold = 1e12; }')
+    pg.click('#tab_gacha')
+    pg.click('#buy10')
+    check(S(pg, 'tickets') == 10, f'10 tickets bought ({S(pg, "tickets")})')
+    inv0 = S(pg, 'inv.length')
+    pg.click('#pull10')
+    pg.wait_for_timeout(1700)
+    check(S(pg, 'inv.length') == inv0 + 11 and S(pg, 'tickets') == 0, f'10연차 gives 11 weapons ({inv0} -> {S(pg, "inv.length")})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-gacha.png'))
+    check(pg.is_disabled('#pull1') and pg.is_disabled('#buy1') and pg.is_disabled('#buy10'), 'pull/buy buttons off during the opening')
+    canvas_click(pg)  # skip
+    pg.wait_for_timeout(100)
+    check(not pg.evaluate('() => window.__game.fx.gachaActive()'), 'canvas click skips the animation')
+    canvas_click(pg)  # close the result
+    pg.wait_for_timeout(100)
+    check(not pg.evaluate('() => window.__game.fx.gachaShown()'), 'second canvas click closes the result')
+
+    # ---- mashing 1회 뽑기 spends exactly one ticket
+    pg.evaluate('() => { window.__game.state.tickets = 10; }')
+    pg.wait_for_timeout(50)
+    for _ in range(10):
+        pg.click('#pull1', force=True, no_wait_after=True)
+    check(S(pg, 'tickets') == 9, f'10 fast clicks on 1회 뽑기 spend 1 ticket ({S(pg, "tickets")} left)')
+    wait_gacha_closed(pg)
+    # full inventory: 10-pull refused with a hint
+    free = 20 - S(pg, 'inv.length')
+    check(pg.is_disabled('#pull10') and '11칸' in pg.inner_text('#pull10'), f'not enough room for 10연차 is explained (free {free}: {pg.inner_text("#pull10")!r})')
+
+    # ---- inventory: sell, confirm, equipped, traits, sort, batch sell
+    pg.evaluate('''() => { const s = window.__game.state;
+        s.inv = s.inv.filter((it) => it.uid === s.equip);
+        for (const [id, lv] of [['rusty_sword', 0], ['old_dagger', 2], ['wind_knife', 4], ['iron_sword', 5], ['frost_sword', 0], ['silver_sword', 12], ['midas_blade', 3]])
+          s.inv.push({ uid: s.nextUid++, id, lv }); }''')
+    pg.click('#tab_inv')
+    pg.wait_for_timeout(100)
+    check(pg.locator('#invGrid .cell[data-uid]').count() == 8, 'inventory grid shows every weapon')
+    uid = G(pg, "return s.inv.find((it) => it.id === 'rusty_sword' && it.uid !== s.equip).uid;")
+    pg.click(f'.cell[data-uid="{uid}"]')
+    det = pg.inner_text('#detTraits')
+    check('골드 획득 +15%' in det, f'trait text in inventory detail ({det!r})')
+    g0 = S(pg, 'gold')
+    pg.click('#sellBtn')
+    check(S(pg, 'gold') > g0 and not G(pg, f'return s.inv.some((it) => it.uid === {uid});'), 'selling a spare weapon gives gold')
+    uid = G(pg, "return s.inv.find((it) => it.id === 'frost_sword' && it.uid !== s.equip).uid;")
+    pg.click(f'.cell[data-uid="{uid}"]')
+    pg.click('#sellBtn')
+    check(G(pg, f'return s.inv.some((it) => it.uid === {uid});') and '정말' in pg.inner_text('#sellBtn'), 'epic sale asks first (정말 팔까요?)')
+    pg.click('#sellBtn')
+    check(not G(pg, f'return s.inv.some((it) => it.uid === {uid});'), 'second click sells the epic')
+    eq = S(pg, 'equip')
+    pg.click(f'.cell[data-uid="{eq}"]')
+    check(pg.is_disabled('#sellBtn') and '장착 중' in pg.inner_text('#equipBtn'), 'equipped weapon cannot be sold')
+    pg.click('#sortSeg button[data-sort="lv"]')
+    first = pg.evaluate("() => +document.querySelector('#invGrid .cell[data-uid]').dataset.uid")
+    check(first == G(pg, 'return s.inv.reduce((b, it) => it.lv > b.lv ? it : b).uid;'), 'sort 강화순 puts the highest level first')
+    pg.click('#sortSeg button[data-sort="rarity"]')
+    first = pg.evaluate("() => +document.querySelector('#invGrid .cell[data-uid]').dataset.uid")
+    check(first == G(pg, "return s.inv.find((it) => it.id === 'midas_blade').uid;"), 'sort 등급순 puts the rarest first')
+    uid = G(pg, "return s.inv.find((it) => it.id === 'midas_blade').uid;")
+    pg.click(f'.cell[data-uid="{uid}"]')
+    pg.click('#equipBtn')
+    check(S(pg, 'equip') == uid, 'equip from inventory')
+    added = pg.evaluate('''() => { const s = window.__game.state, out = [];
+        for (const [id, lv] of [['rusty_sword', 0], ['wood_club', 1], ['hunter_axe', 3], ['copper_pick', 4], ['old_dagger', 5]]) {
+          const it = { uid: s.nextUid++, id, lv }; s.inv.push(it); out.push(it.uid); }
+        return out; }''')
+    pg.wait_for_timeout(100)
+    n_inv = S(pg, 'inv.length')
+    pg.click('#batchSell')
+    check(S(pg, 'inv.length') == n_inv and '정말' in pg.inner_text('#batchSell'), 'batch sell asks first')
+    g0 = S(pg, 'gold')
+    pg.click('#batchSell')
+    left = G(pg, "return s.inv.map((it) => it.uid);")
+    expect = G(pg, "return s.inv.filter((it) => it.uid === s.equip || it.lv > 4 || !['rusty_sword','old_dagger','wood_club','copper_pick','iron_sword','steel_sword','hunter_axe','wind_knife'].includes(it.id)).length;")
+    check(S(pg, 'gold') > g0 and not any(u in left for u in added[:4]) and added[4] in left and S(pg, 'equip') == uid and len(left) == expect,
+          f'batch sell sold only unequipped common/uncommon +0~4 ({len(left)} left)')
+    pg.screenshot(path=os.path.join(DIST, 'shot-inventory.png'))
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'no scroll at 1280x800 on the inventory tab ({d})')
+    pg.click('#tab_enhance')
+
+    # ---- persistence across reload (inventory kept)
+    snap = G(pg, 'return JSON.stringify({ inv: s.inv, equip: s.equip, n: s.stats.enhances, auto: s.autoLv });')
     pg.reload()
     pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
-    snap2 = pg.evaluate('() => ({ lv: window.__game.state.lv, n: window.__game.state.stats.enhances, auto: window.__game.state.autoLv })')
-    check(snap == snap2, f'state survives reload ({snap} vs {snap2})')
+    snap2 = G(pg, 'return JSON.stringify({ inv: s.inv, equip: s.equip, n: s.stats.enhances, auto: s.autoLv });')
+    check(snap == snap2, f'inventory survives reload')
 
-    # hidden tab: loop stops, no catch-up on return
+    # ---- hidden tab: loop stops, no catch-up on return
     pg.wait_for_timeout(300)
     pg.evaluate('''() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
@@ -107,130 +218,169 @@ with sync_playwright() as p:
     t2 = S(pg, 'playTime')
     check(0 < t2 - t1 < 0.9, f'resumes without catch-up (+{t2 - t1:.3f}s in 0.5s)')
 
-    # stage select
+    # ---- stage select
     pg.evaluate('() => { const s = window.__game.state; s.maxStage = 5; s.stage = 3; s.monster = null; }')
     pg.wait_for_timeout(100)
     pg.click('#stageNext')
     check(S(pg, 'stage') == 4, 'stage ▶')
     pg.click('#stagePrev'); pg.click('#stagePrev')
     check(S(pg, 'stage') == 2, 'stage ◀')
-
     check(not pg.is_visible('#saveWarn'), 'no save warning when storage works')
 
-    # 추천 button jumps to the recommended stage
-    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 30; s.stage = 30; s.lv = 25; s.monster = null; }')
+    # ---- 추천 button
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 30; s.stage = 30; s.inv.find((it) => it.uid === s.equip).lv = 25; s.monster = null; }')
     pg.wait_for_timeout(100)
     check(pg.is_disabled('#stageRec'), '추천 disabled when already on the recommended stage')
-    pg.evaluate('() => { const s = window.__game.state; s.lv = 6; }')
+    pg.evaluate('() => { const s = window.__game.state; s.inv.find((it) => it.uid === s.equip).lv = 6; }')
     pg.wait_for_timeout(100)
     check('너무 강해요' in pg.inner_text('#stageSub'), f'too-strong hint shown ({pg.inner_text("#stageSub")})')
     pg.click('#stageRec')
     st = S(pg, 'stage')
     check(1 <= st < 30, f'추천 moves down to a farmable stage ({st})')
-    check('너무 강해요' not in pg.inner_text('#stageSub'), 'too-strong hint gone after 추천')
 
-    # boss kill banner stays ~1 s before the stage banner
-    pg.evaluate('() => { const s = window.__game.state; s.lv = 0; s.autoLv = 0; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; }')
-    pg.wait_for_timeout(1800)
-    pg.evaluate('() => { const s = window.__game.state; s.monster.hp = 1; }')
+    # ---- auto-advance OFF keeps the stage
+    pg.evaluate('() => { const s = window.__game.state; s.inv.find((it) => it.uid === s.equip).lv = 0; s.autoLv = 0; }')
+    pg.click('#advBtn')
+    check(S(pg, 'autoAdvance') is False and 'OFF' in pg.inner_text('#advBtn'), 'auto-advance toggles OFF')
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 5; s.stage = 5; s.kills = 9; s.monster = null; }')
+    pg.wait_for_timeout(150)
+    pg.evaluate('() => { window.__game.state.monster.hp = 1; }')
     xx, yy = monster_point(pg)
     pg.mouse.click(xx, yy)
+    pg.wait_for_timeout(150)
+    check(S(pg, 'stage') == 5 and S(pg, 'kills') == 10, f'auto-advance OFF: stays on the stage ({S(pg, "stage")}, {S(pg, "kills")} kills)')
+    pg.click('#advBtn')
+    check(S(pg, 'autoAdvance') is True, 'auto-advance back ON')
+
+    # ---- boss: no auto spawn, 보스 도전 button, first-clear ticket banner
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; s.tickets = 0; }')
+    pg.wait_for_timeout(600)
+    check(S(pg, 'monster.isBoss') is False, 'boss stage after 10 kills: no boss spawns by itself')
+    check(not pg.is_disabled('#bossBtn') and pg.evaluate("() => document.querySelector('#bossBtn').classList.contains('ready')")
+          and '보스 도전 가능' in pg.inner_text('#stageSub'), '보스 도전 lights up when ready')
+    pg.click('#bossBtn')
+    pg.wait_for_timeout(100)
+    check(S(pg, 'monster.isBoss') is True and pg.is_visible('#retreatBtn') and pg.is_disabled('#stagePrev'), '보스 도전 starts the fight')
+    pg.wait_for_timeout(1700)
+    pg.evaluate('() => { const s = window.__game.state; s.monster.hp = 1; }')
+    pg.mouse.click(xx, yy)
     pg.wait_for_timeout(400)
-    b1 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner').map(t => t.text)")
+    b1 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner' || t.slot === 'bannerSub').map(t => t.text)")
     pg.wait_for_timeout(1000)
     b2 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner').map(t => t.text)")
-    check(b1 == ['보스 격파!'] and b2 == ['스테이지 11'], f'banner order boss kill -> stage ({b1} then {b2})')
+    check(b1 == ['보스 격파!', '뽑기권 +1'] and b2 == ['스테이지 11'], f'banner order boss kill (+ticket) -> stage ({b1} then {b2})')
+    check(S(pg, 'tickets') == 1, 'first clear gives a ticket')
+
+    # boss kill advances even with auto-advance OFF (R6)
+    pg.click('#advBtn')
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 20; s.stage = 20; s.kills = 10; s.monster = null; }')
+    pg.wait_for_timeout(150)
+    pg.click('#bossBtn')
+    pg.wait_for_timeout(100)
+    pg.evaluate('() => { window.__game.state.monster.hp = 1; }')
+    pg.mouse.click(xx, yy)
+    pg.wait_for_timeout(150)
+    check(S(pg, 'stage') == 21, f'boss kill advances with auto-advance OFF ({S(pg, "stage")})')
+    pg.click('#advBtn')
+    pg.wait_for_timeout(1300)  # let the 보스 격파 / 스테이지 banners pass
 
     # boss timeout banner + hint
-    pg.evaluate('() => { const s = window.__game.state; s.lv = 0; s.autoLv = 0; s.maxStage = 20; s.stage = 20; s.kills = 10; s.monster = null; }')
-    pg.wait_for_timeout(200)
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 30; s.stage = 30; s.kills = 10; s.monster = null; }')
+    pg.wait_for_timeout(150)
+    pg.click('#bossBtn')
+    pg.wait_for_timeout(100)
     pg.evaluate('() => { window.__game.state.monster.timer = 0.05; }')
     pg.wait_for_timeout(300)
     subs = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner' || t.slot === 'bannerSub').map(t => t.text)")
-    check('시간 초과!' in subs and '검을 강화하고 다시 도전하세요' in subs, f'timeout banner with hint ({subs})')
+    check('시간 초과!' in subs and '무기를 강화하고 다시 도전하세요' in subs, f'timeout banner with hint ({subs})')
     check('다시 도전' in pg.inner_text('#enhMsg'), 'timeout hint in message')
+    check(S(pg, 'monster') is None or S(pg, 'monster.isBoss') is False, 'boss gone after timeout')
 
-    # destroy: message hint + glowing 추천 button -> screenshot
-    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 35; s.stage = 35; s.kills = 0; s.monster = null; s.gold = 1e30; }')
-    destroyed = False
-    for _ in range(200):
-        pg.evaluate('() => { const s = window.__game.state; s.lv = 20; s.protect = 0; }')
-        d0 = S(pg, 'stats.destroys')
-        pg.click('#enhanceBtn')
-        if S(pg, 'stats.destroys') > d0:
-            destroyed = True; break
-    check(destroyed, 'forced a destroy')
+    # retreat
+    pg.click('#bossBtn')
+    pg.wait_for_timeout(100)
+    pg.click('#retreatBtn')
+    pg.wait_for_timeout(100)
+    check(not pg.is_visible('#retreatBtn') and pg.is_visible('#bossBtn'), 'retreat ends the boss fight')
+
+    # ---- destroy: message, next weapon equipped, 추천 hint
+    def force_destroy(lv=20):
+        for _ in range(300):
+            pg.evaluate(f'() => {{ const s = window.__game.state; const it = s.inv.find((x) => x.uid === s.equip); if (it) it.lv = {lv}; s.protect = 0; s.gold = 1e30; }}')
+            d0 = S(pg, 'stats.destroys')
+            pg.click('#enhanceBtn')
+            if S(pg, 'stats.destroys') > d0:
+                return True
+        return False
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 35; s.stage = 35; s.kills = 0; s.monster = null; }')
+    n_inv = S(pg, 'inv.length')
+    check(force_destroy(), 'forced a destroy')
     pg.wait_for_timeout(500)
     msg = pg.inner_text('#enhMsg')
-    check('파괴' in msg and '추천 스테이지' in msg, f'destroy message has the 추천 hint ({msg!r})')
+    check('파괴됐어요' in msg and '파편 +' in msg and '장착' in msg and '추천 스테이지' in msg, f'destroy message: shards, new weapon, 추천 ({msg!r})')
+    check(S(pg, 'inv.length') == n_inv - 1 and S(pg, 'equip') is not None, 'destroyed weapon removed, next one equipped')
     check(pg.evaluate("() => document.querySelector('#stageRec').classList.contains('hint')") and not pg.is_disabled('#stageRec'),
           '추천 button highlighted after destroy')
     pg.screenshot(path=os.path.join(DIST, 'shot-destroy.png'))
-    dims = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
-    check(dims['sw'] <= 1280 and dims['sh'] <= 800, f'no scroll at 1280x800 with destroy hint ({dims})')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'no scroll at 1280x800 with destroy hint ({d})')
+    # last weapon destroyed -> bare hands hint
+    pg.evaluate('() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.uid === s.equip); }')
+    check(force_destroy(), 'forced a destroy of the last weapon')
+    msg = pg.inner_text('#enhMsg')
+    check('맨손이에요 — 뽑기권을 사서 무기를 뽑으세요' in msg and '추천 스테이지' in msg and S(pg, 'equip') is None, f'bare hands after the last destroy ({msg!r})')
+    check(pg.evaluate("() => document.querySelector('#tab_gacha').classList.contains('glow')"), '뽑기 tab glows when bare-handed')
     pg.click('#stageRec')
     check(S(pg, 'stage') < 35, f'추천 after destroy ({S(pg, "stage")})')
 
-    # boss: retreat button
-    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; }')
-    pg.wait_for_timeout(200)
-    check(S(pg, 'monster.isBoss') is True, 'boss spawns at stage 10')
-    check(pg.is_visible('#retreatBtn') and pg.is_disabled('#stagePrev'), 'retreat visible, stage buttons locked in boss fight')
-    pg.click('#retreatBtn')
-    pg.wait_for_timeout(100)
-    check(S(pg, 'kills') == 0 and not pg.is_visible('#retreatBtn'), 'retreat ends boss fight')
+    # ---- legend / mythic reveals (test hook) without errors
+    e0 = len(errs)
+    pg.evaluate("() => window.__game.forcePull(['dawn_holy'])")
+    pg.wait_for_timeout(2300)
+    check(S(pg, 'equip') is not None, 'forced legend pull equips it')
+    canvas_click(pg); wait_gacha_closed(pg)
+    pg.evaluate("() => window.__game.forcePull(['void_reaper'])")
+    pg.wait_for_timeout(1200)
+    canvas_click(pg); canvas_click(pg); wait_gacha_closed(pg)
+    pg.evaluate("() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.uid === s.equip); }")
+    pg.click('#soundBtn')  # sound on: the reveal sounds run too
+    pg.evaluate("() => window.__game.forcePull(['rusty_sword','iron_sword','eternity_lance','old_dagger','midas_blade','wood_club','frost_sword','copper_pick','wind_knife','crystal_scythe','golddragon_fang'])")
+    pg.wait_for_timeout(3000)
+    pg.screenshot(path=os.path.join(DIST, 'shot-mythic.png'))
+    wait_gacha_closed(pg, 12000)
+    pg.click('#soundBtn')
+    check(len(errs) == e0, f'legend/mythic reveals: no page errors ({errs[e0:e0 + 3]})')
 
-    # forced success at high level -> screenshot
-    pg.evaluate('() => { const s = window.__game.state; s.stage = 9; s.maxStage = 12; s.lv = 15; s.bestLv = 15; s.gold = 1e15; s.protect = 3; s.monster = null; }')
-    pg.wait_for_timeout(200)
+    # ---- forced success at high level -> screenshot
+    pg.evaluate('''() => { const s = window.__game.state; const it = s.inv.find((x) => x.id === 'golddragon_fang'); s.equip = it.uid;
+        s.stage = 9; s.maxStage = 12; s.bestLv = 15; s.gold = 1e15; s.protect = 3; s.monster = null; }''')
     ok = False
     for _ in range(40):
-        lv0 = S(pg, 'lv')
+        pg.evaluate('() => { const s = window.__game.state; s.inv.find((x) => x.uid === s.equip).lv = 15; s.protect = 3; }')
         pg.click('#enhanceBtn')
-        if S(pg, 'lv') > lv0:
+        if G(pg, 'return s.inv.find((x) => x.uid === s.equip).lv;') > 15:
             ok = True; break
-        pg.evaluate('() => { const s = window.__game.state; s.lv = 15; s.protect = 3; }')
         pg.wait_for_timeout(1300)
     check(ok, 'got a +16 success for the screenshot')
     pg.wait_for_timeout(180)
     pg.screenshot(path=os.path.join(DIST, 'shot-enhance.png'))
 
-    # readability: fast clicks with auto attack, then rapid enhancing
-    pg.evaluate('() => { const s = window.__game.state; s.stage = 12; s.maxStage = 12; s.kills = 0; s.lv = 9; s.autoLv = 12; s.monster = null; }')
-    pg.wait_for_timeout(300)
-    for _ in range(14):
-        pg.mouse.click(x, y)
-        pg.wait_for_timeout(180)
-    pg.screenshot(path=os.path.join(DIST, 'shot-fastclick.png'))
-    pg.evaluate('() => { const s = window.__game.state; s.lv = 12; s.gold = 1e15; s.protect = 3; }')
-    pg.wait_for_timeout(100)
-    for _ in range(6):
-        pg.click('#enhanceBtn')
-        pg.wait_for_timeout(90)
-    n = pg.evaluate('() => window.__game.state.protect')
-    pg.screenshot(path=os.path.join(DIST, 'shot-rapid-enhance.png'))
-    check(True, f'readability screenshots taken (protect left {n})')
-
-    # sound toggle (creates AudioContext on a user gesture, no errors)
-    pg.click('#soundBtn')
-    pg.wait_for_timeout(50)
-    check('ON' in pg.inner_text('#soundBtn'), 'sound toggles on')
-    pg.click('#enhanceBtn'); pg.mouse.click(x, y)
-    pg.wait_for_timeout(200)
-    pg.click('#soundBtn')
-
-    # 1920x1080 layout
+    # ---- 1920x1080 layout
     pg.set_viewport_size({'width': 1920, 'height': 1080})
     pg.wait_for_timeout(300)
-    dims = pg.evaluate('''() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight,
+    d = pg.evaluate('''() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight,
         cw: document.querySelector('#view').getBoundingClientRect().width })''')
-    check(dims['sw'] <= 1920 and dims['sh'] <= 1080 and dims['cw'] >= 1440, f'1920x1080 layout ({dims})')
+    check(d['sw'] <= 1920 and d['sh'] <= 1080 and d['cw'] >= 1440, f'1920x1080 layout ({d})')
+    pg.click('#tab_inv')
+    ok, d = no_scroll(pg, 1920, 1080)
+    check(ok, f'1920x1080 inventory tab fits ({d})')
     pg.screenshot(path=os.path.join(DIST, 'shot-1080.png'))
+    pg.click('#tab_enhance')
     pg.set_viewport_size({'width': 1280, 'height': 800})
     pg.wait_for_timeout(200)
 
-    # ending: final boss kill -> overlay -> restart
-    pg.evaluate('''() => { const s = window.__game.state; s.lv = 25; s.bestLv = 25; s.maxStage = 50; s.stage = 50; s.kills = 10;
+    # ---- ending
+    pg.evaluate('''() => { const s = window.__game.state; s.maxStage = 50; s.stage = 50; s.kills = 10;
         s.monster = { hp: 1, maxHp: 1e30, isBoss: true, timer: 30 }; }''')
     pg.wait_for_timeout(100)
     x, y = monster_point(pg)
@@ -240,8 +390,8 @@ with sync_playwright() as p:
     pg.screenshot(path=os.path.join(DIST, 'shot-ending.png'))
     pg.click('#restartBtn')
     pg.wait_for_timeout(200)
-    check(not pg.is_visible('#ending') and S(pg, 'stage') == 1 and S(pg, 'gold') == 0 and S(pg, 'cleared') is False,
-          '처음부터 다시 resets the game')
+    check(not pg.is_visible('#ending') and S(pg, 'stage') == 1 and S(pg, 'gold') == 0 and S(pg, 'inv.length') == 0
+          and S(pg, 'tickets') == 1 and S(pg, 'cleared') is False, '처음부터 다시 resets the game (bare hands, 1 ticket)')
 
     # settings reset needs two clicks
     pg.evaluate('() => { window.__game.state.gold = 777; }')
@@ -251,32 +401,42 @@ with sync_playwright() as p:
     pg.click('#resetBtn')
     check(S(pg, 'gold') == 0, 'second reset click resets')
 
-    # narrow layout: 720x700 stacks, no horizontal overflow
+    # ---- v1 save -> new game
+    pg.evaluate('''() => { const v1 = JSON.stringify({ gold: 999999, shards: 50, lv: 14, bestLv: 14, stage: 22, maxStage: 22, version: 1 });
+        localStorage.setItem('swordforge.v1', v1); localStorage.setItem('swordforge.v2', v1); }''')
+    pg.goto('about:blank')
+    pg.goto(URL)
+    pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    pg.wait_for_timeout(200)
+    check(S(pg, 'gold') == 0 and S(pg, 'stage') == 1 and S(pg, 'inv.length') == 0 and S(pg, 'tickets') == 1, 'v1 save loads as a new game')
+
+    # ---- narrow layout: 720x700 stacks, no horizontal overflow
     pg.set_viewport_size({'width': 720, 'height': 700})
-    pg.evaluate('() => { const s = window.__game.state; s.gold = 12345; }')
+    pg.evaluate("() => { const s = window.__game.state; s.gold = 1e6; s.inv.push({ uid: s.nextUid++, id: 'flame_sword', lv: 3 }); s.equip = s.inv[0].uid; window.__game.setTab('enhance'); }")
     pg.wait_for_timeout(300)
     nd = pg.evaluate('''() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth,
         sb: document.querySelector('#settingsBtn').getBoundingClientRect().right,
-        cw: document.querySelector('#view').getBoundingClientRect().width,
-        sh: document.documentElement.scrollHeight })''')
+        cw: document.querySelector('#view').getBoundingClientRect().width })''')
     check(nd['sw'] <= nd['iw'], f'720x700: no horizontal overflow ({nd})')
     check(nd['sb'] <= nd['iw'], f'720x700: settings button inside the viewport ({nd["sb"]})')
     check(nd['cw'] >= 480, f'720x700: canvas at least 1x ({nd["cw"]})')
     pg.screenshot(path=os.path.join(DIST, 'shot-720.png'), full_page=True)
-    x7, y7 = monster_point(pg)
     g0 = S(pg, 'stats.enhances')
     pg.evaluate('() => window.scrollTo(0, document.documentElement.scrollHeight)')
     pg.click('#enhanceBtn')
     check(S(pg, 'stats.enhances') == g0 + 1, '720x700: enhance button reachable by scrolling')
+    pg.click('#tab_inv')
+    nd = pg.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
+    check(nd, '720x700: inventory tab no horizontal overflow')
     pg.set_viewport_size({'width': 1280, 'height': 800})
     pg.wait_for_timeout(200)
-    dims = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
-    check(dims['sw'] <= 1280 and dims['sh'] <= 800, f'back to 1280x800: no scroll ({dims})')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'back to 1280x800: no scroll ({d})')
 
     check(not requests, f'no network requests ({requests[:3]})')
     check(not errs, f'no console/page errors ({errs[:5]})')
 
-    # storage that throws: a persistent notice, and the game still runs
+    # ---- storage that throws: a persistent notice, and the game still runs
     ctx2 = br.new_context(viewport={'width': 1280, 'height': 800})
     ctx2.add_init_script('''Object.defineProperty(window, 'localStorage', { configurable: true,
         get() { throw new DOMException('denied', 'SecurityError'); } });''')
@@ -298,5 +458,6 @@ with sync_playwright() as p:
     ctx2.close()
     br.close()
 
-print('\nSMOKE ' + ('OK' if not fails else f'FAILED ({len(fails)})'))
+print(f'\n{len(fails)} failed')
+print('SMOKE ' + ('OK' if not fails else f'FAILED ({len(fails)})'))
 sys.exit(1 if fails else 0)

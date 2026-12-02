@@ -136,8 +136,8 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .btn.ghost.rec.hint { color: #2a1206; background: linear-gradient(#ffc06a 0 45%, #ff9a3a 45%); box-shadow: inset 0 -3px 0 var(--ember-dk), inset 0 2px 0 #ffe0a8; animation: recGlow 1s steps(2) infinite; }
 @keyframes recGlow { 50% { filter: brightness(1.25); } }
 @keyframes blink { 50% { color: #ffb0a0; } }
-#retreatBtn { display: none; }
-#retreatBtn.show { display: inline-block; }
+#retreatBtn, #bossBtn { display: none; }
+#retreatBtn.show, #bossBtn.show { display: inline-block; }
 .dmgBlk { flex: 1; justify-content: space-around; }
 .dmgBlk > div { text-align: center; }
 #clickDmg { color: #fff2d8; } #autoDps { color: #ffb070; }
@@ -145,6 +145,117 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .autoBlk .hval { font-size: 15px; }
 #autoBtn { display: inline-flex; align-items: center; gap: 5px; font: 700 13px var(--mono); padding: 8px 10px; }
 #autoBtn .t { font-family: var(--ui); font-weight: 800; }
+
+/* resources: gold / shards / tickets */
+.res { grid-template-columns: 1.7fr 1fr .9fr; }
+.resBox { padding: 6px 8px; gap: 6px; }
+.resBox .num { font-size: 16px; }
+#tickets { color: #ff9ad0; text-shadow: 0 0 8px rgba(255,122,184,.35); }
+.resBox.bump { animation: bump .5s steps(5); }
+@keyframes bump { 0% { transform: scale(1.18); filter: brightness(1.8); } 100% { transform: scale(1); filter: none; } }
+
+/* tabs */
+#tabs { display: flex; gap: 4px; flex: none; }
+.tab { flex: 1; position: relative; font: 800 13px var(--ui); color: var(--dim); cursor: pointer; border: 0; padding: 8px 2px 9px; clip-path: var(--notch);
+  background: #1a141d; box-shadow: inset 0 0 0 2px #2a2029, inset 0 -3px 0 #120d14; white-space: nowrap; }
+.tab:hover { color: var(--text); }
+.tab.on { color: #ffe6c0; background: linear-gradient(var(--panel2), var(--panel)); box-shadow: inset 0 0 0 2px var(--edge), inset 0 -3px 0 var(--ember); }
+.tab .badge { display: none; vertical-align: 1px; margin-left: 3px; font: 800 9px var(--mono); line-height: 12px; padding: 0 3px; color: #2a0a1a; background: #ff9ad0; }
+.tab .badge.show { display: inline-block; }
+.tab .badge.warn { background: var(--bad); color: #fff; }
+.tab .badge.new { background: var(--ok); color: #0a2a10; }
+.tab.glow { animation: tabGlow .9s steps(2) infinite; }
+@keyframes tabGlow { 50% { color: #fff; background: #4a2a3a; } }
+.tabPanel { display: none; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.tabPanel.on { display: block; }
+
+/* weapon card (enhance tab + inventory detail) */
+.wcard { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; }
+.wicon { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; background: #120d14;
+  box-shadow: inset 0 0 0 2px var(--rc, #2a2029); position: relative; overflow: hidden; }
+.wicon::before { content: ""; position: absolute; inset: 2px; background: radial-gradient(circle at 50% 60%, var(--rg, transparent), transparent 70%); opacity: .45; }
+.wicon img { position: relative; image-rendering: pixelated; max-width: 60px; }
+.winfo { min-width: 0; }
+.swordName { font-size: 19px; }
+.wmeta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); margin-top: 2px; flex-wrap: wrap; }
+.wmeta b { color: var(--text); }
+.rtag { font: 800 10px var(--ui); padding: 1px 5px; color: #120d14; background: var(--rc, #888); letter-spacing: .04em; }
+.rtag.myth { animation: mythBg 3s steps(1) infinite; }
+.cell.r6, .wicon.r6 { animation: mythEdge 3s steps(1) infinite; }
+@keyframes mythBg { 0% { background: #ff5a6a; } 17% { background: #ffa03a; } 33% { background: #ffe84a; } 50% { background: #5aff8a; } 67% { background: #4ab8ff; } 83% { background: #b46aff; } }
+@keyframes mythEdge { 0% { --rc: #ff5a6a; } 17% { --rc: #ffa03a; } 33% { --rc: #ffe84a; } 50% { --rc: #5aff8a; } 67% { --rc: #4ab8ff; } 83% { --rc: #b46aff; } }
+.traits { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.trait { font: 700 11px var(--ui); padding: 1px 6px; background: #120d14; box-shadow: inset 0 0 0 1px #3a2e3a; color: var(--tc, var(--text)); white-space: nowrap; }
+.bareNote { display: none; margin-top: 10px; padding: 8px 10px; background: #2a1420; box-shadow: inset 0 0 0 2px #5a2a40; font-size: 13px; font-weight: 700; color: #ffc0dc; word-break: keep-all; }
+.bareNote.show { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.bareNote .btn { font-size: 12px; padding: 6px 9px; flex: none; }
+
+/* gacha tab */
+.ticketRow { display: flex; align-items: center; gap: 8px; background: #120d14; padding: 6px 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.ticketRow b { font: 700 22px var(--mono); color: #ff9ad0; }
+.ticketRow .lbl { color: var(--dim); font-size: 12px; margin-left: auto; text-align: right; }
+.onboard { display: none; margin-top: 8px; text-align: center; font-weight: 800; font-size: 13px; color: #ffe6a0; animation: blinkSoft 1.2s steps(2) infinite; }
+.onboard.show { display: block; }
+@keyframes blinkSoft { 50% { color: #fff; } }
+.pullRow, .buyRow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.btn.two { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 4px 9px; line-height: 1.15; }
+.btn.two small { font: 700 11px var(--ui); opacity: .85; display: inline-flex; align-items: center; gap: 4px; }
+.btn.two small .num { font-size: 12px; }
+.btn.pull { font-size: 16px; }
+.btn.pull10 { color: #fff; background: linear-gradient(#d07aff 0 45%, #a04ae8 45%); box-shadow: inset 0 -4px 0 #5a1a9a, inset 0 2px 0 #f0c8ff, inset 2px 0 0 #c890ff, inset -2px 0 0 #7a2ac0; text-shadow: 1px 1px 0 #4a0a7a; }
+.btn.pull10:disabled { text-shadow: none; color: #7d7078; background: #2e2630; box-shadow: inset 0 -4px 0 #1e1820, inset 0 2px 0 #3e3440; }
+.btn.buy { font-size: 13px; }
+.btn.glow:not(:disabled) { animation: btnGlow .7s steps(2) infinite; }
+@keyframes btnGlow { 50% { filter: brightness(1.35) saturate(1.2); transform: translateY(-1px); } }
+.gNote { margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--ember); text-align: center; min-height: 16px; word-break: keep-all; }
+.pity { margin-top: 8px; font-size: 12px; color: var(--dim); }
+.pity .row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.pity .row b { color: #ffd84a; font-family: var(--mono); }
+.pityBar { height: 8px; background: #0b080c; box-shadow: 0 0 0 2px #0b080c; }
+.pityBar i { display: block; height: 100%; background: repeating-linear-gradient(90deg, #ffd84a 0 6px, #d8a82a 6px 8px); }
+.rates { margin-top: 10px; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; align-items: center; font-size: 12px; }
+.rates .rn { font-weight: 800; color: var(--rc); white-space: nowrap; }
+.rates .rb { height: 6px; background: #120d14; }
+.rates .rb i { display: block; height: 100%; background: var(--rc); min-width: 2px; }
+.rates .rp { font-family: var(--mono); color: var(--text); text-align: right; }
+.rateNote { margin-top: 6px; font-size: 11px; color: var(--dim); }
+
+/* inventory tab */
+.seg { display: inline-flex; gap: 2px; }
+.seg button { font: 700 11px var(--ui); color: var(--dim); background: #120d14; border: 0; padding: 3px 7px; cursor: pointer; box-shadow: inset 0 0 0 1px #3a2e3a; }
+.seg button.on { color: #2a1206; background: var(--ember); box-shadow: none; }
+#invCount { font-family: var(--mono); color: var(--text); letter-spacing: 0; }
+#invCount.full { color: var(--bad); }
+.invGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.cell { aspect-ratio: 1; position: relative; border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(to top, color-mix(in srgb, var(--rc) 22%, #120d14), #120d14 70%); box-shadow: inset 0 0 0 2px var(--rc); min-width: 0; }
+.cell img { image-rendering: pixelated; max-width: 90%; }
+.cell.empty { background: #120d14; box-shadow: inset 0 0 0 2px #221a24; cursor: default; }
+.cell.sel { outline: 2px solid #fff; outline-offset: -1px; z-index: 1; }
+.cell:not(.empty):hover { filter: brightness(1.2); }
+.cell .lv { position: absolute; right: 3px; bottom: 1px; font: 800 12px var(--mono); color: #fff; text-shadow: 1px 1px 0 #000, -1px 0 0 #000, 0 -1px 0 #000; }
+.cell .tm { position: absolute; left: 3px; top: 3px; font: 800 9px var(--ui); line-height: 12px; padding: 0 2px; color: #120d14; background: var(--tc); }
+.cell .eq { position: absolute; right: 2px; top: 2px; font: 800 9px var(--ui); line-height: 12px; padding: 0 3px; color: #2a1206; background: var(--gold); }
+.cell .nw { position: absolute; left: 2px; bottom: 2px; font: 800 8px var(--mono); line-height: 11px; padding: 0 2px; color: #0a2a10; background: var(--ok); }
+.cell .up { position: absolute; right: 3px; top: 1px; font: 800 12px var(--mono); color: var(--ok); text-shadow: 1px 1px 0 #000; }
+.invDetail { margin-top: 6px; background: #120d14; padding: 8px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; min-height: 112px; }
+.invDetail .swordName { font-size: 16px; }
+.invDetail .empty { color: var(--faint); text-align: center; padding-top: 40px; font-size: 12px; }
+.detBtns { display: grid; grid-template-columns: 1fr 1.3fr; gap: 6px; margin-top: 8px; }
+.detBtns .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 13px; padding: 7px 6px; }
+.detBtns .btn .num { font-size: 12px; }
+#batchSell { width: 100%; margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: normal; }
+
+/* hunt bar: boss challenge + auto-advance */
+.bossBlk { flex: none; gap: 6px; padding: 6px 8px; }
+#bossBtn { font-size: 14px; padding: 9px 10px; }
+#bossBtn.ready { color: #fff; background: linear-gradient(#ff6a5a 0 45%, #e0322a 45%); box-shadow: inset 0 -4px 0 #7a1010, inset 0 2px 0 #ffb0a0, inset 2px 0 0 #ff8a7a, inset -2px 0 0 #a01a1a;
+  text-shadow: 1px 1px 0 #600; animation: bossPulse .8s steps(2) infinite; }
+@keyframes bossPulse { 50% { filter: brightness(1.35); transform: scale(1.06); } }
+#retreatBtn { padding: 9px 10px; }
+#advBtn { font-size: 11px; line-height: 1.2; padding: 5px 7px; }
+#advBtn b { display: block; font: 800 13px var(--mono); }
+#stageSub.ready { color: #ff8a7a; font-weight: 800; }
 
 @media (max-width: 1500px) { .resBox .lbl { display: none; } }
 
@@ -156,7 +267,8 @@ body.narrow #play { width: 100%; }
 body.narrow #viewBox { align-self: center; }
 body.narrow #hunt { flex-wrap: wrap; }
 body.narrow .dmgBlk { min-width: 200px; }
-body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visible; }
+body.narrow #side { flex: none; min-width: 0; max-height: none; height: auto !important; overflow: visible; }
+body.narrow .tabPanel { overflow: visible; }
 @media (min-width: 1800px) and (min-height: 1000px) { #side { zoom: 1.12; max-height: calc((100vh - 20px) / 1.12); } }
 
 /* ending */
@@ -164,10 +276,10 @@ body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visibl
   background: radial-gradient(circle at 50% 40%, rgba(60, 30, 10, .78), rgba(5, 3, 6, .92)); }
 #ending.show { display: flex; animation: fade .6s steps(6); }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-.endCard { width: min(460px, 92vw); text-align: center; padding: 26px 28px 22px; }
+.endCard { width: min(520px, 92vw); text-align: center; padding: 26px 28px 22px; }
 .endCard h2 { margin: 4px 0 2px; font-size: 30px; font-weight: 900; color: #ffe6a0; text-shadow: 3px 3px 0 #6a2a0a, 0 0 20px rgba(255, 200, 80, .5); }
 .endCard p { margin: 0 0 16px; color: var(--dim); }
-.endStats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+.endStats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 18px; }
 .endStats div { background: #120d14; padding: 8px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
 .endStats span { display: block; font-size: 11px; color: var(--dim); }
 .endStats b { font: 700 20px var(--mono); color: var(--gold); }
@@ -188,7 +300,11 @@ body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visibl
         </div>
         <button id="stageNext" class="btn ghost icon" title="다음 스테이지">▶</button>
         <button id="stageRec" class="btn ghost rec" title="추천 스테이지로 이동">추천</button>
+      </div>
+      <div class="hblock bossBlk">
+        <button id="bossBtn" class="btn show" title="보스 스테이지에서 10마리를 잡으면 도전할 수 있어요">보스 도전</button>
         <button id="retreatBtn" class="btn danger">보스 포기</button>
+        <button id="advBtn" class="btn ghost on" title="10마리를 잡으면 다음 스테이지로 자동 이동 (끄면 이 스테이지에서 계속 사냥)">자동 진행<b>ON</b></button>
       </div>
       <div class="hblock dmgBlk">
         <div><div class="hlabel">클릭 피해</div><div id="clickDmg" class="hval">0</div></div>
@@ -212,6 +328,7 @@ body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visibl
       <div class="res">
         <div class="resBox"><span id="goldIcon"></span><span id="gold" class="num" title="골드">0</span><span class="lbl">골드</span></div>
         <div class="resBox"><span id="shardIcon"></span><span id="shards" class="num" title="파편">0</span><span class="lbl">파편</span></div>
+        <div class="resBox" id="ticketBox"><span id="ticketIcon"></span><span id="tickets" class="num" title="뽑기권">0</span><span class="lbl">뽑기권</span></div>
       </div>
       <div id="saveWarn" class="saveWarn" hidden>이 환경에서는 저장되지 않아요 — 창을 닫으면 처음부터 시작해요</div>
       <div id="settingsMenu">
@@ -220,23 +337,79 @@ body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visibl
       </div>
     </header>
 
-    <section id="enhance" class="panel">
+    <nav id="tabs">
+      <button class="tab" data-tab="enhance" id="tab_enhance">강화</button>
+      <button class="tab" data-tab="gacha" id="tab_gacha">뽑기<span class="badge" id="badge_gacha"></span></button>
+      <button class="tab" data-tab="inv" id="tab_inv">보관함<span class="badge" id="badge_inv"></span></button>
+      <button class="tab" data-tab="shop" id="tab_shop">상점<span class="badge" id="badge_shop"></span></button>
+    </nav>
+
+    <section id="enhance" class="panel tabPanel">
       <div class="cardTitle">강화<span class="r">최고 <b id="best" class="num">+0</b></span></div>
-      <div id="swordName" class="swordName"><span class="plus">+0</span><span class="nm">녹슨 검</span></div>
-      <div class="sub"><span>공격력 <b id="atk" class="num">0</b></span><span id="destroyHint"></span></div>
+      <div class="wcard">
+        <div class="wicon" id="eqIcon"><img alt=""></div>
+        <div class="winfo">
+          <div id="swordName" class="swordName"><span class="plus">+0</span><span class="nm">맨손</span></div>
+          <div class="wmeta"><span id="eqRarity" class="rtag">맨손</span><span>공격력 <b id="atk" class="num">0</b></span></div>
+          <div id="eqTraits" class="traits"></div>
+        </div>
+      </div>
+      <div id="bareNote" class="bareNote"><span>맨손이에요 — 뽑기권을 사서 무기를 뽑으세요</span><button id="goGacha" class="btn">뽑기 ▶</button></div>
       <div class="oddsBar"><i id="barS"></i><i id="barD"></i><i id="barX"></i></div>
       <div class="odds">
         <div class="o-s">성공<b id="oddsSuccess">100%</b></div>
         <div class="o-d" id="oddsDownBox">하락<b id="oddsDown">0%</b></div>
         <div class="o-x" id="oddsDestroyBox">파괴<b id="oddsDestroy">0%</b></div>
       </div>
-      <div class="kv"><span>파괴 방지권</span><span class="v" id="protectIcons"></span></div>
+      <div class="kv"><span id="destroyHint"></span><span class="v" id="protectIcons"></span></div>
       <button id="enhanceBtn" class="btn"><span class="lbl">강화하기</span><span class="cost"><span id="costIcon"></span><span id="cost" class="num">0</span></span></button>
-      <div id="enhMsg" class="msg c-dim">몬스터를 사냥해 골드를 모으고 검을 강화하세요</div>
+      <div id="enhMsg" class="msg c-dim">몬스터를 사냥해 골드를 모으고 무기를 강화하세요</div>
     </section>
 
-    <section id="shop" class="panel">
-      <div class="cardTitle">파편 상점<span class="r">검이 파괴되면 파편을 얻어요</span></div>
+    <section id="gacha" class="panel tabPanel">
+      <div class="cardTitle">무기 뽑기<span class="r" id="pityShort"></span></div>
+      <div class="ticketRow"><span id="ticketIcon2"></span><b id="ticketCount" class="num">0</b><span class="lbl">보유 뽑기권<br><span id="invFree">보관함 빈칸 20</span></span></div>
+      <div id="onboard" class="onboard">▼ 무료 뽑기권으로 첫 무기를 뽑아보세요! ▼</div>
+      <div class="pullRow">
+        <button id="pull1" class="btn two pull">1회 뽑기<small>뽑기권 1장</small></button>
+        <button id="pull10" class="btn two pull pull10">10연차<small>(10장 → 11개)</small></button>
+      </div>
+      <div class="buyRow">
+        <button id="buy1" class="btn ghost two buy">뽑기권 1장 구매<small><span id="buy1Icon"></span><span id="buy1Cost" class="num">0</span></small></button>
+        <button id="buy10" class="btn ghost two buy">10장 구매 (−10%)<small><span id="buy10Icon"></span><span id="buy10Cost" class="num">0</span></small></button>
+      </div>
+      <div id="gachaMsg" class="gNote"></div>
+      <div class="pity"><div class="row"><span>천장: 유니크 이상 확정까지</span><b id="pityLeft">50회</b></div><div class="pityBar"><i id="pityBar"></i></div></div>
+      <div id="rateTable" class="rates"></div>
+      <div class="rateNote">10연차는 레어 이상 1개 확정 · 뽑기권 가격은 최고 스테이지에 따라 올라요</div>
+    </section>
+
+    <section id="inv" class="panel tabPanel">
+      <div class="cardTitle">보관함 <span id="invCount">0/20</span><span class="r seg" id="sortSeg"><button data-sort="rarity" class="on">등급순</button><button data-sort="lv">강화순</button></span></div>
+      <div id="invGrid" class="invGrid"></div>
+      <div id="invDetail" class="invDetail">
+        <div id="detEmpty" class="empty">보관함이 비었어요 — 뽑기에서 무기를 뽑으세요</div>
+        <div id="detBody">
+          <div class="wcard">
+            <div class="wicon" id="detIcon"><img alt=""></div>
+            <div class="winfo">
+              <div id="detName" class="swordName"></div>
+              <div class="wmeta"><span id="detRarity" class="rtag"></span><span>공격력 <b id="detAtk" class="num">0</b></span></div>
+              <div id="detTraits" class="traits"></div>
+            </div>
+          </div>
+          <div class="detBtns">
+            <button id="equipBtn" class="btn">장착</button>
+            <button id="sellBtn" class="btn ghost"><span class="t">판매</span><span id="sellIcon"></span><span id="sellPrice" class="num">0</span></button>
+          </div>
+        </div>
+      </div>
+      <button id="batchSell" class="btn ghost">커먼·언커먼 +0~4 일괄 판매</button>
+      <div id="invMsg" class="gNote"></div>
+    </section>
+
+    <section id="shop" class="panel tabPanel">
+      <div class="cardTitle">파편 상점<span class="r">무기가 파괴되면 파편을 얻어요</span></div>
       <div id="shopList"></div>
     </section>
   </aside>
@@ -252,6 +425,8 @@ body.narrow #side { flex: none; min-width: 0; max-height: none; overflow: visibl
       <div><span>최고 강화</span><b id="endBest">+0</b></div>
       <div><span>강화 시도</span><b id="endEnh">0</b></div>
       <div><span>파괴 횟수</span><b id="endDes">0</b></div>
+      <div><span>뽑기 횟수</span><b id="endPulls">0</b></div>
+      <div><span>레전드 이상</span><b id="endLegends">0</b></div>
     </div>
     <div class="endBtns">
       <button id="restartBtn" class="btn">처음부터 다시</button>

@@ -620,7 +620,7 @@ export function createRenderer(canvas) {
     c.globalAlpha = alpha;
     c.drawImage(b.img, x, y, W2, H2);
     if (!open && q > 0) { // light leaking through the lid seam and keyhole
-      const sm = s.seam, leak = fzMyth ? cycle(24) : freezing >= 0 ? (Math.floor(now * 20) % 2 ? '#ffffff' : '#ffe08a') : tease ? T.pale : '#fff6c0';
+      const sm = s.seam, leak = fzMyth ? cycle(9) : freezing >= 0 ? (Math.floor(now * 20) % 2 ? '#ffffff' : '#ffe08a') : tease ? T.pale : '#fff6c0';
       c.fillStyle = leak;
       c.globalAlpha = alpha * Math.min(1, q * (tease ? 1 : 0.6)) * (0.7 + 0.3 * Math.sin(a * 40));
       c.fillRect(x + sm.x0 * RND_PX, y + sm.y * RND_PX, (sm.x1 - sm.x0 + 1) * RND_PX, RND_PX);
@@ -673,10 +673,10 @@ export function createRenderer(canvas) {
       for (let j = 4; j < h - 4; j += 8) for (let i = 4 + ((j / 8) % 2) * 4; i < w - 4; i += 8) c.fillRect(x + i, y + j, 2, 2);
       if (st.glow) { // legend card charging during the hit-stop
         c.globalAlpha = alpha * (0.5 + 0.5 * Math.sin(now * 40));
-        c.fillStyle = st.glowCol === 'rainbow' ? cycle(30) : '#ffe08a'; c.fillRect(x - 2, y - 2, w + 4, 2); c.fillRect(x - 2, y + h, w + 4, 2); c.fillRect(x - 2, y, 2, h); c.fillRect(x + w, y, 2, h);
+        c.fillStyle = st.glowCol === 'rainbow' ? cycle(9) : '#ffe08a'; c.fillRect(x - 2, y - 2, w + 4, 2); c.fillRect(x - 2, y + h, w + 4, 2); c.fillRect(x - 2, y, 2, h); c.fillRect(x + w, y, 2, h);
         c.globalAlpha = alpha;
       }
-      if (sc > 0.6) rnd_text(c, '?', x + w / 2, y + h / 2, st.glow ? (st.glowCol === 'rainbow' ? cycle(30) : '#ffe08a') : '#6a5a7a', 16);
+      if (sc > 0.6) rnd_text(c, '?', x + w / 2, y + h / 2, st.glow ? (st.glowCol === 'rainbow' ? cycle(9) : '#ffe08a') : '#6a5a7a', 16);
       c.globalAlpha = 1;
       return;
     }
