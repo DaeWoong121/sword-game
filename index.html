@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>검 강화 대장간</title>
-<meta name="description" content="녹슨 검을 전설의 검으로. 확률 강화와 사냥으로 약 90분 동안 즐기는 도트 웹게임.">
+<meta name="description" content="뽑고, 강화하고, 부서지면 다시 뽑기. 무기 28종 뽑기와 확률 강화로 약 90분 즐기는 도트 웹게임.">
 <meta property="og:title" content="검 강화 대장간">
-<meta property="og:description" content="녹슨 검을 전설의 검으로. 약 90분짜리 도트 강화 웹게임.">
+<meta property="og:description" content="뽑고, 강화하고, 부서지면 다시 뽑기. 약 90분짜리 도트 무기 뽑기 강화 웹게임.">
 <meta property="og:image" content="assets/shot-play.png">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,14 +14,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 어두운 대장간, 불씨가 튀는 게임 포스터
-   IDEA: 대장간 벽에 걸린 의뢰서 — 검이 진화하는 도감
+   IDEA: 대장간 벽에 걸린 의뢰서 — 7등급 무기 도감과 뽑기 확률표
    PICTURE: 실제 게임 화면을 불빛 액자에 걸어 둠
    COLOUR/TYPE: 그을린 검정 + 불씨 주황 + 파편 보라 / Do Hyeon 제목, 시스템 본문
-   LAYOUT: 히어로(제목·플레이) → 검 도감 → 플레이 방법 → 운과 파괴 → 몬스터 → 엔딩 → 다시 플레이 */
+   LAYOUT: 히어로(제목·플레이) → 뽑기 → 무기 도감 → 플레이 방법 → 운과 파괴·판매 → 몬스터 → 엔딩 → 다시 플레이 */
 :root{--bg:#0d0a0f;--panel:#1a1419;--edge:#3d2e38;--text:#eadfd2;--dim:#a89892;--ember:#ff8a2a;--ember2:#ffc24a;--shard:#b58cff;--red:#ff5a5a}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:break-word}
 h1,h2,h3{font-family:"Do Hyeon",system-ui,sans-serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
 p{margin:0}
 a{color:inherit}
@@ -37,7 +37,7 @@ a{color:inherit}
 .hero{position:relative;padding:clamp(32px,6vw,72px) 0 clamp(40px,6vw,80px);background:radial-gradient(1100px 520px at 70% 60%,rgba(255,120,30,.22),transparent 65%),linear-gradient(#120c10,var(--bg));overflow:hidden}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
 .kicker{color:var(--ember2);font-size:15px;margin-bottom:14px}
-.hero h1{font-size:clamp(48px,7vw,84px);color:#fff3e2;text-shadow:0 4px 0 #2a1206,0 0 40px rgba(255,138,42,.45)}
+.hero h1{font-size:clamp(34px,3.9vw,56px);line-height:1.15;color:#fff3e2;text-shadow:0 4px 0 #2a1206,0 0 40px rgba(255,138,42,.45)}
 .hero .sub{font-size:18px;color:var(--dim);margin:18px 0 28px;max-width:30em}
 .meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--dim);font-size:14px}
 .meta b{color:var(--text);font-weight:600}
@@ -53,12 +53,26 @@ a{color:inherit}
 .band{padding:clamp(48px,7vw,96px) 0;border-top:1px solid #1f171c}
 .band h2{font-size:clamp(32px,4.4vw,46px);color:#fff3e2;margin-bottom:12px}
 .lead{color:var(--dim);font-size:17px;max-width:40em}
-.swords{margin-top:32px;background:var(--panel);border:2px solid var(--edge);border-radius:10px;padding:clamp(12px,2vw,24px)}
-.swords img{width:100%;height:auto;display:block}
+.codex{margin-top:32px;background:var(--panel);border:2px solid var(--edge);border-radius:10px;padding:clamp(8px,2vw,24px);overflow-x:auto}
+.codex img{display:block;width:100%;height:auto;min-width:760px}
+.hint{display:none;color:var(--dim);font-size:13px;margin-top:10px}
 .tiers{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding:0;list-style:none}
-.tiers li{font-size:14px;padding:5px 12px;border-radius:999px;background:#211a1f;border:1px solid var(--edge);color:var(--dim)}
-.tiers li span{color:var(--ember2);margin-right:6px;font-variant-numeric:tabular-nums}
-.tiers li:last-child{color:#fff;border-color:var(--ember);background:#2b1a10}
+.tiers li{font-size:14px;padding:5px 12px;border-radius:999px;background:#211a1f;border:1px solid var(--c);color:var(--c)}
+.tiers li span{color:var(--dim);margin-left:6px;font-size:12px}
+.traits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:28px 0 0;padding:0;list-style:none}
+.traits li{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:12px 14px}
+.traits b{display:block;font:20px "Do Hyeon",sans-serif;color:var(--ember2);font-weight:400}
+.traits small{color:var(--dim);font-size:13px}
+.bars{margin:22px 0 8px;padding:0;list-style:none;display:grid;gap:9px}
+.bars li{display:grid;grid-template-columns:4.6em minmax(0,1fr) 4.6em;gap:12px;align-items:center;font-size:15px}
+.bars .nm{color:var(--c)}
+.bars .tr{height:14px;background:#211a1f;border:1px solid var(--edge);border-radius:3px;overflow:hidden}
+.bars .tr i{display:block;height:100%;background:var(--c);box-shadow:0 0 10px var(--c)}
+.bars .pc{text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:22px 0 0}
+.rules div{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:12px 14px}
+.rules small{display:block;color:var(--dim);font-size:13px}
+.rules strong{font:26px "Do Hyeon",sans-serif;color:var(--ember2);font-weight:400}
 
 .how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,3vw,36px);margin-top:36px}
 .how h3{font-size:26px;color:var(--ember2);margin-bottom:8px}
@@ -90,8 +104,10 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
   .hero .wrap,.split,.split.rev{grid-template-columns:minmax(0,1fr)}
   .split.rev .frame{order:-1}
   .how{grid-template-columns:minmax(0,1fr)}
+  .traits{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hint{display:block}
 }
-@media (max-width:520px){.odds strong{font-size:24px}.btn{font-size:20px;padding:11px 24px 9px}}
+@media (max-width:520px){.rules{grid-template-columns:minmax(0,1fr)}.bars li{grid-template-columns:4.2em minmax(0,1fr) 4.2em;gap:8px}.odds strong{font-size:24px}.btn{font-size:20px;padding:11px 24px 9px}}
 </style>
 </head>
 <body>
@@ -100,25 +116,62 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
   <div class="embers" id="embers" aria-hidden="true"></div>
   <div class="wrap">
     <div>
-      <p class="kicker">도트 강화 웹게임 · 설치 없이 브라우저에서</p>
-      <h1>검 강화 대장간</h1>
-      <p class="sub">녹슨 검 한 자루로 시작해서, 확률을 뚫고 전설의 검을 만드세요. 몬스터를 때려 골드를 벌고, 망치를 내리치고, 마왕을 쓰러뜨리면 끝이에요.</p>
+      <p class="kicker">도트 무기 뽑기 · 강화 웹게임 · 설치 없이 브라우저에서</p>
+      <h1>뽑고, 강화하고,<br><span style="white-space:nowrap">부서지면 다시 뽑기</span></h1>
+      <p class="sub">맨손으로 시작해요. 공짜 뽑기권 한 장으로 첫 무기를 뽑고, 몬스터를 잡아 번 골드로 강화하세요. 무기가 부서지면 다시 뽑으면 돼요. 마왕을 쓰러뜨리면 끝이에요.</p>
       <a class="btn" href="play.html">▶ 지금 플레이</a>
-      <div class="meta"><span>플레이 시간 <b>약 90분</b></span><span>검 <b>10단계</b> 진화</span><span>보스 <b>5마리</b></span><span>진행 <b>자동 저장</b></span></div>
+      <div class="meta"><span>플레이 시간 <b>약 90분</b></span><span>무기 <b>28종</b> · 7등급</span><span>보스 <b>5마리</b></span><span>진행 <b>자동 저장</b></span></div>
     </div>
-    <div class="frame"><img src="assets/shot-play.png" width="1280" height="678" alt="게임 화면: 왼쪽 대장간에서 +16 번개의 검 강화에 성공하고, 오른쪽 사냥터에 슬라임이 있다"></div>
+    <div class="frame"><img src="assets/shot-play.png" width="1280" height="644" alt="게임 화면: 왼쪽 대장간에서 +9 구리 곡괭이 강화에 성공하고, 오른쪽 사냥터에서 슬라임과 싸우는 모습. 오른쪽 패널에 성공·하락·파괴 확률이 보인다"></div>
   </div>
 </header>
 
+<section class="band" id="gacha">
+  <div class="wrap split rev">
+    <div class="frame"><img src="assets/shot-reveal.png" width="970" height="550" alt="무기 뽑기 연출: 커먼부터 미스틱까지 등급 색 카드가 한꺼번에 열리는 10연차 장면"></div>
+    <div>
+      <h2>무기는 뽑기로 얻어요</h2>
+      <p class="lead">뽑기권으로 무기를 뽑아요. 등급이 높을수록 강하고, 확률은 늘 화면에 보여요.</p>
+      <ul class="bars" aria-label="등급별 뽑기 확률">
+        <li style="--c:#b8b8b8"><span class="nm">커먼</span><span class="tr"><i style="width:100%"></i></span><span class="pc">52.25%</span></li>
+        <li style="--c:#5fd35f"><span class="nm">언커먼</span><span class="tr"><i style="width:47.8%"></i></span><span class="pc">25%</span></li>
+        <li style="--c:#4fa3ff"><span class="nm">레어</span><span class="tr"><i style="width:23%"></i></span><span class="pc">12%</span></li>
+        <li style="--c:#c070ff"><span class="nm">에픽</span><span class="tr"><i style="width:11.5%"></i></span><span class="pc">6%</span></li>
+        <li style="--c:#ffd84a"><span class="nm">유니크</span><span class="tr"><i style="width:6.3%"></i></span><span class="pc">3.3%</span></li>
+        <li style="--c:#ff8a1c"><span class="nm">레전드</span><span class="tr"><i style="width:2.3%"></i></span><span class="pc">1.2%</span></li>
+        <li style="--c:#ff3cc8"><span class="nm">미스틱</span><span class="tr"><i style="width:1%;min-width:3px"></i></span><span class="pc">0.25%</span></li>
+      </ul>
+      <div class="rules">
+        <div><small>10연차 (무기 11개)</small><strong>11개 · 레어 이상 확정</strong></div>
+        <div><small>천장 (뽑기 50회)</small><strong>50회 · 유니크 이상 확정</strong></div>
+      </div>
+      <ul class="facts">
+        <li><b>첫 뽑기권은 공짜예요.</b> 이후에는 골드로 사거나 보스를 잡아 받아요.</li>
+        <li><b>보관함은 20칸이에요.</b> 쓰지 않는 무기는 팔아서 자리를 비워요.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <section class="band">
   <div class="wrap">
-    <h2>녹슨 검에서 전설의 검까지</h2>
-    <p class="lead">강화 단계가 오를 때마다 검의 이름과 모습이 바뀌어요. 높은 단계일수록 검이 커지고, 불꽃과 서리, 번개가 감돌아요.</p>
-    <div class="swords"><img class="px" src="assets/swords.png" width="1080" height="436" alt="검 10종: 녹슨 검부터 전설의 검까지"></div>
+    <h2>28종 무기 도감</h2>
+    <p class="lead">7개 등급에 무기가 4종씩 있어요. 모든 무기에는 특성이 붙어 있고, 미스틱 무기는 특성이 두 개예요. 같은 등급 안에서도 무기마다 특성이 달라서 어떤 무기를 쓸지 고르는 재미가 있어요.</p>
+    <div class="codex"><img class="px" src="assets/weapons.png" width="1766" height="1198" alt="무기 28종 도감: 커먼 녹슨 검부터 미스틱 황금룡의 이빨까지, 무기 이름 아래에 특성이 적혀 있다"></div>
+    <p class="hint">좌우로 밀어서 전체를 볼 수 있어요.</p>
     <ol class="tiers">
-      <li><span>+0</span>녹슨 검</li><li><span>+3</span>철검</li><li><span>+6</span>강철 검</li><li><span>+8</span>은빛 검</li><li><span>+11</span>불꽃의 검</li>
-      <li><span>+14</span>서리의 검</li><li><span>+16</span>번개의 검</li><li><span>+18</span>용살검</li><li><span>+20</span>천공의 검</li><li><span>+22</span>전설의 검</li>
+      <li style="--c:#b8b8b8">커먼<span>4종</span></li><li style="--c:#5fd35f">언커먼<span>4종</span></li><li style="--c:#4fa3ff">레어<span>4종</span></li><li style="--c:#c070ff">에픽<span>4종</span></li><li style="--c:#ffd84a">유니크<span>4종</span></li><li style="--c:#ff8a1c">레전드<span>4종</span></li><li style="--c:#ff3cc8">미스틱<span>4종</span></li>
     </ol>
+    <ul class="traits" aria-label="특성 8종">
+      <li><b>공격력</b><small>커먼 +10% ~ 미스틱 +50%</small></li>
+      <li><b>치명타 확률</b><small>+4% ~ +15%</small></li>
+      <li><b>골드 획득</b><small>+15% ~ +80%</small></li>
+      <li><b>자동 공격 속도</b><small>+15% ~ +60%</small></li>
+      <li><b>파괴 확률 감소</b><small>−1%p ~ −4%p</small></li>
+      <li><b>보스 피해</b><small>+20% ~ +100%</small></li>
+      <li><b>강화 성공 확률</b><small>+2%p ~ +8%p</small></li>
+      <li><b>파괴 시 파편</b><small>+30% ~ +200%</small></li>
+    </ul>
   </div>
 </section>
 
@@ -126,30 +179,41 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
   <div class="wrap">
     <h2>플레이 방법</h2>
     <div class="how">
-      <div><h3>사냥</h3><p>사냥터의 몬스터를 클릭하면 공격해요. 처치하면 골드가 들어오고, 자동 공격을 사 두면 손을 놓아도 싸워요.</p></div>
-      <div><h3>강화</h3><p>골드로 검을 강화해요. 누르기 전에 성공·하락·파괴 확률이 다 보여요. 데미지 숫자는 만에서 억, 조까지 커져요.</p></div>
-      <div><h3>보스</h3><p>10스테이지마다 보스가 30초 안에 잡으라고 기다려요. 못 잡으면 검을 더 키워서 다시 도전하세요.</p></div>
+      <div><h3>뽑기</h3><p>뽑기권으로 무기를 뽑아요. 처음엔 맨손이라 공짜 한 장으로 시작해요. 새로 뽑은 무기는 보관함에서 골라 장착해요.</p></div>
+      <div><h3>강화</h3><p>장착한 무기를 골드로 강화해요. 누르기 전에 성공·하락·파괴 확률이 다 보여요. 몬스터를 처치해 골드를 벌고, 자동 진행을 켜면 다음 스테이지로 알아서 넘어가요.</p></div>
+      <div><h3>보스 도전</h3><p>보스는 원할 때 보스 도전 버튼으로 불러내요. 제한 시간은 30초예요. 못 잡으면 무기를 키우거나 더 좋은 무기를 뽑아 다시 도전하세요.</p></div>
     </div>
   </div>
 </section>
 
 <section class="band">
   <div class="wrap split">
-    <div class="frame"><img src="assets/shot-destroy.png" width="1280" height="685" alt="강화 실패로 검이 산산조각 나고 파편 69개를 얻는 장면"></div>
+    <div class="frame"><img src="assets/shot-destroy.png" width="1280" height="644" alt="강화에 실패해 +12 은빛 검이 파괴되고 파편 139개를 얻는 장면"></div>
     <div>
       <h2>망치질은 도박이에요</h2>
-      <p class="lead">높이 올라갈수록 성공률은 떨어지고, 검이 부서질 수도 있어요.</p>
+      <p class="lead">높이 올라갈수록 성공률은 떨어지고, 무기가 부서질 수도 있어요. 부서지면 그 무기는 사라져요.</p>
       <div class="odds" aria-label="+16 강화 확률 예시">
         <div><small>성공</small><strong class="ok">74.5%</strong></div>
-        <div><small>하락</small><strong class="down">14.8%</strong></div>
-        <div><small>파괴</small><strong class="bad">10.7%</strong></div>
+        <div><small>하락</small><strong class="down">13.8%</strong></div>
+        <div><small>파괴</small><strong class="bad">11.7%</strong></div>
       </div>
-      <p class="note">+16 번개의 검을 강화할 때의 확률 예시</p>
+      <p class="note">+16 무기를 강화할 때의 확률 예시 (특성·상점 효과 제외)</p>
       <ul class="facts">
         <li><b>부서져도 남는 게 있어요.</b> 높은 단계에서 부서질수록 파편을 많이 줘요.</li>
-        <li><b>파편 상점</b>에서 파괴 방지권, 공격력, 골드, 행운을 사요. 이건 검이 부서져도 사라지지 않아요.</li>
-        <li><b>추천 버튼</b>을 누르면 지금 검으로 사냥하기 좋은 스테이지로 바로 내려가요.</li>
+        <li><b>파편 상점</b>에서 파괴 방지권, 공격력, 골드, 행운을 사요. 이건 무기가 부서져도 사라지지 않아요.</li>
+        <li><b>쓰지 않는 무기는 판매</b>해서 골드로 바꿔요. 강화해 둔 무기일수록 더 비싸게 팔려요.</li>
+        <li><b>추천 버튼</b>을 누르면 지금 무기로 사냥하기 좋은 스테이지로 바로 내려가요.</li>
       </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split rev">
+    <div class="frame"><img src="assets/shot-inventory.png" width="1280" height="644" alt="보관함 화면: 미다스의 검을 장착하고 다른 무기 네 개를 가지고 있다"></div>
+    <div>
+      <h2>보관함에서 무기를 골라요</h2>
+      <p class="lead">뽑은 무기는 보관함에 쌓여요. 등급순이나 강화순으로 정렬하고, 상황에 맞는 특성의 무기로 갈아 끼우세요. 보스 앞에서는 보스 피해 특성이 붙은 무기가 든든해요.</p>
     </div>
   </div>
 </section>
@@ -165,8 +229,8 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
 <section class="band end">
   <div class="wrap">
     <h2>전설의 대장장이가 되어 보세요</h2>
-    <p class="lead">마왕을 쓰러뜨리면 플레이 시간, 강화 시도, 파괴 횟수가 기록된 엔딩이 나와요. 진행은 브라우저에 자동으로 저장돼서 나눠서 해도 괜찮아요.</p>
-    <div class="frame"><img src="assets/shot-ending.png" width="480" height="370" alt="엔딩 화면: 전설의 대장장이"></div>
+    <p class="lead">마왕을 쓰러뜨리면 플레이 시간, 강화 시도, 파괴 횟수, 뽑기 횟수가 기록된 엔딩이 나와요. 엔딩까지는 약 90분이고, 진행은 브라우저에 자동으로 저장돼서 나눠서 해도 괜찮아요.</p>
+    <div class="frame"><img src="assets/shot-ending.png" width="524" height="362" alt="엔딩 화면: 전설의 대장장이. 플레이 시간, 최고 강화, 파괴 횟수, 뽑기 횟수가 보인다"></div>
     <a class="btn" href="play.html">▶ 지금 플레이</a>
   </div>
 </section>
