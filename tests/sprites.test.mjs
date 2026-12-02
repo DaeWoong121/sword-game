@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { SWORDS, WEAPONS, RARITIES } from '../src/balance.js';
 import { SPRITES, MONSTERS, monsterSpriteId } from '../src/sprites.js';
+import { newState, spawnMonster } from '../src/logic.js';
 import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX, gachaTimeline, gachaLayout, auraStep } from '../src/render.js';
 
 const opaque = (s) => s.rows.reduce((n, r) => n + [...r].filter((c) => c !== '.').length, 0);
@@ -210,4 +211,88 @@ test('gacha layout: 11 cards in 6+5 rows inside the view, no overlap; 1 card cen
   }
   const one = gachaLayout(1)[0];
   assert.equal(one.x + one.w / 2, W / 2);
+});
+
+// ---- gacha overlay driven through draw() with a no-op 2D context
+function stubCtx() {
+  const fns = {};
+  return new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return () => ({ width: 10 });
+      return fns[k] || (fns[k] = () => stubCtx());
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+function liveRenderer() {
+  if (!globalThis.OffscreenCanvas) globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
+  const cv = { width: 0, height: 0, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 270 }), getContext: () => stubCtx() };
+  return createRenderer(cv);
+}
+function liveState() {
+  const st = newState(); st.inv = [{ uid: 1, id: 'steel_sword', lv: 7 }]; st.equip = 1; spawnMonster(st);
+  return st;
+}
+// step frames at 60 fps from t to t + sec; returns the new t
+function steps(r, st, t, sec) { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { t += 1 / 60; r.draw(st, t); } return t; }
+
+test('gacha overlay lifecycle through draw(): active, hold, gone', () => {
+  const r = liveRenderer(), st = liveState();
+  let t = steps(r, st, 10, 0.2);
+  const res = [{ id: 'dawn_holy', rarity: 'legend' }], tl = gachaTimeline(res);
+  r.fx.gacha(res, { skip: false });
+  t = steps(r, st, t, 0.5);
+  assert.equal(r.fx.gachaActive(), true, 'active at 0.5 s');
+  t = steps(r, st, t, tl.realEnd - 0.5 + 0.05);
+  assert.equal(r.fx.gachaActive(), false, 'inactive after realEnd');
+  assert.equal(r.fx.gachaShown(), true, 'result hold still on screen');
+  t = steps(r, st, t, 1.8 + 0.3 + 0.1);
+  assert.equal(r.fx.gachaShown(), false, 'overlay gone after hold + fade');
+});
+
+test('gacha skip during the legend freeze ends the animation; second skip closes the hold', () => {
+  const r = liveRenderer(), st = liveState();
+  let t = steps(r, st, 10, 0.2);
+  const res = [{ id: 'fortune_staff', rarity: 'legend' }], tl = gachaTimeline(res);
+  r.fx.gacha(res, {});
+  t = steps(r, st, t, tl.freezes[0] + 0.2); // inside the 0.4 s hit-stop
+  assert.equal(r.fx.gachaActive(), true);
+  r.fx.gachaSkip();
+  assert.equal(r.fx.gachaActive(), false);
+  t = steps(r, st, t, 0.5);
+  assert.equal(r.fx.gachaShown(), true, 'hold shows the result');
+  r.fx.gachaSkip();
+  assert.equal(r.fx.gachaShown(), false, 'second skip closes');
+  t = steps(r, st, t, 0.1);
+  assert.equal(r.fx.gachaShown(), false);
+});
+
+test('gacha called mid-animation restarts; 11-result run completes', () => {
+  const r = liveRenderer(), st = liveState();
+  let t = steps(r, st, 10, 0.2);
+  r.fx.gacha([{ id: 'wood_club', rarity: 'common' }], {});
+  t = steps(r, st, t, 1.2);
+  const eleven = WEAPONS.slice(5, 16).map((w) => ({ id: w.id, rarity: w.rarity }));
+  const tl = gachaTimeline(eleven);
+  r.fx.gacha(eleven, {});
+  t = steps(r, st, t, 1.0);
+  assert.equal(r.fx.gachaActive(), true, 'restarted timer, not the old one');
+  t = steps(r, st, t, tl.realEnd - 1.0 - 0.1);
+  assert.equal(r.fx.gachaActive(), true, 'still running just before realEnd');
+  t = steps(r, st, t, 0.2);
+  assert.equal(r.fx.gachaActive(), false);
+  t = steps(r, st, t, 2.6 + 0.3 + 0.1);
+  assert.equal(r.fx.gachaShown(), false);
+});
+
+test('sword-slot result texts never rise into the HUD rarity line (y 31)', () => {
+  const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
+  for (const f of [() => r.fx.success(20), () => r.fx.down(5), () => r.fx.protect(), () => r.fx.shatter('sword3')]) {
+    f();
+    const tx = r.fx.textsSnapshot().find((x) => x.slot === 'sword');
+    // fully risen at normal size, and at the start with the 1.6x pop-in size
+    const top = Math.min(tx.y - tx.rise - tx.size / 2, tx.y - (tx.pop ? 1.6 : 1) * tx.size / 2);
+    assert.ok(top > 31 + 5, `${tx.text} top ${top}`);
+  }
 });

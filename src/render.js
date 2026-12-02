@@ -10,6 +10,9 @@ export const VIEW_W = 480, VIEW_H = 270;
 export const SWORD_POS = { x: 140, y: 100 };
 export const MONSTER_POS = { x: 360, y: 168 };
 const RND_GROUND = 206;   // floor line on both halves
+// Sword-slot result texts start here: low enough that their rise stays below
+// the HUD rarity line (y 31) even at the pop-in size.
+const RND_SLOT_Y = SWORD_POS.y - 34;
 const RND_PX = 2;         // one sprite pixel = 2 internal pixels (chunky look)
 const RND_OUT = '#141018';
 const RND_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -144,7 +147,11 @@ function rnd_mix(a, b, t) {
   return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
 }
 // Rarity rank 0..4 and colour set for a rarity id.
+const RND_RARITY_CACHE = {};
 function rnd_rarity(id) {
+  return RND_RARITY_CACHE[id] || (RND_RARITY_CACHE[id] = rnd_rarityMake(id));
+}
+function rnd_rarityMake(id) {
   const rank = Math.max(0, RARITIES.findIndex((r) => r.id === id)), r = RARITIES[rank];
   return { rank, name: r.name, color: r.color, light: rnd_mix(r.color, '#ffffff', 0.5),
     pale: rnd_mix(r.color, '#ffffff', 0.8), deep: rnd_mix(r.color, '#000000', 0.55) };
@@ -382,7 +389,7 @@ export function createRenderer(canvas) {
         slot: opts.slot || null, z: opts.z || (opts.crit ? 2 : 0) });
       if (texts.length > TEXT_MAX) texts.splice(0, texts.length - TEXT_MAX);
     },
-    textsSnapshot() { return texts.map((t) => ({ text: t.text, slot: t.slot, x: t.x, y: t.y, z: t.z })); },
+    textsSnapshot() { return texts.map((t) => ({ text: t.text, slot: t.slot, x: t.x, y: t.y, z: t.z, rise: t.rise, size: t.size, pop: t.pop })); },
     damage(dmg, crit) {
       const L = rnd_monsterLayout(mon.id);
       const top = Math.max(50, L.y);
@@ -424,17 +431,17 @@ export function createRenderer(canvas) {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.45 + lv * 0.01, r: 40 + lv * 3, color: pick(col) });
       if (big) { fx.flash(1.2, '#ffffff'); fx.shake(0.8); rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now + 0.08, dur: 0.8, r: 230, color: '#ffffff' }); }
       sword.flashT = now;
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, `+${lv} 강화 성공!`, { color: big ? '#ffe84a' : '#8aff8a', size: big ? 16 : 13, pop: true, rise: 18, life: 1.2, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, `+${lv} 강화 성공!`, { color: big ? '#ffe84a' : '#8aff8a', size: big ? 16 : 13, pop: true, rise: 18, life: 1.2, slot: 'sword', z: 1 });
     },
     down(lv) {
       fx.burst(SWORD_POS.x, SWORD_POS.y + 20, ['#6a6a7a', '#4a4a5a', '#8a8a9a'], 14, 50);
       fx.shake(0.3);
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, lv == null ? '강화 하락…' : `+${lv} 하락…`, { color: '#9ab0d0', size: 13, rise: 12, life: 1.1, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, lv == null ? '강화 하락…' : `+${lv} 하락…`, { color: '#9ab0d0', size: 13, rise: 12, life: 1.1, slot: 'sword', z: 1 });
     },
     protect() {
       rings.push({ x: SWORD_POS.x, y: SWORD_POS.y, t0: now, dur: 0.6, r: 60, color: '#6ad8ff' });
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#6ad8ff', '#2f6fe0'], 24, 90);
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: 14, life: 1.3, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: 14, life: 1.3, slot: 'sword', z: 1 });
     },
     // Gacha opening overlay. results: [{id, rarity}] (1 or up to 11). The
     // animation blocks input while gachaActive(); afterwards the result stays
@@ -450,6 +457,7 @@ export function createRenderer(canvas) {
       gacha = { items, tl, t0: null, a: 0, lastA: 0, fired: 0, opened: false, skipped: !!opts.skip, holdT0: null,
         top: Math.max(...items.map((it) => it.rar.rank)), layout: items.length > 1 ? gachaLayout(items.length) : null };
     },
+    gachaShown() { return !!gacha; }, // overlay on screen (animation or result hold)
     gachaActive() { return !!gacha && !gacha.skipped && (gacha.t0 == null || now - gacha.t0 < gacha.tl.realEnd); },
     gachaSkip() {
       if (!gacha) return;
@@ -470,7 +478,7 @@ export function createRenderer(canvas) {
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#ffd23a', '#ff7a1f'], 30, 140);
       fx.shake(2); fx.flash(0.9, '#ff3a3a');
       sword.hiddenUntil = now + 1.1;
-      fx.floatText(SWORD_POS.x, SWORD_POS.y - 52, '파괴!', { color: '#ff4a4a', size: 20, pop: true, rise: 10, life: 1.4, slot: 'sword', z: 1 });
+      fx.floatText(SWORD_POS.x, RND_SLOT_Y, '파괴!', { color: '#ff4a4a', size: 20, pop: true, rise: 10, life: 1.4, slot: 'sword', z: 1 });
     },
   };
 
