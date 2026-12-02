@@ -16,16 +16,16 @@ export const SWORDS = [
 
 // ---- Weapons (v2: gacha) ---- tuned by the Task 5b sim (sim/RESULT.md).
 // rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
-// Mults stay close together (~1.4x per step, ~half an enhance level) so the run time
-// tolerates gacha luck; the rarer weapons stand out by their stronger traits.
+// Mults stay close together (~1.35x per step, under half an enhance level) so the run
+// time tolerates gacha luck; the rarer weapons stand out by their stronger traits.
 export const RARITIES = [
-  { id: 'common',   name: '커먼',   mult: 1,   rate: 0.530, color: '#b8b8b8', sellBase: 4 },
-  { id: 'uncommon', name: '언커먼', mult: 1.4, rate: 0.250, color: '#5fd35f', sellBase: 6 },
-  { id: 'rare',     name: '레어',   mult: 2,   rate: 0.120, color: '#4fa3ff', sellBase: 10 },
-  { id: 'epic',     name: '에픽',   mult: 2.8, rate: 0.060, color: '#c070ff', sellBase: 40 },
-  { id: 'unique',   name: '유니크', mult: 4,   rate: 0.025, color: '#ffd84a', sellBase: 100 },
-  { id: 'legend',   name: '레전드', mult: 5.6, rate: 0.012, color: '#ff8a1c', sellBase: 200 },
-  { id: 'mythic',   name: '미스틱', mult: 8,   rate: 0.003, color: '#ff3cc8', sellBase: 400 },
+  { id: 'common',   name: '커먼',   mult: 1,    rate: 0.5225, color: '#b8b8b8', sellBase: 4 },
+  { id: 'uncommon', name: '언커먼', mult: 1.35, rate: 0.250, color: '#5fd35f', sellBase: 6 },
+  { id: 'rare',     name: '레어',   mult: 1.85, rate: 0.120, color: '#4fa3ff', sellBase: 10 },
+  { id: 'epic',     name: '에픽',   mult: 2.5,  rate: 0.060, color: '#c070ff', sellBase: 40 },
+  { id: 'unique',   name: '유니크', mult: 3.4,  rate: 0.033, color: '#ffd84a', sellBase: 100 },
+  { id: 'legend',   name: '레전드', mult: 4.6,  rate: 0.012, color: '#ff8a1c', sellBase: 200 },
+  { id: 'mythic',   name: '미스틱', mult: 6.3,  rate: 0.0025, color: '#ff3cc8', sellBase: 400 },
 ];
 
 // Every weapon has traits {type, value}[]: one per weapon, two on mythic weapons.
@@ -140,7 +140,7 @@ export const BOSS_GATE = [1.5, 10, 14.5, 19, 24];
 export const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * 1.25^k
 // v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
 // wall also expects the rarity a player typically holds by then (gacha luck included).
-export const GATE_RARITY = [1, 2, 3, 4.5, 6];
+export const GATE_RARITY = [1, 2, 2.95, 4.5, 6.1];
 const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 const ZONE_HITS = 2, ZONE_STEP = 1.1;
 export function monsterHp(stage, isBoss) {

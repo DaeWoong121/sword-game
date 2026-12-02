@@ -18,20 +18,28 @@
 //    (The brief's rule verbatim spends every coin on tickets once an enhance costs more than
 //    a ticket, so the player never saves for an enhance and never finishes; the purse keeps
 //    the brief's two buy conditions but caps how much of the income they eat.)
-//  - a pulled weapon is equipped if its weaponPower is higher, or if it has a higher base
-//    multiplier and enhancing it back to the current power costs <= half of the current
-//    weapon's next enhance (a player who pulls a better rarity rebuilds it).
-//  - inventory >= 15: sell lowest weaponPower first (never the equipped one).
+//  - weapons are scored by farming DPS: weaponPower x expected crit factor (crit trait) x
+//    (CPS + auto rate x rapid trait), with the gold trait counted at half (gold = growth).
+//    safe/luck/shard traits are ignored when choosing (they only help while enhancing).
+//    A pulled weapon is equipped if it scores higher, or if it has a higher base score and
+//    enhancing it back to the current score costs <= half of the current weapon's next
+//    enhance (a player who pulls a better rarity rebuilds it). After a destroy the player
+//    re-picks the best-scoring weapon (the game auto-equips by raw weaponPower).
+//  - inventory >= 15: sell lowest score first (never the equipped one, never the best
+//    boss weapon).
+//  - bosses: before a challenge the player swaps to the weapon with the best boss DPS
+//    (score without gold, x boss trait) and swaps back to the farming weapon afterwards.
 //  - enhance / protect / shard shop / auto: v1 policy. After a destroy go to recommendedStage.
-//  - bosses: bossReady and (CPS x clickDamage + autoDps) x 30 s >= boss hp -> challengeBoss,
+//  - bosses: bossReady and (CPS x clickDamage + autoDps) x boss trait x 30 s >= boss hp -> challengeBoss,
 //    else keep farming. Boss hp is unknown before the first fight: the first time a boss is
 //    ready the player challenges, sees the hp bar and retreats if it is hopeless.
 //    Auto-advance stays on. One action per 0.3 s.
 import { makeRng } from '../src/rng.js';
-import { newState, curLv, equipped, weaponPower, tryEnhance, click, tick, buyAuto, buyShop, retreat,
+import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
 import { pull, pullCount, buyTickets, ticketCost, sell, equip } from '../src/gacha.js';
-import { enhanceCost, autoCost, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, RARITIES, swordAtk } from '../src/balance.js';
+import { enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, weaponTrait, RARITIES, swordAtk,
+  CRIT_CHANCE, CRIT_MULT } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
 const SEEDS = Number(process.env.SIM_SEEDS) || 200;
@@ -52,7 +60,19 @@ const SELL_AT = 15;
 const shopItem = (id) => SHOP.find((x) => x.id === id);
 const rarityOf = (it) => weaponById(it.id).rarity;
 const rank = (rid) => RARITIES.findIndex((r) => r.id === rid);
-const baseMult = (it) => { const w = weaponById(it.id); return w.mult * RARITIES[rank(w.rarity)].mult; };
+const RANK = Object.fromEntries(RARITIES.map((r, i) => [r.id, i]));
+let CPS_NOW = 3; // click rate of the run in progress (the score depends on it)
+// Level-free part of a weapon's score in state s (see policy header); boss: vs bosses.
+const factor = (s, it, boss = false) => {
+  const t = (k) => weaponTrait(it.id, k);
+  const crit = 1 + (CRIT_MULT - 1) * (CRIT_CHANCE + t('crit'));
+  const speed = CPS_NOW + autoRate(s.autoLv) * (1 + t('rapid'));
+  return weaponPower({ id: it.id, lv: 0 }) / swordAtk(0) * crit * speed * (boss ? 1 + t('boss') : 1 + 0.5 * t('gold'));
+};
+const score = (s, it, boss = false) => factor(s, it, boss) * swordAtk(it.lv);
+const bestBy = (s, f) => { let b = null; for (const it of s.inv) if (!b || f(it) > f(b)) b = it; return b; };
+// Boss damage in 30 s with the equipped weapon (no crits, like the player's hp-bar estimate).
+const bossDmg = (s, cps) => (cps * clickDamage(s) + autoDps(s)) * (1 + traitTotal(s, 'boss')) * BOSS_TIME;
 
 function canBuyShop(s, id) {
   const it = shopItem(id);
@@ -60,11 +80,12 @@ function canBuyShop(s, id) {
   return s.shards >= it.cost(s.shopLv[id]);
 }
 
-// Gold to rebuild `it` from its level until it out-powers `power` (Infinity if it never does).
-function rebuildCost(it, power) {
+// Gold to rebuild `it` from its level until it out-scores `target` (Infinity if it never does).
+function rebuildCost(s, it, target) {
   let c = 0;
+  const f = factor(s, it);
   for (let lv = it.lv; lv <= MAX_LV; lv++) {
-    if (baseMult(it) * swordAtk(lv) >= power) return c;
+    if (f * swordAtk(lv) >= target) return c;
     c += enhanceCost(lv);
   }
   return Infinity;
@@ -73,7 +94,8 @@ function rebuildCost(it, power) {
 function sellDown(s, p, keep) {
   while (s.inv.length > keep) {
     let worst = null;
-    for (const it of s.inv) if (it.uid !== s.equip && (!worst || weaponPower(it) < weaponPower(worst))) worst = it;
+    const boss = bestBy(s, (it) => score(s, it, true));
+    for (const it of s.inv) if (it.uid !== s.equip && it !== boss && (!worst || score(s, it) < score(s, worst))) worst = it;
     if (!worst) return;
     const r = sell(s, worst.uid);
     if (!r.ok) return;
@@ -90,14 +112,16 @@ function doPull(s, rng, p, n, t) {
     p.pulls++;
     if (t < 1800) p.pulls30++; if (t < 3600) p.pulls60++;
     if (p.pulls === 2) p.secondPull = t;
-    const rid = rarityOf(it);
-    if (rid === 'epic' || rid === 'legend') p.firstEpic ??= t;
-    if (rid === 'legend') p.firstLegend ??= t;
+    const rk = RANK[rarityOf(it)];
+    if (rk >= RANK.epic) p.firstEpic ??= t;
+    if (rk >= RANK.unique) p.firstUnique ??= t;
+    if (rk >= RANK.legend) p.firstLegend ??= t;
+    if (rk >= RANK.mythic) p.firstMythic ??= t;
     const cur = equipped(s);
     if (!cur) { equip(s, it.uid); continue; }
-    const cp = weaponPower(cur);
-    if (weaponPower(it) > cp || (REBUILD && baseMult(it) > baseMult(cur) && rebuildCost(it, cp) <= 0.5 * enhanceCost(cur.lv))) {
-      if (weaponPower(it) <= cp) { p.rebuilds++; p.relocate = true; }
+    const cp = score(s, cur);
+    if (score(s, it) > cp || (REBUILD && factor(s, it) > factor(s, cur) && rebuildCost(s, it, cp) <= 0.5 * enhanceCost(cur.lv))) {
+      if (score(s, it) <= cp) { p.rebuilds++; p.relocate = true; }
       equip(s, it.uid);
     }
   }
@@ -108,8 +132,16 @@ function doPull(s, rng, p, n, t) {
 // One purchase/enhance/stage decision. Returns true if an action was taken.
 function act(s, rng, p, t) {
   const bare = s.equip == null;
+  if (s.monster && s.monster.isBoss && p.farmUid != null) return false; // focused on a swapped boss fight
   // held tickets (free first ticket, boss rewards)
   if (s.tickets > 0) return doPull(s, rng, p, s.tickets >= 10 ? 10 : 1, t);
+  // after a destroy (game auto-equips by weaponPower) or a boss fight: equip the best farmer
+  if (p.reEquip && !(s.monster && s.monster.isBoss)) {
+    p.reEquip = false;
+    const b = p.farmUid != null && s.inv.some((it) => it.uid === p.farmUid) ? s.inv.find((it) => it.uid === p.farmUid) : bestBy(s, (it) => score(s, it));
+    p.farmUid = null;
+    if (b && b.uid !== s.equip) { equip(s, b.uid); return true; }
+  }
   // Stage select: after a destroy, or if this stage needs > 8 hits, drop to the
   // recommended stage; climb back toward maxStage as the weapon recovers.
   if (!(s.monster && s.monster.isBoss)) {
@@ -141,7 +173,7 @@ function act(s, rng, p, t) {
     const r = tryEnhance(s, rng);
     p.purse = Math.min(p.purse, s.gold);
     p.firstEnh ??= t;
-    if (r.result === 'destroy') { p.relocate = true; p.destroyLvs.push(lv0); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
+    if (r.result === 'destroy') { p.relocate = true; p.reEquip = true; p.farmUid = null; p.destroyLvs.push(lv0); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
     return true;
   }
   const ac = autoCost(s.autoLv);
@@ -150,10 +182,11 @@ function act(s, rng, p, t) {
 }
 
 function runSeed(seed, CPS) {
+  CPS_NOW = CPS;
   const CLICK_EVERY = 1 / CPS;
   const rng = makeRng(seed);
   const s = newState();
-  const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0,
+  const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0, bossSwaps: 0, reEquip: false, farmUid: null,
     singles: 0, tens: 0, snap: [], tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
   let nextClick = 0, nextAct = 0, maxHit = 0;
@@ -175,13 +208,17 @@ function runSeed(seed, CPS) {
     if (s.monster && s.monster.isBoss && s.monster !== p.seenBoss) {
       p.seenBoss = s.monster;
       p.bossHp[s.stage] = s.monster.maxHp;
-      if ((CPS * clickDamage(s) + autoDps(s)) * BOSS_TIME < s.monster.maxHp) retreat(s);
+      if (bossDmg(s, CPS) < s.monster.maxHp) retreat(s);
     }
     if (t >= nextAct - 1e-9) {
       let did = false;
       if (bossReady(s)) {
-        const hp = p.bossHp[s.stage];
-        if (hp === undefined || (CPS * clickDamage(s) + autoDps(s)) * BOSS_TIME >= hp) { challengeBoss(s); p.bossFights++; did = true; }
+        const hp = p.bossHp[s.stage], cur = equipped(s), bb = bestBy(s, (it) => score(s, it, true));
+        if (bb && cur && bb !== cur && score(s, bb, true) > score(s, cur, true)) { // try the boss weapon
+          equip(s, bb.uid);
+          if (hp === undefined || bossDmg(s, CPS) >= hp) { p.farmUid = cur.uid; p.reEquip = true; p.bossSwaps++; } else equip(s, cur.uid);
+        }
+        if (hp === undefined || bossDmg(s, CPS) >= hp) { challengeBoss(s); p.bossFights++; did = true; }
       }
       if (!did) did = act(s, rng, p, t);
       if (did) nextAct = t + REACT;
@@ -194,13 +231,13 @@ function runSeed(seed, CPS) {
     if (s.cleared) break;
     if (Math.round(s.playTime * 10) % 100 === 0) p.snap.push(p.killGold);
     if (s.equip == null) p.bare += DT;
-    else if (t < 1800) p.logM += Math.log(baseMult(equipped(s))) * DT / 1800;
+    else if (t < 1800) p.logM += Math.log(factor(s, equipped(s)) / factor(s, { id: 'rusty_sword' })) * DT / 1800;
     onEvents(tick(s, DT, rng));
   }
   return { seed, done: s.cleared, time: s.playTime / 60, destroys: s.stats.destroys, bestLv: s.bestLv,
     enhances: s.stats.enhances, reach, maxHit, autoLv: s.autoLv, perm: s.perm, destroyLvs: p.destroyLvs,
     destroyZone: p.destroyZone, bossFails: p.bossTries, bigAt, moves: p.moves, firstEnh: p.firstEnh,
-    pulls: p.pulls, secondPull: p.secondPull, firstEpic: p.firstEpic, firstLegend: p.firstLegend, bare: p.bare,
+    pulls: p.pulls, secondPull: p.secondPull, firstEpic: p.firstEpic, firstUnique: p.firstUnique, firstLegend: p.firstLegend, firstMythic: p.firstMythic, bossSwaps: p.bossSwaps, bare: p.bare,
     sold: p.sold, soldGold: p.soldGold, rebuilds: p.rebuilds, endRarity: s.equip == null ? 'none' : rarityOf(equipped(s)),
     tens: p.tens, tpMin: p.tpMin, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk };
 }
@@ -230,9 +267,11 @@ function summary([cps, seeds]) {
   out.push(`gold split (avg share of kill gold): tickets ${(100 * avg(res.map((r) => r.ticketGold / r.killGold))).toFixed(0)}%, sales ${(100 * avg(res.map((r) => r.soldGold / r.killGold))).toFixed(0)}%; boss tickets avg ${avg(res.map((r) => r.bossTk)).toFixed(1)}`);
   const tpm = res.flatMap((r) => r.tpMin);
   out.push(`single ticket price in minutes of kill income (last 60 s): median ${fmt(q(tpm, 0.5))}, p10 ${fmt(q(tpm, 0.1))}, p90 ${fmt(q(tpm, 0.9))}`);
-  const fe = defd(res.map((r) => r.firstEpic)), fl = defd(res.map((r) => r.firstLegend));
-  out.push(`R7: first epic+ median ${fmt(q(fe, 0.5) / 60)} min (target <= 35); seeds with a legend before the ending ${(100 * res.filter((r) => r.done && r.firstLegend !== undefined).length / seeds).toFixed(0)}% (target >= 50%)`);
-  out.push(`first epic+: median ${fmt(q(fe, 0.5) / 60)} min (${(100 * fe.length / seeds).toFixed(0)}% of seeds); first legend: median ${fmt(q(fl, 0.5) / 60)} min (${(100 * fl.length / seeds).toFixed(0)}% of seeds)`);
+  // first-X medians count seeds that never got X as "never" (+Infinity), so a median stays honest
+  const firstMed = (k) => fmt(q(res.map((r) => (r[k] === undefined ? Infinity : r[k] / 60)), 0.5));
+  const share = (k) => (100 * res.filter((r) => r[k] !== undefined).length / seeds).toFixed(0);
+  out.push(`R8: first epic+ median ${firstMed('firstEpic')} min (<= 15); first unique+ median ${firstMed('firstUnique')} min (<= 40); legend+ in ${share('firstLegend')}% of runs (>= 50%); mythic in ${share('firstMythic')}% of runs (10-20%)`);
+  out.push(`first legend+ median ${firstMed('firstLegend')} min; epic+ in ${share('firstEpic')}%, unique+ in ${share('firstUnique')}% of runs; boss-weapon swaps avg ${avg(res.map((r) => r.bossSwaps)).toFixed(1)}`);
   const er = {}; for (const r of res) er[r.endRarity] = (er[r.endRarity] || 0) + 1;
   out.push(`equipped rarity at the end: ${RARITIES.map((r) => `${r.name} ${er[r.id] || 0}`).join(', ')}`);
   const medBy = (f) => { const t = done.filter(f).map((r) => r.time); return `${fmt(q(t, 0.5))} (n=${t.length})`; };

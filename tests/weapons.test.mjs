@@ -84,10 +84,12 @@ test('weaponPower = rarity mult x (1 + power trait) x swordAtk(lv); clickDamage 
   const wp = withTrait('power');
   assert.equal(weaponPower({ id: wp.id, lv: 7 }), rarityOf(wp.rarity).mult * (1 + tv(wp)) * swordAtk(7));
 });
-// Rarity steps stay near half an enhance level (x2.2 per level) so run time is luck-tolerant.
-test('rarity mults rise and every legend+ is worth at least 2 enhance levels of a common', () => {
+// Rarity steps stay under half an enhance level (x2.2 per level) so run time is luck-tolerant
+// (the 5b sim: wider steps let one early legend/mythic decide the run).
+test('rarity mults rise; legend+ out-powers a +1 common, mythic a +2 common', () => {
   for (let i = 1; i < RARITIES.length; i++) assert.ok(RARITIES[i].mult >= RARITIES[i - 1].mult * 1.35, RARITIES[i].id);
-  for (const w of [...byRarity('legend'), ...byRarity('mythic')]) assert.ok(weaponPower({ id: w.id, lv: 0 }) >= weaponPower({ id: 'rusty_sword', lv: 2 }), w.id);
+  for (const w of [...byRarity('legend'), ...byRarity('mythic')]) assert.ok(weaponPower({ id: w.id, lv: 0 }) > weaponPower({ id: 'rusty_sword', lv: 1 }), w.id);
+  for (const w of byRarity('mythic')) assert.ok(weaponPower({ id: w.id, lv: 0 }) >= weaponPower({ id: 'rusty_sword', lv: 2 }), w.id);
 });
 test('enhance without weapon', () => assert.equal(tryEnhance(newState(), () => 0).result, 'noweapon'));
 test('enhance success raises the equipped item lv', () => {
@@ -117,7 +119,7 @@ test('destroy of last weapon → bare hands', () => {
 });
 test('autoEquipBest picks max weaponPower, null on empty inventory', () => {
   const s = newState(); assert.equal(autoEquipBest(s), null); assert.equal(s.equip, null);
-  give(s, byRarity('common')[0].id, 2, false); const l = give(s, byRarity('legend')[0].id, 0, false);
+  give(s, byRarity('common')[0].id, 1, false); const l = give(s, byRarity('legend')[0].id, 0, false);
   assert.equal(autoEquipBest(s), l); assert.equal(s.equip, l.uid);
 });
 test('safe trait cannot take destroy below 50%; luck trait raises success, capped by destroy', () => {
