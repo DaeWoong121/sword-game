@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { monsterHp, monsterGold, autoCost, autoRate, KILLS_PER_STAGE, BOSS_TIME, swordAtk } from '../src/balance.js';
-import { newState, click, tick, buyAuto, retreat, autoDps, clickDamage } from '../src/logic.js';
+import { newState, click, tick, buyAuto, retreat, autoDps, clickDamage, bossReady, challengeBoss, setAutoAdvance } from '../src/logic.js';
 import { formatNum } from '../src/format.js';
 
 // v2: equip one common weapon (rusty_sword: mult 1 x common 1, so power = swordAtk(lv)).
@@ -21,12 +21,40 @@ test('early monsters die in 3-8 clicks with +0 sword', () => {
   const n = Math.ceil(monsterHp(1, false) / clickDamage(arm(newState(), 0)));
   assert.ok(n >= 3 && n <= 8, `clicks=${n}`);
 });
-test('boss appears after 10 kills on stage 10', () => {
+test('boss does not auto-spawn after 10 kills', () => {
   const s = newState(); s.stage = 10; s.kills = 9;
-  killOne(s); click(s, never);
-  assert.equal(s.monster.isBoss, true);
-  assert.equal(s.stage, 10);
+  killOne(s);
+  assert.equal(bossReady(s), true);
+  for (let i = 0; i < 5; i++) { click(s, never); assert.equal(s.monster.isBoss, false); }
+  assert.equal(s.stage, 10); assert.equal(s.kills, KILLS_PER_STAGE);
+  for (let i = 0; i < 50; i++) tick(s, 0.1, never);
+  assert.ok(!s.monster || !s.monster.isBoss);
+});
+test('challengeBoss only when ready', () => {
+  const s = newState(); s.stage = 10; s.kills = 9;
+  assert.equal(challengeBoss(s), false);
+  const n = newState(); n.kills = 10;
+  assert.equal(bossReady(n), false); assert.equal(challengeBoss(n), false);
+  s.kills = 10; assert.equal(challengeBoss(s), true);
+  assert.equal(s.monster.isBoss, true); assert.equal(s.monster.timer, BOSS_TIME);
   assert.ok(s.monster.maxHp >= 8 * monsterHp(10, false));
+  assert.equal(bossReady(s), false); assert.equal(challengeBoss(s), false);
+  s.stage = 50; s.monster = null; s.cleared = true; assert.equal(bossReady(s), false);
+});
+test('autoAdvance off keeps stage; turning it on advances on next kill', () => {
+  const s = newState(); setAutoAdvance(s, false); assert.equal(s.autoAdvance, false);
+  for (let i = 0; i < KILLS_PER_STAGE + 3; i++) killOne(s);
+  assert.equal(s.stage, 1); assert.equal(s.kills, KILLS_PER_STAGE);
+  setAutoAdvance(s, true); assert.equal(s.stage, 1);
+  killOne(s);
+  assert.equal(s.stage, 2); assert.equal(s.kills, 0);
+});
+test('boss fail keeps kills so retry is immediate', () => {
+  const s = newState(); s.stage = 10; s.kills = 10; challengeBoss(s);
+  for (let i = 0; i < 310; i++) tick(s, 0.1, never);
+  assert.equal(s.kills, KILLS_PER_STAGE); assert.equal(bossReady(s), true);
+  assert.equal(challengeBoss(s), true);
+  retreat(s); assert.equal(s.kills, KILLS_PER_STAGE); assert.equal(challengeBoss(s), true);
 });
 test('every boss is much tougher than its stage and than the previous boss', () => {
   for (let st = 10; st <= 50; st += 10) {
@@ -35,28 +63,28 @@ test('every boss is much tougher than its stage and than the previous boss', () 
   }
 });
 test('boss timeout gives bossFail and no advance', () => {
-  const s = newState(); s.stage = 10; s.kills = 10;
+  const s = newState(); s.stage = 10; s.kills = 10; challengeBoss(s);
   const evs = [];
   for (let i = 0; i < 310; i++) evs.push(...tick(s, 0.1, never));
   assert.ok(evs.some(e => e.type === 'bossFail'));
-  assert.equal(s.stage, 10); assert.equal(s.kills, 0);
-  assert.equal(s.monster.isBoss, false);
+  assert.equal(s.stage, 10); assert.equal(s.kills, KILLS_PER_STAGE);
+  assert.ok(!s.monster || !s.monster.isBoss);
 });
 test('boss kill advances stage and counts', () => {
-  const s = newState(); s.stage = 10; s.kills = 10; arm(s, 25);
+  const s = newState(); s.stage = 10; s.kills = 10; arm(s, 25); challengeBoss(s);
   const r = killOne(s);
   assert.equal(s.stage, 11); assert.equal(s.kills, 0); assert.equal(s.stats.bosses, 1);
   assert.ok(r.events.some(e => e.type === 'stage' && e.stage === 11));
 });
 test('retreat from boss resets kills on same stage', () => {
-  const s = newState(); s.stage = 20; s.kills = 10; tick(s, 0.1, never);
+  const s = newState(); s.stage = 20; s.kills = 10; challengeBoss(s); tick(s, 0.1, never);
   assert.equal(s.monster.isBoss, true);
   assert.equal(retreat(s), true);
-  assert.equal(s.stage, 20); assert.equal(s.kills, 0); assert.equal(s.monster, null);
+  assert.equal(s.stage, 20); assert.equal(s.kills, KILLS_PER_STAGE); assert.equal(s.monster, null);
   assert.equal(retreat(s), false);
 });
 test('killing stage 50 boss sets cleared and emits ending, then does nothing', () => {
-  const s = newState(); s.stage = 50; s.kills = 10; arm(s, 25);
+  const s = newState(); s.stage = 50; s.kills = 10; arm(s, 25); challengeBoss(s);
   const r = killOne(s);
   assert.equal(s.cleared, true);
   assert.ok(r.events.some(e => e.type === 'ending'));

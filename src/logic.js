@@ -95,8 +95,8 @@ export function tryEnhance(state, rng) {
 }
 
 // ---- Hunting ----
-export function spawnMonster(state) {
-  const isBoss = state.kills >= KILLS_PER_STAGE && state.stage % 10 === 0;
+// Bosses are never spawned automatically; pass isBoss=true (see challengeBoss).
+export function spawnMonster(state, isBoss = false) {
   const hp = monsterHp(state.stage, isBoss);
   state.monster = { hp, maxHp: hp, isBoss, timer: isBoss ? BOSS_TIME : 0 };
   return state.monster;
@@ -118,8 +118,9 @@ export function autoDps(state) {
   return autoSpeed(state) * baseHit(state);
 }
 
+// Kills stay at KILLS_PER_STAGE so the boss can be challenged again at once.
 function failBoss(state, events) {
-  state.kills = 0;
+  state.kills = KILLS_PER_STAGE;
   state.monster = null;
   events.push({ type: 'bossFail' });
 }
@@ -148,8 +149,8 @@ function kill(state, events) {
       advanceStage(state, events);
     }
   } else {
-    state.kills++;
-    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0) {
+    state.kills = Math.min(KILLS_PER_STAGE, state.kills + 1);
+    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0 && state.autoAdvance) {
       advanceStage(state, events);
     }
   }
@@ -193,6 +194,21 @@ export function tick(state, dt, rng) {
     if (state.monster.timer <= 0) failBoss(state, events);
   }
   return events;
+}
+
+export function setAutoAdvance(state, on) {
+  state.autoAdvance = !!on;
+}
+
+// A boss can be challenged on a boss stage once its 10 kills are done.
+export function bossReady(state) {
+  return state.stage % 10 === 0 && state.kills >= KILLS_PER_STAGE && !state.cleared
+    && !(state.monster && state.monster.isBoss);
+}
+export function challengeBoss(state) {
+  if (!bossReady(state)) return false;
+  spawnMonster(state, true);
+  return true;
 }
 
 export function buyAuto(state) {

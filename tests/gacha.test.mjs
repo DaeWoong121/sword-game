@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RARITIES, WEAPONS, PITY, weaponById, sellPrice, ticketPrice, bossTickets, INV_MAX } from '../src/balance.js';
-import { newState, click } from '../src/logic.js';
+import { newState, click, challengeBoss } from '../src/logic.js';
 import { makeRng } from '../src/rng.js';
 import { pull, buyTickets, equip, sell, needsConfirm, rollRarity } from '../src/gacha.js';
 
@@ -36,7 +36,7 @@ test('needsConfirm', () => {
   assert.equal(needsConfirm({id:id('rare'),lv:0}),false); assert.equal(needsConfirm({id:id('epic'),lv:0}),true); assert.equal(needsConfirm({id:id('legend'),lv:0}),true);
 });
 test('boss kill grants tickets', () => {
-  const s=newState(); s.tickets=0; s.stage=10; s.kills=10; s.maxStage=10; s.perm.atk=1e9;
+  const s=newState(); s.tickets=0; s.stage=10; s.kills=10; s.maxStage=10; s.perm.atk=1e9; challengeBoss(s);
   let r; do { r=click(s,()=>0.99); } while(!r.killed);
   const k=r.events.find(e=>e.type==='kill'); assert.equal(k.isBoss,true); assert.equal(k.tickets,bossTickets(10)); assert.equal(s.tickets,bossTickets(10)); assert.ok(bossTickets(10)>=1);
 });

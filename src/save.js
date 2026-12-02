@@ -1,7 +1,7 @@
 import { newState } from './logic.js';
-import { STAGES, MAX_LV, weaponById } from './balance.js';
+import { STAGES, MAX_LV, INV_MAX, PITY, KILLS_PER_STAGE, weaponById } from './balance.js';
 
-export const SAVE_KEY = 'swordforge.v1';
+export const SAVE_KEY = 'swordforge.v2';
 
 export function serialize(state) { return JSON.stringify(state); }
 
@@ -42,12 +42,16 @@ export function deserialize(str) {
   const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(v)));
   out.stage = clampInt(out.stage, 1, STAGES);
   out.maxStage = clampInt(out.maxStage, 1, STAGES);
-  // Inventory (minimal; full save v2 validation is Task 3): keep well-formed items
-  // of known weapons with unique integer uids, clamp lv, keep equip only if it exists.
+  out.tickets = clampInt(out.tickets, 0, Number.MAX_SAFE_INTEGER);
+  out.pity = clampInt(out.pity, 0, PITY - 1);
+  out.kills = clampInt(out.kills, 0, KILLS_PER_STAGE);
+  // Inventory: keep at most INV_MAX well-formed items of known weapons with unique
+  // integer uids >= 1, clamp lv, keep equip only if it exists, repair nextUid.
   if (Array.isArray(d.inv)) {
     const uids = new Set();
     for (const it of d.inv) {
-      if (!isObj(it) || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
+      if (out.inv.length >= INV_MAX) break;
+      if (!isObj(it) || it.uid < 1 || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
       uids.add(it.uid);
       out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, MAX_LV) });
     }

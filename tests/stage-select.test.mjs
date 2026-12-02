@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KILLS_PER_STAGE } from '../src/balance.js';
-import { newState, click, tick, setStage } from '../src/logic.js';
+import { newState, click, tick, setStage, challengeBoss } from '../src/logic.js';
 import { serialize, deserialize } from '../src/save.js';
 
 const never = () => 0.99;
@@ -26,13 +26,18 @@ test('setStage moves, resets kills, spawns a normal monster; climbing back works
   assert.equal(setStage(s, 30), true); assert.equal(s.stage, 30);
   assert.equal(s.monster.isBoss, false);
 });
+test('setStage onto a boss stage resets kills and spawns a normal monster', () => {
+  const s = newState(); s.stage = 5; s.maxStage = 30; s.kills = 4;
+  assert.equal(setStage(s, 20), true);
+  assert.equal(s.kills, 0); assert.equal(s.monster.isBoss, false);
+});
 test('progressing from a lower stage does not lower maxStage', () => {
   const s = newState(); s.stage = 3; s.maxStage = 20;
   for (let i = 0; i < KILLS_PER_STAGE; i++) killOne(s);
   assert.equal(s.stage, 4); assert.equal(s.maxStage, 20);
 });
 test('setStage refused during a boss fight and after clearing', () => {
-  const s = newState(); s.stage = 20; s.maxStage = 20; s.kills = 10; tick(s, 0.1, never);
+  const s = newState(); s.stage = 20; s.maxStage = 20; s.kills = 10; challengeBoss(s); tick(s, 0.1, never);
   assert.equal(s.monster.isBoss, true);
   assert.equal(setStage(s, 10), false); assert.equal(s.stage, 20); assert.equal(s.monster.isBoss, true);
   const c = newState(); c.stage = 50; c.maxStage = 50; c.cleared = true;

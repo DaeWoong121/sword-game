@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHOP } from '../src/balance.js';
+import { SHOP, INV_MAX, PITY } from '../src/balance.js';
 import { newState, buyShop, tryEnhance } from '../src/logic.js';
 import { serialize, deserialize, saveToStorage, loadFromStorage } from '../src/save.js';
 
@@ -72,15 +72,39 @@ test('invalid field types fall back to defaults', () => {
   assert.deepEqual(d.stats, n.stats); assert.equal(d.monster, null); assert.equal(d.cleared, false);
   assert.equal('evil' in d, false);
 });
+test('v1 save gives new v2 game', () => {
+  assert.deepEqual(deserialize(JSON.stringify({ version: 1, lv: 12, gold: 5 })), newState());
+});
+test('v2 roundtrip with inventory', () => {
+  const s = newState(); s.tickets = 4; s.pity = 17; s.gold = 99;
+  s.inv = [{ uid: 3, id: 'rusty_sword', lv: 5 }, { uid: 8, id: 'rusty_sword', lv: 25 }]; s.equip = 8; s.nextUid = 9;
+  s.autoAdvance = false; s.kills = 6;
+  assert.deepEqual(deserialize(serialize(s)), s);
+});
+test('bad inventory entries dropped, equip fixed, nextUid repaired', () => {
+  const ok = { uid: 4, id: 'rusty_sword', lv: 99 };
+  const d = deserialize(JSON.stringify({ version: 2, equip: 7, nextUid: 2, tickets: -3, pity: 500, autoAdvance: 'no',
+    inv: [ok, { uid: 4, id: 'rusty_sword', lv: 1 }, { uid: 0, id: 'rusty_sword', lv: 1 }, { uid: 1.5, id: 'rusty_sword', lv: 1 },
+      { uid: 6, id: 'nope', lv: 1 }, { uid: 7, id: 'rusty_sword', lv: 'x' }, null, 'x'] }));
+  assert.deepEqual(d.inv, [{ uid: 4, id: 'rusty_sword', lv: 25 }]);
+  assert.equal(d.equip, null); assert.equal(d.nextUid, 5);
+  assert.equal(d.tickets, 0); assert.equal(d.pity, PITY - 1); assert.equal(d.autoAdvance, true);
+  const e = deserialize(JSON.stringify({ version: 2, equip: 4, inv: [ok] })); assert.equal(e.equip, 4);
+});
+test('inventory capped at INV_MAX', () => {
+  const inv = Array.from({ length: INV_MAX + 5 }, (_, i) => ({ uid: i + 1, id: 'rusty_sword', lv: 0 }));
+  const d = deserialize(JSON.stringify({ version: 2, inv }));
+  assert.equal(d.inv.length, INV_MAX); assert.equal(d.nextUid, INV_MAX + 1);
+});
 test('storage roundtrip and throwing storage', (t) => {
   const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const set = (v) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true, writable: true });
   t.after(() => { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; });
   const mem = {}; set({ getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; } });
   const s = newState(); s.gold = 9;
-  assert.equal(saveToStorage(s), true); assert.ok('swordforge.v1' in mem);
+  assert.equal(saveToStorage(s), true); assert.ok('swordforge.v2' in mem);
   assert.deepEqual(loadFromStorage(), s);
-  mem['swordforge.v1'] = undefined; delete mem['swordforge.v1'];
+  mem['swordforge.v2'] = undefined; delete mem['swordforge.v2'];
   assert.deepEqual(loadFromStorage(), newState());
   set({ getItem() { throw 1; }, setItem() { throw 1; } });
   assert.equal(saveToStorage(newState()), false);
