@@ -25,15 +25,19 @@ function pickWeapon(rarityId, rng) {
   return list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
 }
 
+// A 10-pull (10 tickets) gives 11 weapons: 10 + 1 bonus.
+export function pullCount(n) { return n === 10 ? 11 : n; }
+
 export function pull(state, n, rng) {
   if (state.tickets < n) return { ok: false, reason: 'tickets' };
-  if (INV_MAX - state.inv.length < n) return { ok: false, reason: 'full' };
+  const count = pullCount(n);
+  if (INV_MAX - state.inv.length < count) return { ok: false, reason: 'full' };
   state.tickets -= n;
   const rolled = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < count; i++) {
     const pityHit = state.pity >= PITY - 1;
     let rid = rollRarity(rng, { pityHit });
-    if (n === 10 && i === n - 1 && !rolled.some((x) => rankOf(x) >= rankOf('rare')) && rankOf(rid) < rankOf('rare')) {
+    if (n === 10 && i === count - 1 && !rolled.some((x) => rankOf(x) >= rankOf('rare')) && rankOf(rid) < rankOf('rare')) {
       rid = rollRarity(rng, { pityHit, guaranteeRare: true });
     }
     state.pity = rankOf(rid) >= rankOf('epic') ? 0 : state.pity + 1;

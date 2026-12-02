@@ -16,14 +16,14 @@ export const SWORDS = [
 
 // ---- Weapons (v2: gacha) ---- tuned by the Task 4 sim (sim/RESULT.md).
 // rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
-// Steps are ~0.5-1.2 enhance levels and epic+ is rare outside the 50-pull pity:
-// a bigger spread (or a frequent early epic) made run time mostly gacha luck.
+// Steps are ~0.5-0.7 enhance levels: with the spec's 1/3/10/30/100 spread an early
+// epic/legend decided the run time. Rates stay near the spec so epics come often.
 export const RARITIES = [
-  { id: 'common',   name: '일반', mult: 1, rate: 0.625, color: '#b8b8b8', sellBase: 4 },
+  { id: 'common',   name: '일반', mult: 1, rate: 0.578, color: '#b8b8b8', sellBase: 4 },
   { id: 'uncommon', name: '고급', mult: 1.5, rate: 0.25,  color: '#5fd35f', sellBase: 8 },
-  { id: 'rare',     name: '희귀', mult: 2.5, rate: 0.115,  color: '#4fa3ff', sellBase: 12 },
-  { id: 'epic',     name: '영웅', mult: 5, rate: 0.0085, color: '#c070ff', sellBase: 60 },
-  { id: 'legend',   name: '전설', mult: 12, rate: 0.0015,color: '#ffb020', sellBase: 200 },
+  { id: 'rare',     name: '희귀', mult: 2.5, rate: 0.11,  color: '#4fa3ff', sellBase: 12 },
+  { id: 'epic',     name: '영웅', mult: 3.5, rate: 0.05, color: '#c070ff', sellBase: 60 },
+  { id: 'legend',   name: '전설', mult: 6, rate: 0.012,color: '#ffb020', sellBase: 200 },
 ];
 
 // mult: within-rarity spread (0.85~1.15). Only epic/legend have an effect.
@@ -91,7 +91,7 @@ export const BOSS_GATE = [1.5, 10, 14.5, 19, 24];
 export const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * 1.25^k
 // v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
 // wall also expects the rarity a player typically holds by then (gacha luck included).
-export const GATE_RARITY = [1, 1.5, 2.5, 3.5, 5];
+export const GATE_RARITY = [1, 2, 3, 4.5, 6];
 const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 const ZONE_HITS = 2, ZONE_STEP = 1.1;
 export function monsterHp(stage, isBoss) {
@@ -105,7 +105,7 @@ export function monsterHp(stage, isBoss) {
 // Gold of a zone's last stage follows GOLD_GROWTH per stage; inside a zone it
 // steps by only GOLD_STEP, so a stronger weapon (gacha luck) that farms further
 // into a zone earns less extra than beating the boss that opens the next zone.
-export const GOLD_GROWTH = 1.49, GOLD_STEP = 1.2, GOLD_BASE = 1.25;
+export const GOLD_GROWTH = 1.49, GOLD_STEP = 1.2, GOLD_BASE = 1.24;
 export function monsterGold(stage, isBoss) {
   const z = Math.floor((stage - 1) / 10), i = (stage - 1) % 10;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z + 9) * Math.pow(GOLD_STEP, i - 9);
@@ -138,7 +138,7 @@ export function ticketPrice(maxStage) { return Math.max(1, Math.round(monsterGol
 // sellBase (a +0 weapon) stays far below a ticket even at stage 1, so pulling to
 // sell never pays; enhanced weapons refund SELL_REFUND of the gold spent enhancing
 // them (steep in lv). Never more than that, so enhance-and-sell cannot print gold.
-export const SELL_REFUND = 0.5;
+export const SELL_REFUND = 0.8;
 export function enhanceSpent(lv) { let c = 0; for (let l = 0; l < lv; l++) c += enhanceCost(l); return c; }
 export function sellPrice(rarityId, lv) {
   const r = RARITIES.find((x) => x.id === rarityId);

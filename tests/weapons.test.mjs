@@ -51,10 +51,10 @@ test('weaponPower = weapon mult x rarity mult x swordAtk(lv); clickDamage uses i
   assert.equal(curLv(s), 7);
 });
 // Spec 5.10 asked for ~1.5 levels per rarity step (legend +10 ~ common +16); the Task 4
-// sim showed that spread makes run time mostly gacha luck, so steps are ~0.5-1.2 levels.
-test('rarity mults rise and every legend is worth at least 3 enhance levels', () => {
+// sim showed that spread makes run time mostly gacha luck, so steps are ~0.5-0.7 levels.
+test('rarity mults rise and every legend is worth at least 2 enhance levels', () => {
   for (let i = 1; i < RARITIES.length; i++) assert.ok(RARITIES[i].mult >= RARITIES[i - 1].mult * 1.4, RARITIES[i].id);
-  for (const w of byRarity('legend')) assert.ok(weaponPower({ id: w.id, lv: 0 }) >= weaponPower({ id: byRarity('common')[0].id, lv: 3 }), w.id);
+  for (const w of byRarity('legend')) assert.ok(weaponPower({ id: w.id, lv: 0 }) >= weaponPower({ id: byRarity('common')[0].id, lv: 2 }), w.id);
 });
 test('enhance without weapon', () => assert.equal(tryEnhance(newState(), () => 0).result, 'noweapon'));
 test('enhance success raises the equipped item lv', () => {

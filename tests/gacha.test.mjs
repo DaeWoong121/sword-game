@@ -7,8 +7,8 @@ import { pull, buyTickets, ticketCost, equip, sell, needsConfirm, rollRarity } f
 
 test('first free pull gives a weapon and equips it', () => { const s=newState(); const r=pull(s,1,makeRng(1)); assert.ok(r.ok); assert.equal(s.tickets,0); assert.equal(s.inv.length,1); assert.equal(s.equip, s.inv[0].uid); assert.equal(s.stats.pulls,1); });
 test('no tickets', () => { const s=newState(); s.tickets=0; assert.deepEqual(pull(s,1,makeRng(1)), {ok:false, reason:'tickets'}); });
-test('inventory too full for 10-pull changes nothing', () => { const s=newState(); s.tickets=10; s.inv=Array.from({length:15},(_,i)=>({uid:i+1,id:WEAPONS[0].id,lv:0})); s.nextUid=16; const before=JSON.stringify(s); assert.deepEqual(pull(s,10,makeRng(1)), {ok:false, reason:'full'}); assert.equal(JSON.stringify(s), before); });
-test('10-pull always has rare or better', () => { for (let seed=1; seed<=300; seed++){ const s=newState(); s.tickets=10; const r=pull(s,10,makeRng(seed)); assert.equal(r.items.length,10); assert.ok(r.items.some(it=>['rare','epic','legend'].includes(weaponById(it.id).rarity))); } });
+test('inventory too full for 10-pull (needs 11 slots) changes nothing', () => { const s=newState(); s.tickets=10; s.inv=Array.from({length:10},(_,i)=>({uid:i+1,id:WEAPONS[0].id,lv:0})); s.nextUid=11; const before=JSON.stringify(s); assert.deepEqual(pull(s,10,makeRng(1)), {ok:false, reason:'full'}); assert.equal(JSON.stringify(s), before); });
+test('10-pull always has rare or better', () => { for (let seed=1; seed<=300; seed++){ const s=newState(); s.tickets=10; const r=pull(s,10,makeRng(seed)); assert.equal(r.items.length,11); assert.ok(r.items.some(it=>['rare','epic','legend'].includes(weaponById(it.id).rarity))); } });
 test('pity guarantees epic+ on the PITY-th pull', () => { const s=newState(); s.tickets=PITY; const got=[]; for(let i=0;i<PITY;i++){ s.inv=[]; got.push(weaponById(pull(s,1,()=>0.999).items[0].id).rarity); } assert.deepEqual(got.slice(0,PITY-1).every(r=>r==='common'), true); assert.ok(['epic','legend'].includes(got[PITY-1])); assert.equal(s.pity, 0); });
 test('rollRarity bands', () => { assert.equal(rollRarity(()=>0.999,{}),'common'); assert.equal(rollRarity(()=>0,{}),'legend'); assert.ok(['rare','epic','legend'].includes(rollRarity(()=>0.999,{guaranteeRare:true}))); });
 test('rates roughly match over 20000 single pulls', () => {
@@ -69,4 +69,17 @@ test('selling refunds part of the enhance gold, never more (no enhance-and-sell 
     assert.ok(sellPrice(r.id, lv) > sellPrice(r.id, lv - 1));
     assert.ok(sellPrice(r.id, lv) - sellPrice(r.id, 0) < enhanceSpent(lv), `${r.id} +${lv}`);
   }
+});
+test('10-pull gives 11 weapons (10 + 1 bonus): uids, stats, tickets, pity per item', () => {
+  const s=newState(); s.tickets=10; s.inv=Array.from({length:9},(_,i)=>({uid:i+1,id:WEAPONS[0].id,lv:0})); s.nextUid=10; s.pity=PITY-5;
+  const r=pull(s,10,()=>0.999); assert.ok(r.ok); assert.equal(r.items.length,11); assert.equal(s.inv.length,20); assert.equal(s.tickets,0);
+  assert.deepEqual(r.items.map(it=>it.uid), [10,11,12,13,14,15,16,17,18,19,20]); assert.equal(s.nextUid,21); assert.equal(s.stats.pulls,11);
+  assert.ok(['epic','legend'].includes(weaponById(r.items[4].id).rarity)); // pity hit on the 5th item
+  assert.equal(s.pity, 6);
+  assert.ok(['rare','epic','legend'].includes(weaponById(r.items[10].id).rarity) || r.items.slice(0,10).some(it=>['rare','epic','legend'].includes(weaponById(it.id).rarity)));
+});
+test('10-pull guarantee lands on the 11th item when the first 10 miss', () => {
+  const s=newState(); s.tickets=10; const r=pull(s,10,()=>0.999); assert.equal(r.items.length,11);
+  assert.ok(r.items.slice(0,10).every(it=>weaponById(it.id).rarity==='common'));
+  assert.ok(['rare','epic','legend'].includes(weaponById(r.items[10].id).rarity));
 });

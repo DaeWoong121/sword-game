@@ -12,8 +12,9 @@
 //  - the free ticket is pulled at once; held tickets (boss rewards) are pulled at once.
 //  - tickets are bought from a "ticket purse": SIM_SHARE of every gold gain (kills, sales)
 //    is set aside for tickets, the rest is for enhancing / auto. 10 tickets when the purse
-//    holds the 10-pack price (weakest spares are sold to make room), else 1 ticket if
-//    ticketPrice <= 1.5 x the equipped weapon's enhance cost. Bare hands: all gold buys tickets.
+//    holds the 10-pack price (11 weapons; weakest spares are sold to make room), else 1 ticket if
+//    ticketPrice <= 1.5 x the equipped weapon's enhance cost; after SIM_SINGLES (10) singles
+//    the player saves for the next 10-pull (11 weapons) instead. Bare hands: all gold buys tickets.
 //    (The brief's rule verbatim spends every coin on tickets once an enhance costs more than
 //    a ticket, so the player never saves for an enhance and never finishes; the purse keeps
 //    the brief's two buy conditions but caps how much of the income they eat.)
@@ -29,7 +30,7 @@
 import { makeRng } from '../src/rng.js';
 import { newState, curLv, equipped, weaponPower, tryEnhance, click, tick, buyAuto, buyShop, retreat,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
-import { pull, buyTickets, ticketCost, sell, equip } from '../src/gacha.js';
+import { pull, pullCount, buyTickets, ticketCost, sell, equip } from '../src/gacha.js';
 import { enhanceCost, autoCost, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, RARITIES, swordAtk } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
@@ -39,6 +40,7 @@ const SEEDS_ALT = Number(process.env.SIM_SEEDS_ALT) || 100;
 const ONLY_CPS = Number(process.env.SIM_CPS) || 0;
 const LITERAL = process.env.SIM_TICKETS === 'literal';
 const REBUILD = process.env.SIM_REBUILD !== '0';
+const SINGLES_THEN_TEN = Number(process.env.SIM_SINGLES) || 10;
 const TICKET_SHARE = Number(process.env.SIM_SHARE) || 0.55;
 const RUNS = ONLY_CPS ? [[ONLY_CPS, SEEDS]] : [[3, SEEDS], [2, SEEDS_ALT], [5, SEEDS_ALT]];
 const CAP_MIN = 300;
@@ -80,9 +82,10 @@ function sellDown(s, p, keep) {
 }
 
 function doPull(s, rng, p, n, t) {
-  if (INV_MAX - s.inv.length < n) sellDown(s, p, INV_MAX - n);
+  if (INV_MAX - s.inv.length < pullCount(n)) sellDown(s, p, INV_MAX - pullCount(n));
   const r = pull(s, n, rng);
   if (!r.ok) return false;
+  if (n === 10) { p.tens++; p.singles = 0; }
   for (const it of r.items) {
     p.pulls++;
     if (t < 1800) p.pulls30++; if (t < 3600) p.pulls60++;
@@ -125,7 +128,8 @@ function act(s, rng, p, t) {
     const g0 = s.gold;
     if (buyTickets(s, 10)) { p.purse -= g0 - s.gold; p.ticketGold += g0 - s.gold; return doPull(s, rng, p, 10, t); }
   }
-  if (p.purse >= tp && (bare || tp <= 1.5 * ec)) {
+  if (p.purse >= tp && (bare || (tp <= 1.5 * ec && p.singles < SINGLES_THEN_TEN))) {
+    p.singles++;
     const g0 = s.gold;
     if (buyTickets(s, 1)) { p.purse -= g0 - s.gold; p.ticketGold += g0 - s.gold; if (p.snap.length > 6) p.tpMin.push((g0 - s.gold) / ((p.killGold - p.snap[p.snap.length - 7]) || 1)); return doPull(s, rng, p, 1, t); }
   }
@@ -150,7 +154,7 @@ function runSeed(seed, CPS) {
   const rng = makeRng(seed);
   const s = newState();
   const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0,
-    snap: [], tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
+    singles: 0, tens: 0, snap: [], tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
   let nextClick = 0, nextAct = 0, maxHit = 0;
   const bigAt = {};
@@ -198,7 +202,7 @@ function runSeed(seed, CPS) {
     destroyZone: p.destroyZone, bossFails: p.bossTries, bigAt, moves: p.moves, firstEnh: p.firstEnh,
     pulls: p.pulls, secondPull: p.secondPull, firstEpic: p.firstEpic, firstLegend: p.firstLegend, bare: p.bare,
     sold: p.sold, soldGold: p.soldGold, rebuilds: p.rebuilds, endRarity: s.equip == null ? 'none' : rarityOf(equipped(s)),
-    tpMin: p.tpMin, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk };
+    tens: p.tens, tpMin: p.tpMin, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
@@ -222,11 +226,12 @@ function summary([cps, seeds]) {
   const allDl = res.flatMap((r) => r.destroyLvs);
   out.push(`destroyed-at level median ${allDl.length ? q(allDl, 0.5) : '-'}, range ${allDl.length ? Math.min(...allDl) + '..' + Math.max(...allDl) : '-'}`);
   const pulls = res.map((r) => r.pulls);
-  out.push(`pulls per run: median ${q(pulls, 0.5)}, p10 ${q(pulls, 0.1)}, p90 ${q(pulls, 0.9)} (by 30 min ${q(res.map((r) => r.pulls30), 0.5)}, by 60 min ${q(res.map((r) => r.pulls60), 0.5)}); sold median ${q(res.map((r) => r.sold), 0.5)}; rebuild swaps avg ${avg(res.map((r) => r.rebuilds)).toFixed(2)}`);
+  out.push(`pulls per run: median ${q(pulls, 0.5)}, p10 ${q(pulls, 0.1)}, p90 ${q(pulls, 0.9)} (by 30 min ${q(res.map((r) => r.pulls30), 0.5)}, by 60 min ${q(res.map((r) => r.pulls60), 0.5)}); sold median ${q(res.map((r) => r.sold), 0.5)}; 10-pulls avg ${avg(res.map((r) => r.tens)).toFixed(2)}; rebuild swaps avg ${avg(res.map((r) => r.rebuilds)).toFixed(2)}`);
   out.push(`gold split (avg share of kill gold): tickets ${(100 * avg(res.map((r) => r.ticketGold / r.killGold))).toFixed(0)}%, sales ${(100 * avg(res.map((r) => r.soldGold / r.killGold))).toFixed(0)}%; boss tickets avg ${avg(res.map((r) => r.bossTk)).toFixed(1)}`);
   const tpm = res.flatMap((r) => r.tpMin);
   out.push(`single ticket price in minutes of kill income (last 60 s): median ${fmt(q(tpm, 0.5))}, p10 ${fmt(q(tpm, 0.1))}, p90 ${fmt(q(tpm, 0.9))}`);
   const fe = defd(res.map((r) => r.firstEpic)), fl = defd(res.map((r) => r.firstLegend));
+  out.push(`R7: first epic+ median ${fmt(q(fe, 0.5) / 60)} min (target <= 35); seeds with a legend before the ending ${(100 * res.filter((r) => r.done && r.firstLegend !== undefined).length / seeds).toFixed(0)}% (target >= 50%)`);
   out.push(`first epic+: median ${fmt(q(fe, 0.5) / 60)} min (${(100 * fe.length / seeds).toFixed(0)}% of seeds); first legend: median ${fmt(q(fl, 0.5) / 60)} min (${(100 * fl.length / seeds).toFixed(0)}% of seeds)`);
   const er = {}; for (const r of res) er[r.endRarity] = (er[r.endRarity] || 0) + 1;
   out.push(`equipped rarity at the end: ${RARITIES.map((r) => `${r.name} ${er[r.id] || 0}`).join(', ')}`);
