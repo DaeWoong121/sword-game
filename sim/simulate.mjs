@@ -6,7 +6,7 @@
 //           every enhance success).
 //  - smart: same, but only fights a boss it can expect to beat (realistic player).
 import { makeRng } from '../src/rng.js';
-import { newState, tryEnhance, click, tick, buyAuto, buyShop, retreat, setStage, swordOf, clickDamage, autoDps, hitsToKill, recommendedStage } from '../src/logic.js';
+import { newState, curLv, tryEnhance, click, tick, buyAuto, buyShop, retreat, setStage, swordOf, clickDamage, autoDps, hitsToKill, recommendedStage } from '../src/logic.js';
 import { enhanceCost, autoCost, monsterHp, SWORDS, SHOP, MAX_LV, BOSS_TIME, CRIT_CHANCE, CRIT_MULT } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
@@ -30,6 +30,13 @@ function canBuyShop(s, id) {
 }
 
 const hitsAt = hitsToKill;
+// TEMP (Task 1): with no weapon, hand the player a +0 common sword (stand-in for
+// the free first pull / gacha until Task 4 reworks the sim policy).
+function armIfEmpty(s) {
+  if (s.inv.length) return;
+  s.inv.push({ uid: s.nextUid, id: 'rusty_sword', lv: 0 });
+  s.equip = s.nextUid++;
+}
 // The game's 추천 rule: highest reached stage whose normal monsters die in <= 5 hits.
 const farmStage = recommendedStage;
 
@@ -45,18 +52,18 @@ function act(s, rng, p) {
   }
   // Shards: protect -> atk -> luck -> gold (first affordable).
   for (const id of SHARD_ORDER) if (canBuyShop(s, id)) { buyShop(s, id); return true; }
-  if (s.lv < MAX_LV) {
-    const cost = enhanceCost(s.lv);
+  if (curLv(s) < MAX_LV) {
+    const cost = enhanceCost(curLv(s));
     if (s.gold >= cost) {
       // risky enhance: protect ticket preferred (bought above if affordable)
       const r = tryEnhance(s, rng);
       if (r.result === 'success') p.gate = true;
-      if (r.result === 'destroy') { p.relocate = true; p.destroyLvs.push(p.prevLv); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
+      if (r.result === 'destroy') { armIfEmpty(s); p.relocate = true; p.destroyLvs.push(p.prevLv); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
       return true;
     }
   }
   const ac = autoCost(s.autoLv);
-  if (s.gold >= ac && (s.lv >= MAX_LV || ac < 0.5 * enhanceCost(s.lv))) { buyAuto(s); return true; }
+  if (s.gold >= ac && (curLv(s) >= MAX_LV || ac < 0.5 * enhanceCost(curLv(s)))) { buyAuto(s); return true; }
   return false;
 }
 
@@ -64,6 +71,7 @@ function runSeed(seed, SMART, CPS) {
   const CLICK_EVERY = 1 / CPS;
   const rng = makeRng(seed);
   const s = newState();
+  armIfEmpty(s);
   const p = { gate: true, relocate: false, moves: 0, destroyLvs: [], prevLv: 0, destroyZone: [0, 0, 0, 0, 0], bossTries: 0 };
   const reach = {};
   const tierAt = { [swordOf(0).spriteId]: 0 };
@@ -82,15 +90,15 @@ function runSeed(seed, SMART, CPS) {
       p.seenBoss = s.monster; // judge each new boss once, at first sight
       const dps = (CPS * clickDamage(s) + autoDps(s)) * (1 + CRIT_CHANCE * (CRIT_MULT - 1));
       // a maxed sword cannot improve by enhancing: keep retrying (auto attacks grow)
-      p.gate = s.lv >= MAX_LV || dps * BOSS_TIME * 0.9 >= s.monster.maxHp;
+      p.gate = curLv(s) >= MAX_LV || dps * BOSS_TIME * 0.9 >= s.monster.maxHp;
     }
     if (s.monster && s.monster.isBoss && !p.gate) retreat(s);
     if (t >= nextAct - 1e-9) {
-      p.prevLv = s.lv;
+      p.prevLv = curLv(s);
       const n0 = s.stats.enhances;
       if (act(s, rng, p)) nextAct = t + REACT;
       if (n0 === 0 && s.stats.enhances > 0) p.firstEnh = t;
-      const sp = swordOf(s.lv).spriteId;
+      const sp = swordOf(curLv(s)).spriteId;
       if (!(sp in tierAt)) tierAt[sp] = t;
     }
     if (s.monster && s.monster.isBoss && !p.gate) retreat(s);
@@ -106,7 +114,7 @@ function runSeed(seed, SMART, CPS) {
     for (const e of evs) {
       if (e.type === 'hit') { dmg.auto[half] += e.dmg; noteHit(e.dmg); }
       else if (e.type === 'stage') { reach[e.stage] ??= s.playTime; onStage(); }
-      else if (e.type === 'bossFail') { p.gate = s.lv >= MAX_LV; p.bossTries++; }
+      else if (e.type === 'bossFail') { p.gate = curLv(s) >= MAX_LV; p.bossTries++; }
     }
   }
   return { seed, done: s.cleared, time: s.playTime / 60, destroys: s.stats.destroys, bestLv: s.bestLv,

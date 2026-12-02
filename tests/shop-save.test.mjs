@@ -4,6 +4,9 @@ import { SHOP } from '../src/balance.js';
 import { newState, buyShop, tryEnhance } from '../src/logic.js';
 import { serialize, deserialize, saveToStorage, loadFromStorage } from '../src/save.js';
 
+// v2: equip one common weapon (rusty_sword: mult 1 x common 1, so power = swordAtk(lv)).
+const arm = (s, lv) => { s.inv = [{ uid: 1, id: 'rusty_sword', lv }]; s.equip = 1; s.nextUid = 2; return s; };
+
 const shop = (id) => SHOP.find((x) => x.id === id);
 
 test('SHOP has four entries with Korean names', () => {
@@ -40,30 +43,31 @@ test('buyShop respects max', () => {
 });
 test('perm, shopLv and shards survive destruction', () => {
   const s = newState(); s.shards = 1e6; buyShop(s, 'atk'); buyShop(s, 'luck');
-  s.gold = 1e12; s.lv = 15; s.perm.luck = 0;
+  s.gold = 1e12; arm(s, 15); s.perm.luck = 0;
   const perm = structuredClone(s.perm), shopLv = structuredClone(s.shopLv);
   const r = tryEnhance(s, () => 0.9999);
   assert.equal(r.result, 'destroy');
   assert.deepEqual(s.perm, perm); assert.deepEqual(s.shopLv, shopLv); assert.ok(s.shards > 0);
 });
 
-test('roundtrip', () => { const s = newState(); s.gold = 123; s.lv = 7; s.monster = { hp: 5, maxHp: 9, isBoss: false, timer: 0 }; assert.deepEqual(deserialize(serialize(s)), s); });
+test('roundtrip', () => { const s = newState(); s.gold = 123; arm(s, 7); s.autoAdvance = false; s.monster = { hp: 5, maxHp: 9, isBoss: false, timer: 0 }; assert.deepEqual(deserialize(serialize(s)), s); });
 test('corrupt json gives new game', () => assert.deepEqual(deserialize('{oops'), newState()));
 test('non-object json gives new game', () => { for (const j of ['null', '5', '"x"', '[]']) assert.deepEqual(deserialize(j), newState()); });
 test('wrong version gives new game', () => {
-  assert.deepEqual(deserialize(JSON.stringify({ version: 2, gold: 5 })), newState());
+  assert.deepEqual(deserialize(JSON.stringify({ version: 1, gold: 5, lv: 7 })), newState()); // v1 save -> new game
+  assert.deepEqual(deserialize(JSON.stringify({ version: 3, gold: 5 })), newState());
   assert.deepEqual(deserialize(JSON.stringify({ gold: 5 })), newState());
 });
 test('missing fields filled with defaults', () => {
-  const d = deserialize(JSON.stringify({ version: 1, gold: 5 }));
-  assert.equal(d.gold, 5); assert.equal(d.lv, 0);
+  const d = deserialize(JSON.stringify({ version: 2, gold: 5 }));
+  assert.equal(d.gold, 5); assert.deepEqual(d.inv, []); assert.equal(d.equip, null); assert.equal(d.tickets, 1);
   assert.deepEqual(d.perm, newState().perm);
   assert.deepEqual(d.shopLv, newState().shopLv);
 });
 test('invalid field types fall back to defaults', () => {
-  const d = deserialize(JSON.stringify({ version: 1, gold: 'x', lv: null, shards: 7, perm: { atk: 'a', gold: 0.4, bogus: 1 }, stats: 3, monster: { hp: 'x' }, cleared: 'yes', evil: 1 }));
+  const d = deserialize(JSON.stringify({ version: 2, gold: 'x', inv: 'x', equip: 9, shards: 7, perm: { atk: 'a', gold: 0.4, bogus: 1 }, stats: 3, monster: { hp: 'x' }, cleared: 'yes', evil: 1 }));
   const n = newState();
-  assert.equal(d.gold, 0); assert.equal(d.lv, 0); assert.equal(d.shards, 7);
+  assert.equal(d.gold, 0); assert.deepEqual(d.inv, []); assert.equal(d.equip, null); assert.equal(d.shards, 7);
   assert.equal(d.perm.atk, 0); assert.equal(d.perm.gold, 0.4); assert.equal('bogus' in d.perm, false);
   assert.deepEqual(d.stats, n.stats); assert.equal(d.monster, null); assert.equal(d.cleared, false);
   assert.equal('evil' in d, false);

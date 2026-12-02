@@ -41,8 +41,8 @@ test('setStage refused during a boss fight and after clearing', () => {
 test('deserialize keeps maxStage; old or bad saves fall back sensibly', () => {
   const s = newState(); s.stage = 14; s.maxStage = 27;
   assert.equal(deserialize(serialize(s)).maxStage, 27);
-  assert.equal(deserialize(JSON.stringify({ version: 1 })).maxStage, 1);
-  const old = deserialize(JSON.stringify({ version: 1, stage: 33 }));
+  assert.equal(deserialize(JSON.stringify({ version: 2 })).maxStage, 1);
+  const old = deserialize(JSON.stringify({ version: 2, stage: 33 }));
   assert.equal(old.maxStage, 33);
-  assert.equal(deserialize(JSON.stringify({ version: 1, maxStage: 'x' })).maxStage, 1);
+  assert.equal(deserialize(JSON.stringify({ version: 2, maxStage: 'x' })).maxStage, 1);
 });

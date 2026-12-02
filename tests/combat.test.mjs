@@ -4,6 +4,9 @@ import { monsterHp, monsterGold, autoCost, autoRate, KILLS_PER_STAGE, BOSS_TIME,
 import { newState, click, tick, buyAuto, retreat, autoDps, clickDamage } from '../src/logic.js';
 import { formatNum } from '../src/format.js';
 
+// v2: equip one common weapon (rusty_sword: mult 1 x common 1, so power = swordAtk(lv)).
+const arm = (s, lv) => { s.inv = [{ uid: 1, id: 'rusty_sword', lv }]; s.equip = 1; s.nextUid = 2; return s; };
+
 const never = () => 0.99;  // no crit
 const always = () => 0;    // crit
 
@@ -15,7 +18,7 @@ test('10 kills advance stage', () => {
   assert.equal(s.stage, 2); assert.equal(s.kills, 0);
 });
 test('early monsters die in 3-8 clicks with +0 sword', () => {
-  const n = Math.ceil(monsterHp(1, false) / clickDamage(newState()));
+  const n = Math.ceil(monsterHp(1, false) / clickDamage(arm(newState(), 0)));
   assert.ok(n >= 3 && n <= 8, `clicks=${n}`);
 });
 test('boss appears after 10 kills on stage 10', () => {
@@ -40,7 +43,7 @@ test('boss timeout gives bossFail and no advance', () => {
   assert.equal(s.monster.isBoss, false);
 });
 test('boss kill advances stage and counts', () => {
-  const s = newState(); s.stage = 10; s.kills = 10; s.lv = 25;
+  const s = newState(); s.stage = 10; s.kills = 10; arm(s, 25);
   const r = killOne(s);
   assert.equal(s.stage, 11); assert.equal(s.kills, 0); assert.equal(s.stats.bosses, 1);
   assert.ok(r.events.some(e => e.type === 'stage' && e.stage === 11));
@@ -53,7 +56,7 @@ test('retreat from boss resets kills on same stage', () => {
   assert.equal(retreat(s), false);
 });
 test('killing stage 50 boss sets cleared and emits ending, then does nothing', () => {
-  const s = newState(); s.stage = 50; s.kills = 10; s.lv = 25;
+  const s = newState(); s.stage = 50; s.kills = 10; arm(s, 25);
   const r = killOne(s);
   assert.equal(s.cleared, true);
   assert.ok(r.events.some(e => e.type === 'ending'));
@@ -76,7 +79,7 @@ test('autoDps is 0 without auto upgrades; auto attacks kill and emit events', ()
   assert.ok(s.gold > 0);
 });
 test('crit triples damage; perm.atk and perm.gold scale', () => {
-  const s = newState(); s.perm.atk = 1; s.perm.gold = 0.5;
+  const s = arm(newState(), 0); s.perm.atk = 1; s.perm.gold = 0.5;
   const r = click(s, always);
   assert.equal(r.crit, true); assert.equal(r.dmg, swordAtk(0) * 2 * 3);
   const s2 = newState(); s2.perm.gold = 0.5; s2.monster = { hp: 1, maxHp: 1, isBoss: false, timer: 0 };

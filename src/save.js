@@ -1,5 +1,5 @@
 import { newState } from './logic.js';
-import { STAGES, MAX_LV } from './balance.js';
+import { STAGES, MAX_LV, weaponById } from './balance.js';
 
 export const SAVE_KEY = 'swordforge.v1';
 
@@ -20,7 +20,7 @@ export function deserialize(str) {
   const out = newState();
   let d;
   try { d = JSON.parse(str); } catch { return out; }
-  if (!isObj(d) || d.version !== 1) return out;
+  if (!isObj(d) || d.version !== 2) return out; // v1 saves start a new game
   for (const k of Object.keys(out)) {
     if (k === 'version' || !(k in d)) continue;
     const v = d[k], def = out[k];
@@ -29,6 +29,8 @@ export function deserialize(str) {
       else if (isObj(v) && isNum(v.hp) && isNum(v.maxHp) && typeof v.isBoss === 'boolean' && isNum(v.timer)) {
         out.monster = { hp: v.hp, maxHp: v.maxHp, isBoss: v.isBoss, timer: v.timer };
       }
+    } else if (k === 'inv' || k === 'equip') {
+      continue; // handled below
     } else if (typeof def === 'number') {
       if (isNum(v)) out[k] = v;
     } else if (typeof def === 'boolean') {
@@ -40,7 +42,18 @@ export function deserialize(str) {
   const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(v)));
   out.stage = clampInt(out.stage, 1, STAGES);
   out.maxStage = clampInt(out.maxStage, 1, STAGES);
-  out.lv = clampInt(out.lv, 0, MAX_LV);
+  // Inventory (minimal; full save v2 validation is Task 3): keep well-formed items
+  // of known weapons with unique integer uids, clamp lv, keep equip only if it exists.
+  if (Array.isArray(d.inv)) {
+    const uids = new Set();
+    for (const it of d.inv) {
+      if (!isObj(it) || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
+      uids.add(it.uid);
+      out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, MAX_LV) });
+    }
+  }
+  out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null;
+  out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
   return out;

@@ -1,60 +1,97 @@
 import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
-  monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP } from './balance.js';
+  monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP,
+  RARITIES, BARE_ATK, weaponById } from './balance.js';
 
 export function newState() {
   return {
-    gold: 0, shards: 0, lv: 0, bestLv: 0, protect: 0,
+    gold: 0, shards: 0, tickets: 1, pity: 0,
+    inv: [], equip: null, nextUid: 1,
+    bestLv: 0, protect: 0,
     perm: { atk: 0, gold: 0, luck: 0 },
     shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
-    autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null, playTime: 0,
-    stats: { enhances: 0, destroys: 0, bosses: 0 },
-    cleared: false, version: 1,
+    autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
+    autoAdvance: true, playTime: 0,
+    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0 },
+    cleared: false, version: 2,
   };
 }
 
+// Deprecated: v1 sword tiers by level. Still used by render.js/sim until Task 5.
 export function swordOf(lv) {
   let found = SWORDS[0];
   for (const s of SWORDS) if (s.minLv <= lv) found = s;
   return found;
 }
 
-// Odds for the next attempt with the luck upgrade applied (used by tryEnhance and the UI).
+// ---- Weapons / inventory ----
+// Inventory item: { uid, id, lv }. state.equip is the equipped item's uid (or null).
+export function equipped(state) {
+  if (state.equip == null) return null;
+  return state.inv.find((it) => it.uid === state.equip) || null;
+}
+export function curLv(state) { const it = equipped(state); return it ? it.lv : 0; }
+export function weaponPower(item) {
+  const w = weaponById(item.id);
+  const r = RARITIES.find((x) => x.id === w.rarity);
+  return w.mult * r.mult * swordAtk(item.lv);
+}
+// Sum of the equipped weapon's effect values of `type` (0 if none).
+export function effectTotal(state, type) {
+  const it = equipped(state);
+  if (!it) return 0;
+  const e = weaponById(it.id).effect;
+  return e && e.type === type ? e.value : 0;
+}
+// Equip the inventory item with the highest weaponPower (null if inventory empty).
+export function autoEquipBest(state) {
+  let best = null, bp = -Infinity;
+  for (const it of state.inv) { const p = weaponPower(it); if (p > bp) { bp = p; best = it; } }
+  state.equip = best ? best.uid : null;
+  return best;
+}
+
+// Odds for the next attempt on the equipped weapon (used by tryEnhance and the UI).
+// Luck and the safe effect lower destroy, but never below half the base value;
+// success is capped so the destroy floor always holds.
 export function effectiveOdds(state) {
-  const o = enhanceOdds(state.lv);
+  const o = enhanceOdds(curLv(state));
   const luck = state.perm.luck || 0;
-  const success = Math.min(1, o.success + luck);
-  const destroy = Math.min(1 - success, Math.max(0, o.destroy - luck));
+  const destroy = Math.max(o.destroy * 0.5, o.destroy - luck - effectTotal(state, 'safe'));
+  if (o.success + luck >= 1 - destroy) return { success: 1 - destroy, down: 0, destroy };
+  const success = o.success + luck;
   return { success, down: Math.max(0, 1 - success - destroy), destroy };
 }
 
 export function tryEnhance(state, rng) {
-  if (state.lv >= MAX_LV) return { result: 'max', lv: state.lv };
-  const cost = enhanceCost(state.lv);
-  if (state.gold < cost) return { result: 'nogold', lv: state.lv };
+  const item = equipped(state);
+  if (!item) return { result: 'noweapon', lv: 0 };
+  if (item.lv >= MAX_LV) return { result: 'max', lv: item.lv };
+  const cost = enhanceCost(item.lv);
+  if (state.gold < cost) return { result: 'nogold', lv: item.lv };
   state.gold -= cost;
   state.stats.enhances++;
 
   const { success, destroy } = effectiveOdds(state);
   const r = rng();
-  let result;
   if (r < success) {
-    result = 'success';
-    state.lv++;
-    if (state.lv > state.bestLv) state.bestLv = state.lv;
-  } else if (r < 1 - destroy) {
-    result = 'down';
-    state.lv--;
-  } else if (state.protect > 0) {
-    result = 'protected';
-    state.protect--;
-  } else {
-    result = 'destroy';
-    state.shards += shardsOnDestroy(state.lv);
-    state.lv = 0;
-    state.stats.destroys++;
+    item.lv++;
+    if (item.lv > state.bestLv) state.bestLv = item.lv;
+    return { result: 'success', lv: item.lv };
   }
-  return { result, lv: state.lv };
+  if (r < 1 - destroy) {
+    item.lv--;
+    return { result: 'down', lv: item.lv };
+  }
+  if (state.protect > 0) {
+    state.protect--;
+    return { result: 'protected', lv: item.lv };
+  }
+  state.shards += shardsOnDestroy(item.lv);
+  state.stats.destroys++;
+  state.inv.splice(state.inv.indexOf(item), 1);
+  const next = autoEquipBest(state);
+  return { result: 'destroy', lv: 0, lost: { id: item.id, lv: item.lv }, equipped: next };
 }
 
 // ---- Hunting ----
@@ -65,11 +102,20 @@ export function spawnMonster(state) {
   return state.monster;
 }
 
+// Base hit of the equipped weapon (bare hands if none), with the atk upgrade.
+function baseHit(state) {
+  const it = equipped(state);
+  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk);
+}
 export function clickDamage(state) {
-  return swordAtk(state.lv) * (1 + state.perm.atk) * CLICK_MULT;
+  return baseHit(state) * CLICK_MULT;
+}
+// Auto attacks per second, with the weapon's auto effect.
+function autoSpeed(state) {
+  return autoRate(state.autoLv) * (1 + effectTotal(state, 'auto'));
 }
 export function autoDps(state) {
-  return autoRate(state.autoLv) * swordAtk(state.lv) * (1 + state.perm.atk);
+  return autoSpeed(state) * baseHit(state);
 }
 
 function failBoss(state, events) {
@@ -87,7 +133,7 @@ function advanceStage(state, events) {
 
 function kill(state, events) {
   const m = state.monster;
-  const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold));
+  const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold + effectTotal(state, 'gold')));
   state.gold += gold;
   events.push({ type: 'kill', gold, isBoss: m.isBoss });
   state.monster = null;
@@ -110,7 +156,7 @@ function kill(state, events) {
 
 function attack(state, base, rng, events) {
   if (!state.monster) spawnMonster(state);
-  const crit = rng() < CRIT_CHANCE;
+  const crit = rng() < CRIT_CHANCE + effectTotal(state, 'crit');
   const dmg = base * (crit ? CRIT_MULT : 1);
   state.monster.hp -= dmg;
   events.push({ type: 'hit', dmg, crit });
@@ -133,8 +179,8 @@ export function tick(state, dt, rng) {
   const events = [];
   state.playTime += dt;
   if (!state.monster) spawnMonster(state);
-  state.autoAcc = (state.autoAcc || 0) + autoRate(state.autoLv) * dt;
-  const dmg = clickDamage(state) / CLICK_MULT;
+  state.autoAcc = (state.autoAcc || 0) + autoSpeed(state) * dt;
+  const dmg = baseHit(state);
   while (state.autoAcc >= 1 && !state.cleared) {
     state.autoAcc -= 1;
     attack(state, dmg, rng, events);
@@ -173,7 +219,7 @@ export function setStage(state, n) {
   return true;
 }
 
-// Clicks (no crit) a normal monster of `stage` takes at the current sword.
+// Clicks (no crit) a normal monster of `stage` takes with the equipped weapon.
 export function hitsToKill(state, stage) {
   return monsterHp(stage, false) / clickDamage(state);
 }
