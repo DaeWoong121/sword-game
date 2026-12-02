@@ -569,12 +569,15 @@ const CRIT_MULT = 3;
 // the stages are passed one by one while the weapon grows, instead of all at once and
 // then a long stop in front of the boss. A destroyed sword drops to an earlier stage
 // via setStage and climbs back.
-const BOSS_GATE = [4.5, 9.5, 14.5, 19, 23.5];
+// The first wall is low (+4): with fixed, dear early tickets a player meets the stage 10
+// boss with a common or uncommon weapon.
+const BOSS_GATE = [4, 9.5, 14.5, 19, 23.5];
 // Sized for the realistic 3 clicks/s (R8): 3 hits/s x 30 s = 90 gate-level hits;
 // auto attacks and crits give the margin.
 const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * BOSS_SCALE[k]
-// Later bosses get more hp because auto attacks grow (the 20 boss comes before much auto).
-const BOSS_SCALE = [1, 1, 1.7, 2, 2.6];
+// Later bosses get more hp because auto attacks grow (the 20 boss comes before much auto);
+// the last one less than before, so the stage 50 boss is not a second wall.
+const BOSS_SCALE = [1, 1, 1.7, 2, 2.1];
 // v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
 // wall also expects the rarity a player typically holds by then (gacha luck included).
 const GATE_RARITY = [1, 2, 2.95, 4.5, 6.1];
@@ -596,7 +599,8 @@ function monsterHp(stage, isBoss) {
 // each 10-stage zone so every zone takes a similar time (sim: zone times in
 // sim/RESULT.md). A boss kill pays 20 normal kills.
 const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
-const GOLD_ZONE = [8, 8.5, 12.5, 10.5, 6.3];
+// Zone 1 pays more so the first bought ticket (TICKET_PRICE) comes after ~4 min.
+const GOLD_ZONE = [13, 8.5, 12.5, 10.5, 6.3];
 function monsterGold(stage, isBoss) {
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
