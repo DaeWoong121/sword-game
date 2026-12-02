@@ -1,4 +1,4 @@
-import { newState } from './logic.js';
+import { newState, autoEquipBest } from './logic.js';
 import { STAGES, MAX_LV, INV_MAX, PITY, KILLS_PER_STAGE, weaponById } from './balance.js';
 
 export const SAVE_KEY = 'swordforge.v2';
@@ -57,6 +57,7 @@ export function deserialize(str) {
     }
   }
   out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null;
+  if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select

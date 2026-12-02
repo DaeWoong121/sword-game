@@ -1,4 +1,4 @@
-import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy,
+import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
   monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP,
   RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets } from './balance.js';
@@ -15,13 +15,6 @@ export function newState() {
     stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0 },
     cleared: false, version: 2,
   };
-}
-
-// Deprecated: v1 sword tiers by level. Still used by render.js/sim until Task 5.
-export function swordOf(lv) {
-  let found = SWORDS[0];
-  for (const s of SWORDS) if (s.minLv <= lv) found = s;
-  return found;
 }
 
 // ---- Weapons / inventory ----

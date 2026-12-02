@@ -58,6 +58,19 @@ test('bare hands (no weapon at all) can buy a ticket at stage 1 in about 2 minut
   s.gold=ticketCost(s,1); assert.equal(buyTickets(s,1),true); assert.equal(s.tickets,1); assert.equal(s.gold,0);
   s.inv=[{uid:1,id:WEAPONS[0].id,lv:0}]; assert.equal(ticketCost(s,1), ticketPrice(40));
 });
+test('ticket price cap: only bare hands + no ticket + single buy', () => {
+  const full = ticketPrice(40);
+  const f = newState(); f.maxStage = 40; // fresh game: 1 free ticket in hand
+  assert.equal(f.tickets, 1); assert.equal(ticketCost(f,1), full);
+  const b = newState(); b.maxStage = 40; b.tickets = 0; b.gold = 1e13;
+  assert.equal(ticketCost(b,1), Math.min(full, BARE_TICKET_PRICE));
+  assert.ok(ticketCost(b,1) <= 40);
+  assert.equal(buyTickets(b,1), true); assert.equal(b.tickets, 1);
+  assert.equal(ticketCost(b,1), full, 'second buy (holding a ticket) is full price');
+  const g0 = b.gold; buyTickets(b,1); assert.equal(g0 - b.gold, full);
+  const t = newState(); t.maxStage = 40; t.tickets = 0;
+  assert.equal(ticketCost(t,10), Math.round(full*10*0.9));
+});
 test('pulling +0 weapons to sell never pays: expected +0 sell value < ticket price', () => {
   for (const st of [1,10,25,50]) {
     const ev = RARITIES.reduce((a,r)=>a + r.rate*sellPrice(r.id,0), 0);

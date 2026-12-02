@@ -1,19 +1,6 @@
 // Balance tables, tuned by sim/simulate.mjs (see sim/RESULT.md).
 export const MAX_LV = 25;
 
-export const SWORDS = [
-  { minLv: 0,  name: '녹슨 검',       spriteId: 'sword0' },
-  { minLv: 3,  name: '철검',          spriteId: 'sword1' },
-  { minLv: 6,  name: '강철 검',       spriteId: 'sword2' },
-  { minLv: 8,  name: '은빛 검',       spriteId: 'sword3' },
-  { minLv: 11, name: '불꽃의 검',     spriteId: 'sword4' },
-  { minLv: 14, name: '서리의 검',     spriteId: 'sword5' },
-  { minLv: 16, name: '번개의 검',     spriteId: 'sword6' },
-  { minLv: 18, name: '용살검',        spriteId: 'sword7' },
-  { minLv: 20, name: '천공의 검',     spriteId: 'sword8' },
-  { minLv: 22, name: '전설의 검',     spriteId: 'sword9' },
-];
-
 // ---- Weapons (v2: gacha) ---- tuned by the Task 5b sim (sim/RESULT.md).
 // rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
 // Mults stay close together (~1.35x per step, under half an enhance level) so the run

@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, 'dist')
 PAGE = os.path.join(DIST, 'index.html')
-URL = 'file://' + PAGE
+URL = 'file://' + PAGE + '?test'
 
 fails = []
 def check(cond, msg):

@@ -405,6 +405,7 @@ body.narrow .tabPanel { overflow: visible; }
         </div>
       </div>
       <button id="batchSell" class="btn ghost">커먼·언커먼 +0~4 일괄 판매</button>
+      <div class="gNote" style="opacity:.8">강화하지 않은 무기는 싸게 팔려요 · 강화에 쓴 골드의 80%를 돌려받아요</div>
       <div id="invMsg" class="gNote"></div>
     </section>
 
@@ -439,19 +440,6 @@ body.narrow .tabPanel { overflow: visible; }
 // ---- balance.js ----
 // Balance tables, tuned by sim/simulate.mjs (see sim/RESULT.md).
 const MAX_LV = 25;
-
-const SWORDS = [
-  { minLv: 0,  name: '녹슨 검',       spriteId: 'sword0' },
-  { minLv: 3,  name: '철검',          spriteId: 'sword1' },
-  { minLv: 6,  name: '강철 검',       spriteId: 'sword2' },
-  { minLv: 8,  name: '은빛 검',       spriteId: 'sword3' },
-  { minLv: 11, name: '불꽃의 검',     spriteId: 'sword4' },
-  { minLv: 14, name: '서리의 검',     spriteId: 'sword5' },
-  { minLv: 16, name: '번개의 검',     spriteId: 'sword6' },
-  { minLv: 18, name: '용살검',        spriteId: 'sword7' },
-  { minLv: 20, name: '천공의 검',     spriteId: 'sword8' },
-  { minLv: 22, name: '전설의 검',     spriteId: 'sword9' },
-];
 
 // ---- Weapons (v2: gacha) ---- tuned by the Task 5b sim (sim/RESULT.md).
 // rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
@@ -678,13 +666,6 @@ function newState() {
     stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0 },
     cleared: false, version: 2,
   };
-}
-
-// Deprecated: v1 sword tiers by level. Still used by render.js/sim until Task 5.
-function swordOf(lv) {
-  let found = SWORDS[0];
-  for (const s of SWORDS) if (s.minLv <= lv) found = s;
-  return found;
 }
 
 // ---- Weapons / inventory ----
@@ -990,11 +971,13 @@ function pull(state, n, rng) {
 }
 
 // Gold for n (1 or 10) tickets: ticketPrice(maxStage) each, 10 at a 10% discount.
-// A player with no weapon at all pays at most BARE_TICKET_PRICE for one ticket.
+// A player with no weapon AND no ticket in hand pays at most BARE_TICKET_PRICE for a
+// single ticket (the way out of a stuck bare-handed start); anything else is full price.
 function ticketCost(state, n) {
   if (n === 10) return Math.round(ticketPrice(state.maxStage) * 10 * 0.9);
   const p = ticketPrice(state.maxStage);
-  return n * (state.inv.length === 0 ? Math.min(p, BARE_TICKET_PRICE) : p);
+  const bare = n === 1 && state.inv.length === 0 && state.tickets === 0;
+  return n * (bare ? Math.min(p, BARE_TICKET_PRICE) : p);
 }
 
 function buyTickets(state, n) {
@@ -1082,6 +1065,7 @@ function deserialize(str) {
     }
   }
   out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null;
+  if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
@@ -3095,7 +3079,8 @@ function createRenderer(canvas) {
 
   function drawCard(c, it, L, st, alpha) {
     const sc = st.scale || 1, w = Math.round(L.w * sc / 2) * 2, h = Math.round(L.h * sc / 2) * 2;
-    const x = Math.round((L.x + L.w / 2 - w / 2) / 2) * 2, y = Math.round((L.y + L.h / 2 - h / 2) / 2) * 2;
+    let x = Math.round((L.x + L.w / 2 - w / 2) / 2) * 2, y = Math.round((L.y + L.h / 2 - h / 2) / 2) * 2;
+    x = Math.max(2, Math.min(VIEW_W - 2 - w, x)); y = Math.max(2, Math.min(VIEW_H - 2 - h, y)); // popped cards stay inside the view (outline is 2 px)
     c.globalAlpha = alpha;
     c.fillStyle = RND_OUT; c.fillRect(x - 2, y - 2, w + 4, h + 4);
     if (!st.revealed) {
@@ -4530,7 +4515,7 @@ function main_boot() {
     text($('autoRate'), s.autoLv ? `초당 ${autoRate(s.autoLv).toFixed(2)}회` : '꺼짐');
     const ac = autoCost(s.autoLv);
     text($('autoCost'), formatNum(ac) + 'G');
-    text($('autoBtn').querySelector('.t'), s.autoLv ? '강화' : '구매');
+    text($('autoBtn').querySelector('.t'), s.autoLv ? '업그레이드' : '구매');
     dis($('autoBtn'), s.gold < ac || s.cleared);
 
     // ---- shop
@@ -4596,14 +4581,14 @@ function main_boot() {
   function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { stop(); save(); }
+    if (document.visibilityState === 'hidden') { stop(); clearGachaSounds(); save(); }
     else start();
   });
   setInterval(save, 5000);
   addEventListener('beforeunload', save);
   addEventListener('pagehide', save);
 
-  window.__game = {
+  if (/test/.test(location.search)) window.__game = {
     get state() { return state; },
     set state(v) { state = v; },
     save,

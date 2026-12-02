@@ -689,7 +689,7 @@ function main_boot() {
     text($('autoRate'), s.autoLv ? `초당 ${autoRate(s.autoLv).toFixed(2)}회` : '꺼짐');
     const ac = autoCost(s.autoLv);
     text($('autoCost'), formatNum(ac) + 'G');
-    text($('autoBtn').querySelector('.t'), s.autoLv ? '강화' : '구매');
+    text($('autoBtn').querySelector('.t'), s.autoLv ? '업그레이드' : '구매');
     dis($('autoBtn'), s.gold < ac || s.cleared);
 
     // ---- shop
@@ -755,14 +755,14 @@ function main_boot() {
   function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { stop(); save(); }
+    if (document.visibilityState === 'hidden') { stop(); clearGachaSounds(); save(); }
     else start();
   });
   setInterval(save, 5000);
   addEventListener('beforeunload', save);
   addEventListener('pagehide', save);
 
-  window.__game = {
+  if (/test/.test(location.search)) window.__game = {
     get state() { return state; },
     set state(v) { state = v; },
     save,

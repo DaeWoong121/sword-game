@@ -663,7 +663,8 @@ export function createRenderer(canvas) {
 
   function drawCard(c, it, L, st, alpha) {
     const sc = st.scale || 1, w = Math.round(L.w * sc / 2) * 2, h = Math.round(L.h * sc / 2) * 2;
-    const x = Math.round((L.x + L.w / 2 - w / 2) / 2) * 2, y = Math.round((L.y + L.h / 2 - h / 2) / 2) * 2;
+    let x = Math.round((L.x + L.w / 2 - w / 2) / 2) * 2, y = Math.round((L.y + L.h / 2 - h / 2) / 2) * 2;
+    x = Math.max(2, Math.min(VIEW_W - 2 - w, x)); y = Math.max(2, Math.min(VIEW_H - 2 - h, y)); // popped cards stay inside the view (outline is 2 px)
     c.globalAlpha = alpha;
     c.fillStyle = RND_OUT; c.fillRect(x - 2, y - 2, w + 4, h + 4);
     if (!st.revealed) {

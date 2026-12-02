@@ -87,7 +87,7 @@ test('bad inventory entries dropped, equip fixed, nextUid repaired', () => {
     inv: [ok, { uid: 4, id: 'rusty_sword', lv: 1 }, { uid: 0, id: 'rusty_sword', lv: 1 }, { uid: 1.5, id: 'rusty_sword', lv: 1 },
       { uid: 6, id: 'nope', lv: 1 }, { uid: 7, id: 'rusty_sword', lv: 'x' }, null, 'x'] }));
   assert.deepEqual(d.inv, [{ uid: 4, id: 'rusty_sword', lv: 25 }]);
-  assert.equal(d.equip, null); assert.equal(d.nextUid, 5);
+  assert.equal(d.equip, 4); assert.equal(d.nextUid, 5); // stale equip 7 -> auto-equip the only weapon
   assert.equal(d.tickets, 0); assert.equal(d.pity, PITY - 1); assert.equal(d.autoAdvance, true);
   const e = deserialize(JSON.stringify({ version: 2, equip: 4, inv: [ok] })); assert.equal(e.equip, 4);
 });
@@ -115,7 +115,17 @@ test('v2 save keeps every weapon id (new 7-rarity weapons too) and drops removed
   const inv = WEAPONS.slice(0, INV_MAX - 1).map((w, i) => ({ uid: i + 1, id: w.id, lv: i % 26 }));
   const s = newState(); s.inv = [...inv, { uid: 50, id: 'mythic_gone', lv: 3 }]; s.equip = 50; s.nextUid = 51;
   const d = deserialize(serialize(s));
-  assert.deepEqual(d.inv, inv); assert.equal(d.equip, null);
+  assert.deepEqual(d.inv, inv); assert.ok(inv.some((it) => it.uid === d.equip)); // stale equip -> auto-equip
   const t = newState(); t.inv = WEAPONS.slice(-INV_MAX).map((w, i) => ({ uid: i + 1, id: w.id, lv: 1 })); t.equip = 3; t.nextUid = 99;
   assert.deepEqual(deserialize(serialize(t)), t);
+});
+
+test('load with items but a missing/invalid equip auto-equips the best weapon', () => {
+  const s = newState(); arm(s, 3); s.inv.push({ uid: 2, id: s.inv[0].id, lv: 9 }); s.nextUid = 3;
+  for (const eq of [null, 99]) {
+    const o = JSON.parse(serialize(s)); o.equip = eq;
+    const d = deserialize(JSON.stringify(o));
+    assert.equal(d.equip, 2);
+  }
+  assert.equal(deserialize(serialize(newState())).equip, null); // empty inventory stays unequipped
 });

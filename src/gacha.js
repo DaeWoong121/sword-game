@@ -61,11 +61,13 @@ export function pull(state, n, rng) {
 }
 
 // Gold for n (1 or 10) tickets: ticketPrice(maxStage) each, 10 at a 10% discount.
-// A player with no weapon at all pays at most BARE_TICKET_PRICE for one ticket.
+// A player with no weapon AND no ticket in hand pays at most BARE_TICKET_PRICE for a
+// single ticket (the way out of a stuck bare-handed start); anything else is full price.
 export function ticketCost(state, n) {
   if (n === 10) return Math.round(ticketPrice(state.maxStage) * 10 * 0.9);
   const p = ticketPrice(state.maxStage);
-  return n * (state.inv.length === 0 ? Math.min(p, BARE_TICKET_PRICE) : p);
+  const bare = n === 1 && state.inv.length === 0 && state.tickets === 0;
+  return n * (bare ? Math.min(p, BARE_TICKET_PRICE) : p);
 }
 
 export function buyTickets(state, n) {

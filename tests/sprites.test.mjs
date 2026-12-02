@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { SWORDS, WEAPONS, RARITIES } from '../src/balance.js';
+import { WEAPONS, RARITIES } from '../src/balance.js';
 import { SPRITES, MONSTERS, monsterSpriteId } from '../src/sprites.js';
 import { newState, spawnMonster } from '../src/logic.js';
 import { createRenderer, SWORD_POS, MONSTER_POS, VIEW_W as W, VIEW_H as H, TEXT_MAX, gachaTimeline, gachaLayout, auraStep, REVEAL_FX, SLOT_RISE_MAX } from '../src/render.js';
@@ -20,17 +20,10 @@ test('every sprite: h rows of length w, every char in pal or "."', () => {
   }
 });
 
-test('every SWORDS spriteId exists, at least 32x32, and tiers get grander', () => {
-  let prev = null;
-  for (const sw of SWORDS) {
-    const s = SPRITES[sw.spriteId];
-    assert.ok(s, `missing ${sw.spriteId}`);
-    assert.ok(s.w >= 32 && s.h >= 32, `${sw.spriteId} too small`);
-    if (prev) {
-      assert.ok(s.w * s.h >= prev.w * prev.h, `${sw.spriteId} canvas shrank`);
-      assert.ok(opaque(s) > opaque(prev), `${sw.spriteId} not grander than previous tier`);
-    }
-    prev = s;
+test('every weapon spriteId exists', () => {
+  for (const w of WEAPONS) {
+    const s = SPRITES[w.spriteId];
+    assert.ok(s, `missing ${w.spriteId}`);
   }
 });
 
@@ -313,6 +306,25 @@ test('gacha called mid-animation restarts; 11-result run completes', () => {
   assert.equal(r.fx.gachaActive(), false);
   t = steps(r, st, t, 2.6 + 0.3 + 0.1);
   assert.equal(r.fx.gachaShown(), false);
+});
+
+test('popped gacha cards stay inside the 480x270 view for every rarity in an 11-pull', () => {
+  const rects = [];
+  const mk = () => new Proxy({}, { get(t, k) { if (k in t) return t[k]; if (k === 'measureText') return () => ({ width: 10 }); if (k === 'fillRect') return (x, y, w, h) => { if (w > 40 && h > 40 && w < 200) rects.push([x, y, w, h]); }; return () => mk(); }, set(t, k, v) { t[k] = v; return true; } });
+  const prev = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
+  const cv = { width: 0, height: 0, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 270 }), getContext: () => mk() };
+  const r = createRenderer(cv), st = liveState();
+  let t = steps(r, st, 10, 0.2);
+  const res = RARITIES.map((q) => WEAPONS.find((w) => w.rarity === q.id)).filter(Boolean);
+  while (res.length < 11) res.push(res[res.length - 1]);
+  const items = res.slice(0, 11).map((w) => ({ id: w.id, rarity: w.rarity }));
+  r.fx.gacha(items, { skip: false });
+  rects.length = 0;
+  steps(r, st, t, gachaTimeline(items).realEnd + 0.5);
+  globalThis.OffscreenCanvas = prev;
+  assert.ok(rects.length > 0, 'card rects were drawn');
+  for (const [x, y, w, h] of rects) assert.ok(x >= 0 && y >= 0 && x + w <= 480 && y + h <= 270, `rect ${x},${y},${w},${h} outside view`);
 });
 
 test('sword-slot result texts never rise into the HUD rarity line (y 31)', () => {

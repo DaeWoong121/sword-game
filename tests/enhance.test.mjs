@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy } from '../src/balance.js';
+import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy } from '../src/balance.js';
 import { newState, tryEnhance } from '../src/logic.js';
 
 // v2: equip one common weapon (rusty_sword: common x1, gold trait only, so power = swordAtk(lv)).
@@ -11,7 +11,6 @@ test('odds sum to 1 and early levels are safe', () => {
   for (const lv of [0,1,2]) assert.equal(enhanceOdds(lv).destroy, 0);
   assert.ok(enhanceOdds(20).destroy > enhanceOdds(10).destroy);
 });
-test('at least 10 sword appearances', () => assert.ok(SWORDS.length >= 10));
 test('success raises lv and spends gold', () => { const s=arm(newState(),0); s.gold=1e9; const r=tryEnhance(s, ()=>0); assert.equal(r.result,'success'); assert.equal(s.inv[0].lv,1); assert.equal(s.gold,1e9-enhanceCost(0)); });
 test('no gold: nothing changes', () => { const s=arm(newState(),0); s.gold=0; assert.equal(tryEnhance(s,()=>0).result,'nogold'); assert.equal(s.inv[0].lv,0); assert.equal(s.gold,0); });
 test('spam with little gold never goes negative', () => { const s=arm(newState(),0); s.gold=enhanceCost(0)*1.5; for(let i=0;i<50;i++) tryEnhance(s,()=>0.99); assert.ok(s.gold>=0); });
