@@ -45,3 +45,5 @@ test('effectiveOdds applies luck exactly as tryEnhance and sums to 1', async () 
     if (e.down > 0) assert.equal(run(e.success + e.down / 2), 'down');
   }
 });
+test('useProtect false: destroy roll destroys and keeps the protect tickets', () => { const s=arm(newState(),15); s.gold=1e12; s.protect=2; s.useProtect=false; assert.equal(tryEnhance(s,()=>0.9999).result,'destroy'); assert.equal(s.inv.length,0); assert.equal(s.protect,2); });
+test('useProtect defaults to true and protects', () => { const s=arm(newState(),15); s.gold=1e12; s.protect=1; assert.equal(s.useProtect,true); assert.equal(tryEnhance(s,()=>0.9999).result,'protected'); assert.equal(s.protect,0); });

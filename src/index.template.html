@@ -98,6 +98,13 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .o-s b { color: var(--ok); } .o-d b { color: var(--down); } .o-x b { color: var(--bad); }
 .odds .zero b { color: var(--faint); }
 .kv { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--dim); margin-top: 8px; gap: 8px; }
+.sub10 { display: block; font-size: 10px; opacity: .85; white-space: nowrap; }
+.chk { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.chk input { accent-color: var(--text); margin: 0; }
+.protectRow { margin-top: 4px; }
+.protectWarn { font-size: 11px; color: #ff9a8a; margin-top: 2px; }
+.protectWarn { display: none; }
+.protectWarn.show { display: block; }
 .kv .v { color: var(--text); display: flex; align-items: center; gap: 3px; }
 #protectIcons svg.empty { opacity: .22; filter: grayscale(1); }
 #enhanceBtn { width: 100%; margin-top: 10px; padding: 11px 12px 13px; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 18px; }
@@ -366,6 +373,8 @@ body.narrow .tabPanel { overflow: visible; }
         <div class="o-x" id="oddsDestroyBox">파괴<b id="oddsDestroy">0%</b></div>
       </div>
       <div class="kv"><span id="destroyHint"></span><span class="v" id="protectIcons"></span></div>
+      <div class="kv protectRow"><label class="chk"><input type="checkbox" id="useProtect"><span id="useProtectLbl">파괴 방지권 사용 (보유 0장)</span></label></div>
+      <div id="protectWarn" class="protectWarn">방지권을 쓰지 않아요 — 파괴되면 무기가 사라져요</div>
       <button id="enhanceBtn" class="btn"><span class="lbl">강화하기</span><span class="cost"><span id="costIcon"></span><span id="cost" class="num">0</span></span></button>
       <div id="enhMsg" class="msg c-dim">몬스터를 사냥해 골드를 모으고 무기를 강화하세요</div>
     </section>
@@ -380,7 +389,7 @@ body.narrow .tabPanel { overflow: visible; }
       </div>
       <div class="buyRow">
         <button id="buy1" class="btn ghost two buy">뽑기권 1장 구매<small><span id="buy1Icon"></span><span id="buy1Cost" class="num">0</span></small></button>
-        <button id="buy10" class="btn ghost two buy">10장 구매 (−10%)<small><span id="buy10Icon"></span><span id="buy10Cost" class="num">0</span></small></button>
+        <button id="buy10" class="btn ghost two buy">10장 구매<small><span id="buy10Icon"></span><span id="buy10Cost" class="num">0</span><span class="sub10">다음 10장 합계 −10%</span></small></button>
       </div>
       <div id="priceNote" class="priceNote">살 때마다 가격이 올라요 · 다음 1장 <b id="nextPrice" class="num">0</b>G</div>
       <div id="gachaMsg" class="gNote"></div>

@@ -8,7 +8,7 @@ export function newState() {
   return {
     gold: 0, shards: 0, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1,
-    bestLv: 0, protect: 0,
+    bestLv: 0, protect: 0, useProtect: true,
     perm: { atk: 0, gold: 0, luck: 0 },
     shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
     goldShop: { hand: 0, pouch: 0, merchant: 0 },
@@ -77,7 +77,7 @@ export function tryEnhance(state, rng) {
     item.lv--;
     return { result: 'down', lv: item.lv };
   }
-  if (state.protect > 0) {
+  if (state.useProtect && state.protect > 0) {
     state.protect--;
     return { result: 'protected', lv: item.lv };
   }

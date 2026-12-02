@@ -384,6 +384,7 @@ function main_boot() {
   $('stageRec').addEventListener('click', () => { if (setStage(state, recommendedStage(state))) update(); });
   $('retreatBtn').addEventListener('click', () => { if (retreat(state)) { queue.push({ type: 'retreat' }); update(); } });
   $('bossBtn').addEventListener('click', () => { if (challengeBoss(state)) update(); });
+  $('useProtect').addEventListener('change', (e) => { state.useProtect = e.target.checked; save(); update(); });
   $('advBtn').addEventListener('click', () => { setAutoAdvance(state, !state.autoAdvance); update(); });
 
   $('soundBtn').addEventListener('click', () => {
@@ -585,6 +586,10 @@ function main_boot() {
     let icons = '<span style="margin-right:4px">방지권</span>';
     for (let i = 0; i < 3; i++) icons += ui_icon('shield', 16, i < s.protect ? '' : 'empty');
     html($('protectIcons'), icons + `<span class="num">&nbsp;${s.protect}장</span>`);
+    const up = $('useProtect');
+    if (up.checked !== s.useProtect) up.checked = s.useProtect;
+    text($('useProtectLbl'), `파괴 방지권 사용 (보유 ${s.protect}장)`);
+    show($('protectWarn'), !s.useProtect && o.destroy > 0 && s.protect > 0);
     const cost = eq ? enhanceCost(lv) : 0, poor = !none && s.gold < cost;
     const eb = $('enhanceBtn');
     dis(eb, none || poor || s.cleared || gachaPending || fx.gachaActive());

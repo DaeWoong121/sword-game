@@ -129,3 +129,11 @@ test('load with items but a missing/invalid equip auto-equips the best weapon', 
   }
   assert.equal(deserialize(serialize(newState())).equip, null); // empty inventory stays unequipped
 });
+
+test('useProtect: roundtrips, defaults to true for old saves, rejects non-booleans', () => {
+  const s = newState(); s.useProtect = false;
+  assert.equal(deserialize(serialize(s)).useProtect, false);
+  const old = JSON.parse(serialize(newState())); delete old.useProtect;
+  assert.equal(deserialize(JSON.stringify(old)).useProtect, true);
+  old.useProtect = 'no'; assert.equal(deserialize(JSON.stringify(old)).useProtect, true);
+});

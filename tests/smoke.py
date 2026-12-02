@@ -391,6 +391,24 @@ with sync_playwright() as p:
     pg.wait_for_timeout(180)
     pg.screenshot(path=os.path.join(DIST, 'shot-enhance.png'))
 
+    # ---- protect toggle: visible, unchecking persists after reload
+    check(pg.is_visible('#useProtect') and '파괴 방지권 사용' in pg.inner_text('#useProtectLbl'), 'protect toggle visible')
+    check(pg.is_checked('#useProtect'), 'protect toggle default checked')
+    pg.click('#useProtect')
+    pg.wait_for_timeout(100)
+    check(G(pg, 'return s.useProtect;') is False, 'unchecking sets useProtect false')
+    check(pg.is_visible('#protectWarn') and '방지권을 쓰지 않아요' in pg.inner_text('#protectWarn'), 'warning shown when unchecked with odds destroy>0 and tickets')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'enhance panel with warning: no scroll ({d})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-protect-off.png'))
+    pg.evaluate('() => window.__game.save()')
+    pg.reload()
+    pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    pg.wait_for_timeout(300)
+    check(not pg.is_checked('#useProtect'), 'unchecked toggle persists after reload')
+    pg.click('#useProtect')
+    pg.wait_for_timeout(100)
+
     # ---- gold shop (상점 탭): visible, buying spends gold and raises the level
     pg.click('#tab_shop')
     pg.wait_for_timeout(150)
