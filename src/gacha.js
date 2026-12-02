@@ -1,0 +1,84 @@
+import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice } from './balance.js';
+import { weaponPower } from './logic.js';
+
+const RARITY_IDS = RARITIES.map((r) => r.id);
+
+// Rarity by cumulative rate from the top (legend first); the last band is common.
+// pityHit restricts to epic+, guaranteeRare to rare+ (rescaling r into that band).
+export function rollRarity(rng, { pityHit = false, guaranteeRare = false } = {}) {
+  const minIdx = pityHit ? RARITY_IDS.indexOf('epic') : guaranteeRare ? RARITY_IDS.indexOf('rare') : 0;
+  const allowed = RARITIES.slice(minIdx);
+  const total = allowed.reduce((a, r) => a + r.rate, 0);
+  const r = rng() * (minIdx > 0 ? total : 1);
+  let acc = 0;
+  for (let i = RARITIES.length - 1; i > minIdx; i--) {
+    acc += RARITIES[i].rate;
+    if (r < acc) return RARITIES[i].id;
+  }
+  return RARITIES[minIdx].id;
+}
+
+const rankOf = (id) => RARITY_IDS.indexOf(id);
+
+function pickWeapon(rarityId, rng) {
+  const list = WEAPONS.filter((w) => w.rarity === rarityId);
+  return list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
+}
+
+export function pull(state, n, rng) {
+  if (state.tickets < n) return { ok: false, reason: 'tickets' };
+  if (INV_MAX - state.inv.length < n) return { ok: false, reason: 'full' };
+  state.tickets -= n;
+  const rolled = [];
+  for (let i = 0; i < n; i++) {
+    const pityHit = state.pity >= PITY - 1;
+    let rid = rollRarity(rng, { pityHit });
+    if (n === 10 && i === n - 1 && !rolled.some((x) => rankOf(x) >= rankOf('rare')) && rankOf(rid) < rankOf('rare')) {
+      rid = rollRarity(rng, { pityHit, guaranteeRare: true });
+    }
+    state.pity = rankOf(rid) >= rankOf('epic') ? 0 : state.pity + 1;
+    rolled.push(rid);
+  }
+  const items = rolled.map((rid) => {
+    const w = pickWeapon(rid, rng);
+    const item = { uid: state.nextUid++, id: w.id, lv: 0 };
+    state.inv.push(item);
+    state.stats.pulls++;
+    if (rid === 'legend') state.stats.legends++;
+    return item;
+  });
+  if (!state.inv.some((it) => it.uid === state.equip)) {
+    let best = items[0];
+    for (const it of items) if (weaponPower(it) > weaponPower(best)) best = it;
+    state.equip = best.uid;
+  }
+  return { ok: true, items };
+}
+
+export function buyTickets(state, n) {
+  const cost = n === 10 ? Math.round(ticketPrice(state.maxStage) * 10 * 0.9) : ticketPrice(state.maxStage) * n;
+  if (state.gold < cost) return false;
+  state.gold -= cost;
+  state.tickets += n;
+  return true;
+}
+
+export function equip(state, uid) {
+  if (!state.inv.some((it) => it.uid === uid)) return false;
+  state.equip = uid;
+  return true;
+}
+
+export function sell(state, uid) {
+  const item = state.inv.find((it) => it.uid === uid);
+  if (!item) return { ok: false, reason: 'missing' };
+  if (state.equip === uid) return { ok: false, reason: 'equipped' };
+  const gold = sellPrice(weaponById(item.id).rarity, item.lv);
+  state.gold += gold;
+  state.inv.splice(state.inv.indexOf(item), 1);
+  return { ok: true, gold };
+}
+
+export function needsConfirm(item) {
+  return item.lv >= 10 || rankOf(weaponById(item.id).rarity) >= rankOf('epic');
+}

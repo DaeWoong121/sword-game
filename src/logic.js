@@ -1,7 +1,7 @@
 import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
   monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP,
-  RARITIES, BARE_ATK, weaponById } from './balance.js';
+  RARITIES, BARE_ATK, weaponById, bossTickets } from './balance.js';
 
 export function newState() {
   return {
@@ -135,7 +135,9 @@ function kill(state, events) {
   const m = state.monster;
   const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold + effectTotal(state, 'gold')));
   state.gold += gold;
-  events.push({ type: 'kill', gold, isBoss: m.isBoss });
+  const tickets = m.isBoss ? bossTickets(state.stage) : 0;
+  state.tickets += tickets;
+  events.push({ type: 'kill', gold, isBoss: m.isBoss, tickets });
   state.monster = null;
   if (m.isBoss) {
     state.stats.bosses++;

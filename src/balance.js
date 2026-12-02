@@ -118,3 +118,13 @@ export const SHOP = [
   { id: 'luck', name: '행운', desc: '성공 +1%p, 파괴 −1%p', gain: 0.01,
     cost: (n) => Math.round(10 * Math.pow(1.5, n)), max: 10 },
 ];
+
+// ---- Gacha economy (provisional, tuned in Task 4) ----
+// Ticket price ~ 40 normal kills of the furthest reached stage (about 1-2 min of income).
+export function ticketPrice(maxStage) { return Math.max(1, Math.round(monsterGold(maxStage || 1, false) * 40)); }
+// Steep in lv: x1.6 per level (+15 is >4x +10).
+export function sellPrice(rarityId, lv) {
+  const r = RARITIES.find((x) => x.id === rarityId);
+  return Math.max(1, Math.round(r.sellBase * Math.pow(1.6, lv)));
+}
+export function bossTickets(stage) { return stage >= 40 ? 3 : stage >= 20 ? 2 : 1; }
