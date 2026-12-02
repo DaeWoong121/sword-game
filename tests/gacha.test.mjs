@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RARITIES, WEAPONS, PITY, weaponById, sellPrice, ticketPrice, bossTickets, INV_MAX } from '../src/balance.js';
+import { RARITIES, WEAPONS, PITY, weaponById, sellPrice, enhanceSpent, ticketPrice, bossTickets, INV_MAX, BARE_TICKET_PRICE, monsterHp, BARE_ATK, monsterGold } from '../src/balance.js';
 import { newState, click, challengeBoss } from '../src/logic.js';
 import { makeRng } from '../src/rng.js';
-import { pull, buyTickets, equip, sell, needsConfirm, rollRarity } from '../src/gacha.js';
+import { pull, buyTickets, ticketCost, equip, sell, needsConfirm, rollRarity } from '../src/gacha.js';
 
 test('first free pull gives a weapon and equips it', () => { const s=newState(); const r=pull(s,1,makeRng(1)); assert.ok(r.ok); assert.equal(s.tickets,0); assert.equal(s.inv.length,1); assert.equal(s.equip, s.inv[0].uid); assert.equal(s.stats.pulls,1); });
 test('no tickets', () => { const s=newState(); s.tickets=0; assert.deepEqual(pull(s,1,makeRng(1)), {ok:false, reason:'tickets'}); });
@@ -13,11 +13,12 @@ test('pity guarantees epic+ on the PITY-th pull', () => { const s=newState(); s.
 test('rollRarity bands', () => { assert.equal(rollRarity(()=>0.999,{}),'common'); assert.equal(rollRarity(()=>0,{}),'legend'); assert.ok(['rare','epic','legend'].includes(rollRarity(()=>0.999,{guaranteeRare:true}))); });
 test('rates roughly match over 20000 single pulls', () => {
   const rng=makeRng(7), cnt={}; const s=newState();
-  for(let i=0;i<20000;i++){ s.tickets=1; s.inv=[]; const r=pull(s,1,rng); const k=weaponById(r.items[0].id).rarity; cnt[k]=(cnt[k]||0)+1; }
+  for(let i=0;i<20000;i++){ s.tickets=1; s.inv=[]; s.pity=0; // raw rates (pity tested separately)
+    const r=pull(s,1,rng); const k=weaponById(r.items[0].id).rarity; cnt[k]=(cnt[k]||0)+1; }
   for(const r of RARITIES){ const f=(cnt[r.id]||0)/20000; const tol=['epic','legend'].includes(r.id)?0.5:0.2; assert.ok(Math.abs(f-r.rate)<=r.rate*tol, `${r.id} ${f}`); }
 });
 test('buyTickets spends gold, refuses when poor', () => {
-  const s=newState(); s.maxStage=5; const p=ticketPrice(5);
+  const s=newState(); s.maxStage=5; s.inv=[{uid:1,id:WEAPONS[0].id,lv:0}]; s.equip=1; s.nextUid=2; const p=ticketPrice(5);
   assert.equal(buyTickets(s,1),false); assert.equal(s.tickets,1);
   s.gold=p*10; assert.equal(buyTickets(s,1),true); assert.equal(s.tickets,2); assert.equal(s.gold,p*9);
   s.gold=Math.round(p*9); assert.equal(buyTickets(s,10),true); assert.equal(s.tickets,12); assert.equal(s.gold,0);
@@ -42,4 +43,30 @@ test('boss kill grants tickets', () => {
 });
 test('auto-equip only when nothing equipped', () => {
   const s=newState(); s.tickets=10; pull(s,1,makeRng(2)); const e=s.equip; pull(s,10,makeRng(5)); assert.equal(s.equip,e);
+});
+test('beaten boss gives no tickets again', () => {
+  const s=newState(); s.tickets=0; s.stage=10; s.kills=10; s.maxStage=11; s.perm.atk=1e9; challengeBoss(s);
+  let r; do { r=click(s,()=>0.99); } while(!r.killed);
+  const k=r.events.find(e=>e.type==='kill'); assert.equal(k.isBoss,true); assert.equal(k.tickets,0); assert.equal(s.tickets,0); assert.equal(s.stage,11);
+});
+test('bare hands (no weapon at all) can buy a ticket at stage 1 in about 2 minutes at 3 clicks/s', () => {
+  const s=newState(); s.maxStage=40; s.tickets=0;
+  assert.equal(ticketCost(s,1), Math.min(ticketPrice(40), BARE_TICKET_PRICE));
+  const secs = ticketCost(s,1) / monsterGold(1,false) * Math.ceil(monsterHp(1,false)/BARE_ATK) / 3;
+  assert.ok(secs <= 150, `secs=${secs}`);
+  s.gold=ticketCost(s,1); assert.equal(buyTickets(s,1),true); assert.equal(s.tickets,1); assert.equal(s.gold,0);
+  s.inv=[{uid:1,id:WEAPONS[0].id,lv:0}]; assert.equal(ticketCost(s,1), ticketPrice(40));
+});
+test('pulling +0 weapons to sell never pays: expected +0 sell value < ticket price', () => {
+  for (const st of [1,10,25,50]) {
+    const ev = RARITIES.reduce((a,r)=>a + r.rate*sellPrice(r.id,0), 0);
+    assert.ok(ev < ticketPrice(st), `stage ${st}: ${ev} vs ${ticketPrice(st)}`);
+    for (const id of ['common','uncommon','rare']) assert.ok(sellPrice(id,0) <= 0.3*ticketPrice(st), `${id} at ${st}`);
+  }
+});
+test('selling refunds part of the enhance gold, never more (no enhance-and-sell profit)', () => {
+  for (const r of RARITIES) for (let lv = 1; lv <= 25; lv++) {
+    assert.ok(sellPrice(r.id, lv) > sellPrice(r.id, lv - 1));
+    assert.ok(sellPrice(r.id, lv) - sellPrice(r.id, 0) < enhanceSpent(lv), `${r.id} +${lv}`);
+  }
 });

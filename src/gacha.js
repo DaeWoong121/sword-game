@@ -1,4 +1,4 @@
-import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice } from './balance.js';
+import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice, BARE_TICKET_PRICE } from './balance.js';
 import { weaponPower } from './logic.js';
 
 const RARITY_IDS = RARITIES.map((r) => r.id);
@@ -55,8 +55,16 @@ export function pull(state, n, rng) {
   return { ok: true, items };
 }
 
+// Gold for n (1 or 10) tickets: ticketPrice(maxStage) each, 10 at a 10% discount.
+// A player with no weapon at all pays at most BARE_TICKET_PRICE for one ticket.
+export function ticketCost(state, n) {
+  if (n === 10) return Math.round(ticketPrice(state.maxStage) * 10 * 0.9);
+  const p = ticketPrice(state.maxStage);
+  return n * (state.inv.length === 0 ? Math.min(p, BARE_TICKET_PRICE) : p);
+}
+
 export function buyTickets(state, n) {
-  const cost = n === 10 ? Math.round(ticketPrice(state.maxStage) * 10 * 0.9) : ticketPrice(state.maxStage) * n;
+  const cost = ticketCost(state, n);
   if (state.gold < cost) return false;
   state.gold -= cost;
   state.tickets += n;

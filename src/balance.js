@@ -14,14 +14,16 @@ export const SWORDS = [
   { minLv: 22, name: '전설의 검',     spriteId: 'sword9' },
 ];
 
-// ---- Weapons (v2: gacha) ---- values provisional, tuned in Task 4.
-// rate: gacha chance (sums to 1); mult: power multiplier; sellBase: base sell price.
+// ---- Weapons (v2: gacha) ---- tuned by the Task 4 sim (sim/RESULT.md).
+// rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
+// Steps are ~0.5-1.2 enhance levels and epic+ is rare outside the 50-pull pity:
+// a bigger spread (or a frequent early epic) made run time mostly gacha luck.
 export const RARITIES = [
-  { id: 'common',   name: '일반', mult: 1,   rate: 0.60,  color: '#b8b8b8', sellBase: 100 },
-  { id: 'uncommon', name: '고급', mult: 3,   rate: 0.25,  color: '#5fd35f', sellBase: 400 },
-  { id: 'rare',     name: '희귀', mult: 10,  rate: 0.11,  color: '#4fa3ff', sellBase: 2000 },
-  { id: 'epic',     name: '영웅', mult: 30,  rate: 0.035, color: '#c070ff', sellBase: 10000 },
-  { id: 'legend',   name: '전설', mult: 100, rate: 0.005, color: '#ffb020', sellBase: 50000 },
+  { id: 'common',   name: '일반', mult: 1, rate: 0.625, color: '#b8b8b8', sellBase: 4 },
+  { id: 'uncommon', name: '고급', mult: 1.5, rate: 0.25,  color: '#5fd35f', sellBase: 8 },
+  { id: 'rare',     name: '희귀', mult: 2.5, rate: 0.115,  color: '#4fa3ff', sellBase: 12 },
+  { id: 'epic',     name: '영웅', mult: 5, rate: 0.0085, color: '#c070ff', sellBase: 60 },
+  { id: 'legend',   name: '전설', mult: 12, rate: 0.0015,color: '#ffb020', sellBase: 200 },
 ];
 
 // mult: within-rarity spread (0.85~1.15). Only epic/legend have an effect.
@@ -47,8 +49,8 @@ export const WEAPONS = [
 ];
 export function weaponById(id) { return WEAPONS.find((w) => w.id === id); }
 
-// Bare-hands click damage: stage-1 monsters (3 x swordAtk(0) = 15000 hp) die in 6 clicks.
-export const BARE_ATK = 2500;
+// Bare-hands click damage: stage-1 monsters (3 x swordAtk(0) = 3000 hp) die in 5 clicks.
+export const BARE_ATK = 600;
 export const INV_MAX = 20;
 export const PITY = 50;
 
@@ -67,9 +69,9 @@ export function enhanceOdds(lv) {
 export function enhanceCost(lv) { return lv === 0 ? 50 : Math.round(100 * Math.pow(lv + 1, 2) * Math.pow(2, lv)); }
 
 // Steep growth (x2.2 per level) with a cosmetic base so damage reads 만 → 억 → 조.
-export function swordAtk(lv) { return Math.round(5000 * Math.pow(2.2, lv)); }
+export function swordAtk(lv) { return Math.round(1000 * Math.pow(2.2, lv)); }
 
-export function shardsOnDestroy(lv) { return lv < 6 ? 0 : Math.floor(1.2 * Math.pow(lv - 5, 1.5)); }
+export function shardsOnDestroy(lv) { return lv < 6 ? 0 : Math.floor(2.4 * Math.pow(lv - 5, 1.5)); }
 
 // ---- Hunting / stages / economy ----
 export const STAGES = 50;
@@ -83,21 +85,30 @@ export const CRIT_MULT = 3;
 // stage 10(k+1) boss expects. Normal monsters of the next zone are sized off
 // that level: ~ZONE_HITS hits on arrival, growing ZONE_STEP per stage within the
 // zone. A destroyed sword drops to an earlier stage via setStage and climbs back.
-export const BOSS_GATE = [5, 10, 14.5, 19, 24];
+export const BOSS_GATE = [1.5, 10, 14.5, 19, 24];
 // Sized for the realistic 3 clicks/s (R8): 3 hits/s x 30 s = 90 gate-level hits;
 // auto attacks and crits give the margin.
-export const BOSS_HITS = 90; // boss hp = swordAtk(gate) * BOSS_HITS * 1.25^k
+export const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * 1.25^k
+// v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
+// wall also expects the rarity a player typically holds by then (gacha luck included).
+export const GATE_RARITY = [1, 1.5, 2.5, 3.5, 5];
+const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 const ZONE_HITS = 2, ZONE_STEP = 1.1;
 export function monsterHp(stage, isBoss) {
   const z = Math.floor((stage - 1) / 10); // stages 1-10 -> zone 0, 11-20 -> 1, ...
-  const base = z === 0 ? 3 * swordAtk(0) : ZONE_HITS * swordAtk(BOSS_GATE[z - 1]);
+  const base = z === 0 ? 3 * swordAtk(0) : ZONE_HITS * wall(z - 1);
   const hp = base * Math.pow(ZONE_STEP, (stage - 1) % 10);
   if (!isBoss) return Math.round(hp);
   const k = Math.max(0, Math.min(BOSS_GATE.length - 1, Math.floor(stage / 10) - 1));
-  return Math.round(Math.max(hp * 10, swordAtk(BOSS_GATE[k]) * BOSS_HITS * Math.pow(1.25, k)));
+  return Math.round(Math.max(hp * 10, wall(k) * BOSS_HITS * Math.pow(1.25, k)));
 }
+// Gold of a zone's last stage follows GOLD_GROWTH per stage; inside a zone it
+// steps by only GOLD_STEP, so a stronger weapon (gacha luck) that farms further
+// into a zone earns less extra than beating the boss that opens the next zone.
+export const GOLD_GROWTH = 1.49, GOLD_STEP = 1.2, GOLD_BASE = 1.25;
 export function monsterGold(stage, isBoss) {
-  const g = Math.pow(1.49, stage - 1);
+  const z = Math.floor((stage - 1) / 10), i = (stage - 1) % 10;
+  const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z + 9) * Math.pow(GOLD_STEP, i - 9);
   return Math.round(isBoss ? g * 20 : g);
 }
 export function autoCost(autoLv) { return Math.round(3000 * Math.pow(1.5, autoLv)); }
@@ -119,12 +130,21 @@ export const SHOP = [
     cost: (n) => Math.round(10 * Math.pow(1.5, n)), max: 10 },
 ];
 
-// ---- Gacha economy (provisional, tuned in Task 4) ----
-// Ticket price ~ 40 normal kills of the furthest reached stage (about 1-2 min of income).
-export function ticketPrice(maxStage) { return Math.max(1, Math.round(monsterGold(maxStage || 1, false) * 40)); }
-// Steep in lv: x1.6 per level (+15 is >4x +10).
+// ---- Gacha economy ----
+// Ticket price = TICKET_KILLS normal kills of the furthest reached stage
+// (sim: ~0.7 min of income at the time of purchase, auto attacks included).
+export const TICKET_KILLS = 400;
+export function ticketPrice(maxStage) { return Math.max(1, Math.round(monsterGold(maxStage || 1, false) * TICKET_KILLS)); }
+// sellBase (a +0 weapon) stays far below a ticket even at stage 1, so pulling to
+// sell never pays; enhanced weapons refund SELL_REFUND of the gold spent enhancing
+// them (steep in lv). Never more than that, so enhance-and-sell cannot print gold.
+export const SELL_REFUND = 0.5;
+export function enhanceSpent(lv) { let c = 0; for (let l = 0; l < lv; l++) c += enhanceCost(l); return c; }
 export function sellPrice(rarityId, lv) {
   const r = RARITIES.find((x) => x.id === rarityId);
-  return Math.max(1, Math.round(r.sellBase * Math.pow(1.6, lv)));
+  return Math.max(1, Math.round(r.sellBase + SELL_REFUND * enhanceSpent(lv)));
 }
+// With no weapon at all (every weapon destroyed or sold), a single ticket costs at
+// most this, so bare hands at stage 1 can always buy one in about 2 minutes.
+export const BARE_TICKET_PRICE = 40;
 export function bossTickets(stage) { return stage >= 40 ? 3 : stage >= 20 ? 2 : 1; }

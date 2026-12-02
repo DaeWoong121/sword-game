@@ -136,7 +136,8 @@ function kill(state, events) {
   const m = state.monster;
   const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold + effectTotal(state, 'gold')));
   state.gold += gold;
-  const tickets = m.isBoss ? bossTickets(state.stage) : 0;
+  // Boss tickets only for the first clear (a beaten boss can be re-fought for gold, not tickets).
+  const tickets = m.isBoss && state.stage >= (state.maxStage || 1) ? bossTickets(state.stage) : 0;
   state.tickets += tickets;
   events.push({ type: 'kill', gold, isBoss: m.isBoss, tickets });
   state.monster = null;

@@ -50,9 +50,11 @@ test('weaponPower = weapon mult x rarity mult x swordAtk(lv); clickDamage uses i
   assert.equal(clickDamage(s), p * 1.5);
   assert.equal(curLv(s), 7);
 });
-test('legend +10 is roughly common +16', () => {
-  const ratio = weaponPower({ id: byRarity('legend')[0].id, lv: 10 }) / weaponPower({ id: byRarity('common')[0].id, lv: 16 });
-  assert.ok(ratio > 0.3 && ratio < 3, `ratio=${ratio}`);
+// Spec 5.10 asked for ~1.5 levels per rarity step (legend +10 ~ common +16); the Task 4
+// sim showed that spread makes run time mostly gacha luck, so steps are ~0.5-1.2 levels.
+test('rarity mults rise and every legend is worth at least 3 enhance levels', () => {
+  for (let i = 1; i < RARITIES.length; i++) assert.ok(RARITIES[i].mult >= RARITIES[i - 1].mult * 1.4, RARITIES[i].id);
+  for (const w of byRarity('legend')) assert.ok(weaponPower({ id: w.id, lv: 0 }) >= weaponPower({ id: byRarity('common')[0].id, lv: 3 }), w.id);
 });
 test('enhance without weapon', () => assert.equal(tryEnhance(newState(), () => 0).result, 'noweapon'));
 test('enhance success raises the equipped item lv', () => {
@@ -82,7 +84,7 @@ test('destroy of last weapon → bare hands', () => {
 });
 test('autoEquipBest picks max weaponPower, null on empty inventory', () => {
   const s = newState(); assert.equal(autoEquipBest(s), null); assert.equal(s.equip, null);
-  give(s, byRarity('common')[0].id, 5, false); const l = give(s, byRarity('legend')[0].id, 0, false);
+  give(s, byRarity('common')[0].id, 2, false); const l = give(s, byRarity('legend')[0].id, 0, false);
   assert.equal(autoEquipBest(s), l); assert.equal(s.equip, l.uid);
 });
 test('safe effect cannot halve destroy below 50%', () => {
