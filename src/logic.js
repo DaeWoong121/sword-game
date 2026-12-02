@@ -126,7 +126,7 @@ function advanceStage(state, events) {
   events.push({ type: 'stage', stage: state.stage });
 }
 
-// Gold multiplier of a kill: shard shop, weapon trait and the gold shop's 황금 손길.
+// Gold multiplier of a kill: shard shop, weapon trait and the gold shop's 부자의 손길.
 export function goldMult(state) {
   return 1 + state.perm.gold + traitTotal(state, 'gold') + goldShopEffect('hand', gsLv(state, 'hand'));
 }

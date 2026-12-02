@@ -210,7 +210,7 @@ export function bossTickets(stage) { return stage >= 40 ? 3 : stage >= 20 ? 2 : 
 //  merchant: ticket price x (1 - effect); the bare-hands ticket cap stays as is
 export const JACKPOT_MULT = 10;
 export const GOLD_SHOP = [
-  { id: 'hand', name: '황금 손길', desc: '골드 획득량이 늘어나요', gain: 0.15, cap: Infinity, base: 300, growth: 1.6 },
+  { id: 'hand', name: '부자의 손길', desc: '골드 획득량이 늘어나요', gain: 0.15, cap: Infinity, base: 300, growth: 1.6 },
   { id: 'pouch', name: '행운의 주머니', desc: `처치 시 확률로 골드 ×${JACKPOT_MULT} 대박!`, gain: 0.02, cap: 0.3, base: 1500, growth: 4 },
   { id: 'merchant', name: '상인의 인맥', desc: '뽑기권이 싸져요', gain: 0.04, cap: 0.4, base: 2000, growth: 5 },
 ];

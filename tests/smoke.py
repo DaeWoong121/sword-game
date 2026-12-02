@@ -381,7 +381,7 @@ with sync_playwright() as p:
     g0 = S(pg, 'gold')
     pg.click('#gshop_hand')
     pg.wait_for_timeout(120)
-    check(S(pg, 'goldShop.hand') == 1 and S(pg, 'gold') < g0, f'buying 황금 손길 spends gold and raises the level ({S(pg, "goldShop.hand")}, {g0} -> {S(pg, "gold")})')
+    check(S(pg, 'goldShop.hand') == 1 and S(pg, 'gold') < g0, f'buying 부자의 손길 spends gold and raises the level ({S(pg, "goldShop.hand")}, {g0} -> {S(pg, "gold")})')
     check('Lv 1' in pg.inner_text('#gshoplv_hand') and '→' in pg.inner_text('#gshopeff_hand'),
           f'gold shop row shows level and effect now -> next ({pg.inner_text("#gshoplv_hand")} / {pg.inner_text("#gshopeff_hand")})')
     pg.click('#gshop_pouch'); pg.click('#gshop_merchant')

@@ -50,7 +50,7 @@ test('buyGoldShop spends gold and raises the level; too poor or maxed changes no
   assert.equal(jackpotChance(s), 0.3);
 });
 
-test('황금 손길 raises kill gold', () => {
+test('부자의 손길 raises kill gold', () => {
   const s = arm(newState()); s.goldShop.hand = 4;
   assert.equal(goldMult(s), 1.6);
   const r = click(weak(s), () => 0.99);
