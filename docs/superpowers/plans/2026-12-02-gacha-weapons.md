@@ -217,3 +217,20 @@ test('bad inventory entries dropped, equip fixed, nextUid repaired', ...)
 - [ ] **Step 1:** 소개 페이지를 v2에 맞게: 히어로 문구를 "뽑고, 강화하고, 부서지면 다시 뽑기"로, 검 10단계 도감을 등급별 무기 도감(dev/weapons.png 크롭)으로, 뽑기 섹션 추가(shot-gacha.png, 확률·천장·10연차 설명), 플레이 방법 3단계를 뽑기/강화/보스로, 파괴 섹션은 "무기가 사라져요" + 판매 설명
 - [ ] **Step 2:** Playwright로 1280·390 폭 스크린샷, 가로 넘침 없음, 페이지 오류 0, "지금 플레이" → play.html 이동
 - [ ] **Step 3:** 커밋 `site: v2 landing page` (push는 컨트롤러가 최종 검토 후 수행)
+
+### Task 5b: 7등급 · 28무기 · 무기별 특성 (사용자 변경 2026-12-02 13:27)
+
+**Files:** Modify `src/balance.js`, `src/logic.js`, `src/gacha.js`, `src/save.js`(필요 시), `src/sprites.js`, `src/render.js`(등급 색·이름), `sim/simulate.mjs`, tests
+
+**Interfaces:**
+- `RARITIES` 7개, 순서대로 id `common, uncommon, rare, epic, unique, legend, mythic`, name `커먼, 언커먼, 레어, 에픽, 유니크, 레전드, 미스틱`, 각자 color, mult, rate, sellBase
+- `WEAPONS`: 등급마다 4종(총 28), 모두 `traits: {type, value}[]` (커먼~레전드 1개, 미스틱 2개). 한 등급 안의 4종은 서로 다른 type. type ∈ `power|crit|gold|rapid|safe|boss|luck|shard`. 값은 등급이 오를수록 커짐. `effect` 필드는 `traits`로 대체
+- `traitTotal(state, type)`(기존 effectTotal 대체), `power`는 weaponPower 배율에 곱함, `boss`는 보스 상대 데미지 배율, `luck`은 성공 확률 가산(파괴 하한 50% 유지), `shard`는 파괴 시 파편 배율
+- `TRAIT_LABELS: {[type]: (value)=>string}` 한국어 설명 (예: "치명타 확률 +8%", "보스에게 피해 +30%")
+- 10연차(11개) 레어 이상 확정, 천장 50회 → 유니크 이상 확정
+- 새 무기 12종 도트(기존 16종 재사용), 미스틱은 가장 화려하게, 등급 색 7개 오라·뽑기 연출에 반영
+- 시뮬 목표: 기존 기준 + 첫 에픽 이상 중앙값 ≤15분, 첫 유니크 이상 ≤40분, 레전드 이상 획득 판 ≥50%, 미스틱 획득 판 10~20%
+
+- [ ] 테스트: 7등급·28무기·등급당 서로 다른 trait 4종·미스틱 trait 2개, 각 trait가 실제로 효과를 냄(타입별 1개씩), 천장 유니크, 11연 레어 확정, 모든 spriteId 존재, 저장 왕복
+- [ ] 구현 → `npm test`, `npm run sim` 기준 통과 → dev 스크린샷(weapons.png, gacha.png) 확인
+- [ ] 커밋 `feat: 7 rarities, 28 weapons with traits`
