@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy } from '../src/balance.js';
 import { newState, tryEnhance } from '../src/logic.js';
 
-// v2: equip one common weapon (rusty_sword: mult 1 x common 1, so power = swordAtk(lv)).
+// v2: equip one common weapon (rusty_sword: common x1, gold trait only, so power = swordAtk(lv)).
 const arm = (s, lv) => { s.inv = [{ uid: 1, id: 'rusty_sword', lv }]; s.equip = 1; s.nextUid = 2; return s; };
 
 test('odds sum to 1 and early levels are safe', () => {

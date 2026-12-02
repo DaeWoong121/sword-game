@@ -4,7 +4,7 @@ import { SHOP, INV_MAX, PITY } from '../src/balance.js';
 import { newState, buyShop, tryEnhance } from '../src/logic.js';
 import { serialize, deserialize, saveToStorage, loadFromStorage } from '../src/save.js';
 
-// v2: equip one common weapon (rusty_sword: mult 1 x common 1, so power = swordAtk(lv)).
+// v2: equip one common weapon (rusty_sword: common x1, gold trait only, so power = swordAtk(lv)).
 const arm = (s, lv) => { s.inv = [{ uid: 1, id: 'rusty_sword', lv }]; s.equip = 1; s.nextUid = 2; return s; };
 
 const shop = (id) => SHOP.find((x) => x.id === id);
@@ -109,4 +109,13 @@ test('storage roundtrip and throwing storage', (t) => {
   set({ getItem() { throw 1; }, setItem() { throw 1; } });
   assert.equal(saveToStorage(newState()), false);
   assert.deepEqual(loadFromStorage(), newState());
+});
+test('v2 save keeps every weapon id (new 7-rarity weapons too) and drops removed ids', async () => {
+  const { WEAPONS } = await import('../src/balance.js');
+  const inv = WEAPONS.slice(0, INV_MAX - 1).map((w, i) => ({ uid: i + 1, id: w.id, lv: i % 26 }));
+  const s = newState(); s.inv = [...inv, { uid: 50, id: 'mythic_gone', lv: 3 }]; s.equip = 50; s.nextUid = 51;
+  const d = deserialize(serialize(s));
+  assert.deepEqual(d.inv, inv); assert.equal(d.equip, null);
+  const t = newState(); t.inv = WEAPONS.slice(-INV_MAX).map((w, i) => ({ uid: i + 1, id: w.id, lv: 1 })); t.equip = 3; t.nextUid = 99;
+  assert.deepEqual(deserialize(serialize(t)), t);
 });

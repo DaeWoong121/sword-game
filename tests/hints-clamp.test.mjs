@@ -4,7 +4,7 @@ import { STAGES, MAX_LV, monsterHp } from '../src/balance.js';
 import { newState, recommendedStage, hitsToKill, clickDamage } from '../src/logic.js';
 import { serialize, deserialize } from '../src/save.js';
 
-// v2: equip one common weapon (rusty_sword: mult 1 x common 1, so power = swordAtk(lv)).
+// v2: equip one common weapon (rusty_sword: common x1, gold trait only, so power = swordAtk(lv)).
 const arm = (s, lv) => { s.inv = [{ uid: 1, id: 'rusty_sword', lv }]; s.equip = 1; s.nextUid = 2; return s; };
 
 test('hitsToKill = normal monster hp / click damage', () => {

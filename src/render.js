@@ -182,6 +182,7 @@ function rnd_rays(c, cx, cy, n, r0, r1, colors, rot, alpha) {
 // ---------------------------------------------------------------- gacha timing / layout (pure)
 const RND_FREEZE = 0.4;     // legend hit-stop
 const RND_MAX_FREEZES = 2;  // a 10-pull with many legends still ends within 4 s
+const RND_FREEZE_RANK = RARITIES.findIndex((r) => r.id === 'legend'); // legend+ hit-stop (5b-1: 7 rarities)
 // Anim-time schedule of a gacha opening; real time adds RND_FREEZE per freeze.
 export function gachaTimeline(results) {
   const n = results.length, ranks = results.map((r) => rnd_rarity(r.rarity).rank);
@@ -189,7 +190,7 @@ export function gachaTimeline(results) {
   let open, end;
   if (n <= 1) {
     open = 0.75; reveals.push(open);
-    if (ranks[0] === 4) freezes.push(open);
+    if (ranks[0] >= RND_FREEZE_RANK) freezes.push(open);
     end = open + 0.8;
   } else {
     open = 0.7;
@@ -197,7 +198,7 @@ export function gachaTimeline(results) {
     for (let i = 0; i < n; i++) {
       const at = 1.0 + i * step;
       reveals.push(at);
-      if (ranks[i] === 4 && freezes.length < RND_MAX_FREEZES) freezes.push(at);
+      if (ranks[i] >= RND_FREEZE_RANK && freezes.length < RND_MAX_FREEZES) freezes.push(at);
     }
     end = reveals[n - 1] + 0.55;
   }

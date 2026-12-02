@@ -3,19 +3,20 @@ import assert from 'node:assert/strict';
 import { RARITIES, WEAPONS, PITY, weaponById, sellPrice, enhanceSpent, ticketPrice, bossTickets, INV_MAX, BARE_TICKET_PRICE, monsterHp, BARE_ATK, monsterGold } from '../src/balance.js';
 import { newState, click, challengeBoss } from '../src/logic.js';
 import { makeRng } from '../src/rng.js';
+const RARE_UP=['rare','epic','unique','legend','mythic'], UNIQUE_UP=['unique','legend','mythic'];
 import { pull, buyTickets, ticketCost, equip, sell, needsConfirm, rollRarity } from '../src/gacha.js';
 
 test('first free pull gives a weapon and equips it', () => { const s=newState(); const r=pull(s,1,makeRng(1)); assert.ok(r.ok); assert.equal(s.tickets,0); assert.equal(s.inv.length,1); assert.equal(s.equip, s.inv[0].uid); assert.equal(s.stats.pulls,1); });
 test('no tickets', () => { const s=newState(); s.tickets=0; assert.deepEqual(pull(s,1,makeRng(1)), {ok:false, reason:'tickets'}); });
 test('inventory too full for 10-pull (needs 11 slots) changes nothing', () => { const s=newState(); s.tickets=10; s.inv=Array.from({length:10},(_,i)=>({uid:i+1,id:WEAPONS[0].id,lv:0})); s.nextUid=11; const before=JSON.stringify(s); assert.deepEqual(pull(s,10,makeRng(1)), {ok:false, reason:'full'}); assert.equal(JSON.stringify(s), before); });
-test('10-pull always has rare or better', () => { for (let seed=1; seed<=300; seed++){ const s=newState(); s.tickets=10; const r=pull(s,10,makeRng(seed)); assert.equal(r.items.length,11); assert.ok(r.items.some(it=>['rare','epic','legend'].includes(weaponById(it.id).rarity))); } });
-test('pity guarantees epic+ on the PITY-th pull', () => { const s=newState(); s.tickets=PITY; const got=[]; for(let i=0;i<PITY;i++){ s.inv=[]; got.push(weaponById(pull(s,1,()=>0.999).items[0].id).rarity); } assert.deepEqual(got.slice(0,PITY-1).every(r=>r==='common'), true); assert.ok(['epic','legend'].includes(got[PITY-1])); assert.equal(s.pity, 0); });
-test('rollRarity bands', () => { assert.equal(rollRarity(()=>0.999,{}),'common'); assert.equal(rollRarity(()=>0,{}),'legend'); assert.ok(['rare','epic','legend'].includes(rollRarity(()=>0.999,{guaranteeRare:true}))); });
+test('10-pull always has rare or better', () => { for (let seed=1; seed<=300; seed++){ const s=newState(); s.tickets=10; const r=pull(s,10,makeRng(seed)); assert.equal(r.items.length,11); assert.ok(r.items.some(it=>RARE_UP.includes(weaponById(it.id).rarity))); } });
+test('pity guarantees unique+ on the PITY-th pull', () => { const s=newState(); s.tickets=PITY; const got=[]; for(let i=0;i<PITY;i++){ s.inv=[]; got.push(weaponById(pull(s,1,()=>0.999).items[0].id).rarity); } assert.deepEqual(got.slice(0,PITY-1).every(r=>r==='common'), true); assert.ok(UNIQUE_UP.includes(got[PITY-1])); assert.equal(s.pity, 0); });
+test('rollRarity bands', () => { assert.equal(rollRarity(()=>0.999,{}),'common'); assert.equal(rollRarity(()=>0,{}),'mythic'); assert.ok(UNIQUE_UP.includes(rollRarity(()=>0.999,{pityHit:true}))); assert.ok(RARE_UP.includes(rollRarity(()=>0.999,{guaranteeRare:true}))); });
 test('rates roughly match over 20000 single pulls', () => {
   const rng=makeRng(7), cnt={}; const s=newState();
   for(let i=0;i<20000;i++){ s.tickets=1; s.inv=[]; s.pity=0; // raw rates (pity tested separately)
     const r=pull(s,1,rng); const k=weaponById(r.items[0].id).rarity; cnt[k]=(cnt[k]||0)+1; }
-  for(const r of RARITIES){ const f=(cnt[r.id]||0)/20000; const tol=['epic','legend'].includes(r.id)?0.5:0.2; assert.ok(Math.abs(f-r.rate)<=r.rate*tol, `${r.id} ${f}`); }
+  for(const r of RARITIES){ const f=(cnt[r.id]||0)/20000; const tol=r.rate<0.01?0.6:r.rate<0.1?0.35:0.2; assert.ok(Math.abs(f-r.rate)<=r.rate*tol, `${r.id} ${f}`); }
 });
 test('buyTickets spends gold, refuses when poor', () => {
   const s=newState(); s.maxStage=5; s.inv=[{uid:1,id:WEAPONS[0].id,lv:0}]; s.equip=1; s.nextUid=2; const p=ticketPrice(5);
@@ -34,7 +35,7 @@ test('sellPrice grows with lv', () => assert.ok(sellPrice('common',15) > sellPri
 test('needsConfirm', () => {
   const id=r=>WEAPONS.find(w=>w.rarity===r).id;
   assert.equal(needsConfirm({id:id('common'),lv:9}),false); assert.equal(needsConfirm({id:id('common'),lv:10}),true);
-  assert.equal(needsConfirm({id:id('rare'),lv:0}),false); assert.equal(needsConfirm({id:id('epic'),lv:0}),true); assert.equal(needsConfirm({id:id('legend'),lv:0}),true);
+  assert.equal(needsConfirm({id:id('rare'),lv:0}),false); assert.equal(needsConfirm({id:id('epic'),lv:0}),true); assert.equal(needsConfirm({id:id('legend'),lv:0}),true); assert.equal(needsConfirm({id:id('mythic'),lv:0}),true); assert.equal(needsConfirm({id:id('unique'),lv:0}),true);
 });
 test('boss kill grants tickets', () => {
   const s=newState(); s.tickets=0; s.stage=10; s.kills=10; s.maxStage=10; s.perm.atk=1e9; challengeBoss(s);
@@ -74,12 +75,21 @@ test('10-pull gives 11 weapons (10 + 1 bonus): uids, stats, tickets, pity per it
   const s=newState(); s.tickets=10; s.inv=Array.from({length:9},(_,i)=>({uid:i+1,id:WEAPONS[0].id,lv:0})); s.nextUid=10; s.pity=PITY-5;
   const r=pull(s,10,()=>0.999); assert.ok(r.ok); assert.equal(r.items.length,11); assert.equal(s.inv.length,20); assert.equal(s.tickets,0);
   assert.deepEqual(r.items.map(it=>it.uid), [10,11,12,13,14,15,16,17,18,19,20]); assert.equal(s.nextUid,21); assert.equal(s.stats.pulls,11);
-  assert.ok(['epic','legend'].includes(weaponById(r.items[4].id).rarity)); // pity hit on the 5th item
+  assert.ok(UNIQUE_UP.includes(weaponById(r.items[4].id).rarity)); // pity hit on the 5th item
   assert.equal(s.pity, 6);
-  assert.ok(['rare','epic','legend'].includes(weaponById(r.items[10].id).rarity) || r.items.slice(0,10).some(it=>['rare','epic','legend'].includes(weaponById(it.id).rarity)));
+  assert.ok(RARE_UP.includes(weaponById(r.items[10].id).rarity) || r.items.slice(0,10).some(it=>RARE_UP.includes(weaponById(it.id).rarity)));
 });
 test('10-pull guarantee lands on the 11th item when the first 10 miss', () => {
   const s=newState(); s.tickets=10; const r=pull(s,10,()=>0.999); assert.equal(r.items.length,11);
   assert.ok(r.items.slice(0,10).every(it=>weaponById(it.id).rarity==='common'));
-  assert.ok(['rare','epic','legend'].includes(weaponById(r.items[10].id).rarity));
+  assert.ok(RARE_UP.includes(weaponById(r.items[10].id).rarity));
+});
+test('pity resets only on unique+; epic does not reset it', () => {
+  const s=newState(); s.tickets=1; s.pity=10;
+  const epicR = 1 - RARITIES.slice(0,4).reduce((a,r)=>a+r.rate,0) + 0.001; // just inside the epic band (from the top)
+  const r=pull(s,1,(()=>{let i=0; return ()=> i++===0 ? epicR : 0.5;})());
+  assert.equal(weaponById(r.items[0].id).rarity,'epic'); assert.equal(s.pity,11);
+});
+test('stats.legends counts legend and mythic pulls', () => {
+  const s=newState(); s.tickets=1; pull(s,1,()=>0); assert.equal(weaponById(s.inv[0].id).rarity,'mythic'); assert.equal(s.stats.legends,1);
 });

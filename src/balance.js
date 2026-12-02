@@ -14,39 +14,88 @@ export const SWORDS = [
   { minLv: 22, name: '전설의 검',     spriteId: 'sword9' },
 ];
 
-// ---- Weapons (v2: gacha) ---- tuned by the Task 4 sim (sim/RESULT.md).
+// ---- Weapons (v2: gacha) ---- tuned by the Task 5b sim (sim/RESULT.md).
 // rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
-// Steps are ~0.5-0.7 enhance levels: with the spec's 1/3/10/30/100 spread an early
-// epic/legend decided the run time. Rates stay near the spec so epics come often.
+// Mults stay close together (~1.4x per step, ~half an enhance level) so the run time
+// tolerates gacha luck; the rarer weapons stand out by their stronger traits.
 export const RARITIES = [
-  { id: 'common',   name: '일반', mult: 1, rate: 0.578, color: '#b8b8b8', sellBase: 4 },
-  { id: 'uncommon', name: '고급', mult: 1.5, rate: 0.25,  color: '#5fd35f', sellBase: 8 },
-  { id: 'rare',     name: '희귀', mult: 2.5, rate: 0.11,  color: '#4fa3ff', sellBase: 12 },
-  { id: 'epic',     name: '영웅', mult: 3.5, rate: 0.05, color: '#c070ff', sellBase: 60 },
-  { id: 'legend',   name: '전설', mult: 6, rate: 0.012,color: '#ffb020', sellBase: 200 },
+  { id: 'common',   name: '커먼',   mult: 1,   rate: 0.530, color: '#b8b8b8', sellBase: 4 },
+  { id: 'uncommon', name: '언커먼', mult: 1.4, rate: 0.250, color: '#5fd35f', sellBase: 6 },
+  { id: 'rare',     name: '레어',   mult: 2,   rate: 0.120, color: '#4fa3ff', sellBase: 10 },
+  { id: 'epic',     name: '에픽',   mult: 2.8, rate: 0.060, color: '#c070ff', sellBase: 40 },
+  { id: 'unique',   name: '유니크', mult: 4,   rate: 0.025, color: '#ffd84a', sellBase: 100 },
+  { id: 'legend',   name: '레전드', mult: 5.6, rate: 0.012, color: '#ff8a1c', sellBase: 200 },
+  { id: 'mythic',   name: '미스틱', mult: 8,   rate: 0.003, color: '#ff3cc8', sellBase: 400 },
 ];
 
-// mult: within-rarity spread (0.85~1.15). Only epic/legend have an effect.
-// effect types: crit (+crit chance), gold (+gold gain), auto (+auto attack speed),
-// safe (-destroy chance, floored at half the base by effectiveOdds).
+// Every weapon has traits {type, value}[]: one per weapon, two on mythic weapons.
+// Within a rarity the 4 weapons use 4 different types; values grow with rarity.
+//  power: weaponPower x (1 + v)        crit: + v crit chance
+//  gold:  gold gain + v                rapid: auto attack speed x (1 + v)
+//  safe:  destroy chance - v           luck: success chance + v
+//         (safe + shop luck never take destroy below half the base; success <= 1 - destroy)
+//  boss:  damage to bosses x (1 + v)   shard: shards on destroy x (1 + v)
+export const TRAIT_TYPES = ['power', 'crit', 'gold', 'rapid', 'safe', 'boss', 'luck', 'shard'];
+const pctOf = (v) => Math.round(v * 1000) / 10;
+export const TRAIT_LABELS = {
+  power: (v) => `공격력 +${pctOf(v)}%`,
+  crit: (v) => `치명타 확률 +${pctOf(v)}%`,
+  gold: (v) => `골드 획득 +${pctOf(v)}%`,
+  rapid: (v) => `자동 공격 속도 +${pctOf(v)}%`,
+  safe: (v) => `파괴 확률 −${pctOf(v)}%p`,
+  boss: (v) => `보스에게 피해 +${pctOf(v)}%`,
+  luck: (v) => `강화 성공 확률 +${pctOf(v)}%p`,
+  shard: (v) => `파괴 시 파편 +${pctOf(v)}%`,
+};
+// Trait value by type and rarity rank (common .. mythic).
+export const TRAIT_SCALE = {
+  power: [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5],
+  crit:  [0.04, 0.05, 0.06, 0.08, 0.1, 0.12, 0.15],
+  gold:  [0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8],
+  rapid: [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6],
+  safe:  [0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04],
+  boss:  [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1],
+  luck:  [0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.08],
+  shard: [0.3, 0.5, 0.7, 1, 1.3, 1.6, 2],
+};
+const RARITY_RANK = { common: 0, uncommon: 1, rare: 2, epic: 3, unique: 4, legend: 5, mythic: 6 };
+const wpn = (id, name, rarity, types, spriteId) =>
+  ({ id, name, rarity, traits: types.map((type) => ({ type, value: TRAIT_SCALE[type][RARITY_RANK[rarity]] })), spriteId });
 export const WEAPONS = [
-  { id: 'rusty_sword',   name: '녹슨 검',       rarity: 'common',   mult: 1,    effect: null, spriteId: 'sword0' },
-  { id: 'old_dagger',    name: '낡은 단검',     rarity: 'common',   mult: 0.9,  effect: null, spriteId: 'wpn_dagger' },
-  { id: 'wood_club',     name: '나무 몽둥이',   rarity: 'common',   mult: 0.85, effect: null, spriteId: 'wpn_club' },
-  { id: 'iron_sword',    name: '철검',          rarity: 'uncommon', mult: 1,    effect: null, spriteId: 'sword1' },
-  { id: 'steel_sword',   name: '강철 검',       rarity: 'uncommon', mult: 1.1,  effect: null, spriteId: 'sword2' },
-  { id: 'hunter_axe',    name: '사냥꾼의 도끼', rarity: 'uncommon', mult: 0.9,  effect: null, spriteId: 'wpn_axe' },
-  { id: 'silver_sword',  name: '은빛 검',       rarity: 'rare',     mult: 1,    effect: null, spriteId: 'sword3' },
-  { id: 'knight_spear',  name: '기사의 창',     rarity: 'rare',     mult: 0.9,  effect: null, spriteId: 'wpn_spear' },
-  { id: 'flame_sword',   name: '불꽃의 검',     rarity: 'rare',     mult: 1.1,  effect: null, spriteId: 'sword4' },
-  { id: 'frost_sword',   name: '서리의 검',     rarity: 'epic',     mult: 1,    effect: { type: 'crit', value: 0.08 }, spriteId: 'sword5' },
-  { id: 'thunder_sword', name: '번개의 검',     rarity: 'epic',     mult: 0.95, effect: { type: 'auto', value: 0.3 },  spriteId: 'sword6' },
-  { id: 'gold_hammer',   name: '황금 망치',     rarity: 'epic',     mult: 0.9,  effect: { type: 'gold', value: 0.3 },  spriteId: 'wpn_hammer' },
-  { id: 'dragon_slayer', name: '용살검',        rarity: 'legend',   mult: 1.1,  effect: { type: 'crit', value: 0.12 }, spriteId: 'sword7' },
-  { id: 'sky_blade',     name: '천공의 검',     rarity: 'legend',   mult: 1,    effect: { type: 'auto', value: 0.5 },  spriteId: 'sword8' },
-  { id: 'dawn_holy',     name: '여명의 성검',   rarity: 'legend',   mult: 0.95, effect: { type: 'safe', value: 0.04 }, spriteId: 'sword9' },
-  { id: 'fortune_staff', name: '행운의 지팡이', rarity: 'legend',   mult: 0.9,  effect: { type: 'gold', value: 0.5 },  spriteId: 'wpn_staff' },
+  wpn('rusty_sword',        '녹슨 검',         'common',   ['gold'],  'sword0'),
+  wpn('old_dagger',         '낡은 단검',       'common',   ['crit'],  'wpn_dagger'),
+  wpn('wood_club',          '나무 몽둥이',     'common',   ['power'], 'wpn_club'),
+  wpn('copper_pick',        '구리 곡괭이',     'common',   ['shard'], 'wpn_pickaxe'),
+  wpn('iron_sword',         '철검',            'uncommon', ['safe'],  'sword1'),
+  wpn('steel_sword',        '강철 검',         'uncommon', ['luck'],  'sword2'),
+  wpn('hunter_axe',         '사냥꾼의 도끼',   'uncommon', ['boss'],  'wpn_axe'),
+  wpn('wind_knife',         '바람 단도',       'uncommon', ['rapid'], 'wpn_windknife'),
+  wpn('silver_sword',       '은빛 검',         'rare',     ['safe'],  'sword3'),
+  wpn('knight_spear',       '기사의 창',       'rare',     ['boss'],  'wpn_spear'),
+  wpn('flame_sword',        '불꽃의 검',       'rare',     ['power'], 'sword4'),
+  wpn('needle_rapier',      '바늘 레이피어',   'rare',     ['crit'],  'wpn_rapier'),
+  wpn('frost_sword',        '서리의 검',       'epic',     ['crit'],  'sword5'),
+  wpn('thunder_sword',      '번개의 검',       'epic',     ['rapid'], 'sword6'),
+  wpn('gold_hammer',        '황금 망치',       'epic',     ['gold'],  'wpn_hammer'),
+  wpn('dice_blade',         '주사위 칼날',     'epic',     ['luck'],  'wpn_diceblade'),
+  wpn('dragon_slayer',      '용살검',          'unique',   ['boss'],  'sword7'),
+  wpn('fortune_staff',      '행운의 지팡이',   'unique',   ['luck'],  'wpn_staff'),
+  wpn('crusher_greatsword', '파쇄의 대검',     'unique',   ['power'], 'wpn_greatsword'),
+  wpn('crystal_scythe',     '수정 낫',         'unique',   ['shard'], 'wpn_scythe'),
+  wpn('sky_blade',          '천공의 검',       'legend',   ['rapid'], 'sword8'),
+  wpn('dawn_holy',          '여명의 성검',     'legend',   ['safe'],  'sword9'),
+  wpn('midas_blade',        '미다스의 검',     'legend',   ['gold'],  'wpn_midas'),
+  wpn('shadow_fang',        '그림자 송곳니',   'legend',   ['crit'],  'wpn_shadowfang'),
+  wpn('starfall_blade',     '별똥별 대검',     'mythic',   ['power', 'boss'], 'myth_starfall'),
+  wpn('void_reaper',        '공허의 낫',       'mythic',   ['rapid', 'shard'], 'myth_void'),
+  wpn('eternity_lance',     '영겁의 성창',     'mythic',   ['safe', 'luck'], 'myth_lance'),
+  wpn('golddragon_fang',    '황금룡의 이빨',   'mythic',   ['gold', 'shard'], 'myth_dragonfang'),
 ];
+// Sum of the trait values of `type` on weapon id (0 if none or unknown).
+export function weaponTrait(id, type) {
+  const w = weaponById(id);
+  return w ? w.traits.reduce((a, t) => a + (t.type === type ? t.value : 0), 0) : 0;
+}
 export function weaponById(id) { return WEAPONS.find((w) => w.id === id); }
 
 // Bare-hands click damage: stage-1 monsters (3 x swordAtk(0) = 3000 hp) die in 5 clicks.

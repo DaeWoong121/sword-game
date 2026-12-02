@@ -1,7 +1,7 @@
 import { MAX_LV, SWORDS, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
   monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP,
-  RARITIES, BARE_ATK, weaponById, bossTickets } from './balance.js';
+  RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets } from './balance.js';
 
 export function newState() {
   return {
@@ -34,14 +34,12 @@ export function curLv(state) { const it = equipped(state); return it ? it.lv : 0
 export function weaponPower(item) {
   const w = weaponById(item.id);
   const r = RARITIES.find((x) => x.id === w.rarity);
-  return w.mult * r.mult * swordAtk(item.lv);
+  return r.mult * (1 + weaponTrait(item.id, 'power')) * swordAtk(item.lv);
 }
-// Sum of the equipped weapon's effect values of `type` (0 if none).
-export function effectTotal(state, type) {
+// Sum of the equipped weapon's trait values of `type` (0 if none / bare hands).
+export function traitTotal(state, type) {
   const it = equipped(state);
-  if (!it) return 0;
-  const e = weaponById(it.id).effect;
-  return e && e.type === type ? e.value : 0;
+  return it ? weaponTrait(it.id, type) : 0;
 }
 // Equip the inventory item with the highest weaponPower (null if inventory empty).
 export function autoEquipBest(state) {
@@ -52,14 +50,15 @@ export function autoEquipBest(state) {
 }
 
 // Odds for the next attempt on the equipped weapon (used by tryEnhance and the UI).
-// Luck and the safe effect lower destroy, but never below half the base value;
-// success is capped so the destroy floor always holds.
+// Shop luck and the safe trait lower destroy, but never below half the base value;
+// shop luck and the luck trait raise success, capped so the destroy floor always holds.
 export function effectiveOdds(state) {
   const o = enhanceOdds(curLv(state));
   const luck = state.perm.luck || 0;
-  const destroy = Math.max(o.destroy * 0.5, o.destroy - luck - effectTotal(state, 'safe'));
-  if (o.success + luck >= 1 - destroy) return { success: 1 - destroy, down: 0, destroy };
-  const success = o.success + luck;
+  const destroy = Math.max(o.destroy * 0.5, o.destroy - luck - traitTotal(state, 'safe'));
+  const up = luck + traitTotal(state, 'luck');
+  if (o.success + up >= 1 - destroy) return { success: 1 - destroy, down: 0, destroy };
+  const success = o.success + up;
   return { success, down: Math.max(0, 1 - success - destroy), destroy };
 }
 
@@ -87,7 +86,7 @@ export function tryEnhance(state, rng) {
     state.protect--;
     return { result: 'protected', lv: item.lv };
   }
-  state.shards += shardsOnDestroy(item.lv);
+  state.shards += Math.floor(shardsOnDestroy(item.lv) * (1 + traitTotal(state, 'shard')));
   state.stats.destroys++;
   state.inv.splice(state.inv.indexOf(item), 1);
   const next = autoEquipBest(state);
@@ -110,9 +109,9 @@ function baseHit(state) {
 export function clickDamage(state) {
   return baseHit(state) * CLICK_MULT;
 }
-// Auto attacks per second, with the weapon's auto effect.
+// Auto attacks per second, with the weapon's rapid trait.
 function autoSpeed(state) {
-  return autoRate(state.autoLv) * (1 + effectTotal(state, 'auto'));
+  return autoRate(state.autoLv) * (1 + traitTotal(state, 'rapid'));
 }
 export function autoDps(state) {
   return autoSpeed(state) * baseHit(state);
@@ -134,7 +133,7 @@ function advanceStage(state, events) {
 
 function kill(state, events) {
   const m = state.monster;
-  const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold + effectTotal(state, 'gold')));
+  const gold = Math.round(monsterGold(state.stage, m.isBoss) * (1 + state.perm.gold + traitTotal(state, 'gold')));
   state.gold += gold;
   // Boss tickets only for the first clear (a beaten boss can be re-fought for gold, not tickets).
   const tickets = m.isBoss && state.stage >= (state.maxStage || 1) ? bossTickets(state.stage) : 0;
@@ -160,8 +159,8 @@ function kill(state, events) {
 
 function attack(state, base, rng, events) {
   if (!state.monster) spawnMonster(state);
-  const crit = rng() < CRIT_CHANCE + effectTotal(state, 'crit');
-  const dmg = base * (crit ? CRIT_MULT : 1);
+  const crit = rng() < CRIT_CHANCE + traitTotal(state, 'crit');
+  const dmg = base * (crit ? CRIT_MULT : 1) * (state.monster.isBoss ? 1 + traitTotal(state, 'boss') : 1);
   state.monster.hp -= dmg;
   events.push({ type: 'hit', dmg, crit });
   let killed = false, gold = 0;

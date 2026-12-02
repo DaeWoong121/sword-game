@@ -3,10 +3,11 @@ import { weaponPower } from './logic.js';
 
 const RARITY_IDS = RARITIES.map((r) => r.id);
 
-// Rarity by cumulative rate from the top (legend first); the last band is common.
-// pityHit restricts to epic+, guaranteeRare to rare+ (rescaling r into that band).
+// Rarity by cumulative rate from the top (mythic first); the last band is common.
+// pityHit restricts to unique+, guaranteeRare to rare+ (rescaling r into that band).
+export const PITY_RARITY = 'unique';
 export function rollRarity(rng, { pityHit = false, guaranteeRare = false } = {}) {
-  const minIdx = pityHit ? RARITY_IDS.indexOf('epic') : guaranteeRare ? RARITY_IDS.indexOf('rare') : 0;
+  const minIdx = pityHit ? RARITY_IDS.indexOf(PITY_RARITY) : guaranteeRare ? RARITY_IDS.indexOf('rare') : 0;
   const allowed = RARITIES.slice(minIdx);
   const total = allowed.reduce((a, r) => a + r.rate, 0);
   const r = rng() * (minIdx > 0 ? total : 1);
@@ -40,7 +41,7 @@ export function pull(state, n, rng) {
     if (n === 10 && i === count - 1 && !rolled.some((x) => rankOf(x) >= rankOf('rare')) && rankOf(rid) < rankOf('rare')) {
       rid = rollRarity(rng, { pityHit, guaranteeRare: true });
     }
-    state.pity = rankOf(rid) >= rankOf('epic') ? 0 : state.pity + 1;
+    state.pity = rankOf(rid) >= rankOf(PITY_RARITY) ? 0 : state.pity + 1;
     rolled.push(rid);
   }
   const items = rolled.map((rid) => {
@@ -48,7 +49,7 @@ export function pull(state, n, rng) {
     const item = { uid: state.nextUid++, id: w.id, lv: 0 };
     state.inv.push(item);
     state.stats.pulls++;
-    if (rid === 'legend') state.stats.legends++;
+    if (rankOf(rid) >= rankOf('legend')) state.stats.legends++; // legend+
     return item;
   });
   if (!state.inv.some((it) => it.uid === state.equip)) {
