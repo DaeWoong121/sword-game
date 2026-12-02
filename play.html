@@ -534,11 +534,11 @@ const BARE_ATK = 600;
 const INV_MAX = 20;
 const PITY = 50;
 
-// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed (9% rising to a 12% cap at +17).
+// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed (11% rising to a 14.5% cap at +14).
 function enhanceOdds(lv) {
   if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
   const success = Math.max(0.55, 1 - 0.017 * (lv - 1));
-  const destroy = lv < 7 ? 0 : Math.min(0.12, 0.09 + 0.003 * (lv - 7));
+  const destroy = lv < 7 ? 0 : Math.min(0.145, 0.11 + 0.005 * (lv - 7));
   const down = 1 - success - destroy;
   return { success, down, destroy };
 }
@@ -562,33 +562,44 @@ const CRIT_CHANCE = 0.15;
 const CRIT_MULT = 3;
 
 // Each boss is a wall tuned to a sword level: BOSS_GATE[k] is the level the
-// stage 10(k+1) boss expects. Normal monsters of the next zone are sized off
-// that level: ~ZONE_HITS hits on arrival, growing ZONE_STEP per stage within the
-// zone. A destroyed sword drops to an earlier stage via setStage and climbs back.
-const BOSS_GATE = [1.5, 10, 14.5, 19, 24];
+// stage 10(k+1) boss expects. Normal monsters of a zone climb from ZONE_HITS hits of
+// the power that beat the previous wall to ZONE_END x the next wall at the boss stage,
+// along (i/9)^ZONE_CURVE. With ZONE_CURVE ~1 (hp linear in the stage) each stage asks
+// for about the same extra gold, because enhance costs grow about as fast as power:
+// the stages are passed one by one while the weapon grows, instead of all at once and
+// then a long stop in front of the boss. A destroyed sword drops to an earlier stage
+// via setStage and climbs back.
+const BOSS_GATE = [4.5, 9.5, 14.5, 19, 23.5];
 // Sized for the realistic 3 clicks/s (R8): 3 hits/s x 30 s = 90 gate-level hits;
 // auto attacks and crits give the margin.
-const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * 1.25^k
+const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * BOSS_SCALE[k]
+// Later bosses get more hp because auto attacks grow (the 20 boss comes before much auto).
+const BOSS_SCALE = [1, 1, 1.7, 2, 2.6];
 // v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
 // wall also expects the rarity a player typically holds by then (gacha luck included).
 const GATE_RARITY = [1, 2, 2.95, 4.5, 6.1];
 const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
-const ZONE_HITS = 2, ZONE_STEP = 1.1;
+// Power a zone is entered with: bare-hands-ish for zone 0, else the previous wall.
+const zoneFrom = (z) => (z === 0 ? 1.5 * swordAtk(0) : wall(z - 1));
+const ZONE_HITS = 2, ZONE_END = 3, ZONE_CURVE = 1;
 function monsterHp(stage, isBoss) {
-  const z = Math.floor((stage - 1) / 10); // stages 1-10 -> zone 0, 11-20 -> 1, ...
-  const base = z === 0 ? 3 * swordAtk(0) : ZONE_HITS * wall(z - 1);
-  const hp = base * Math.pow(ZONE_STEP, (stage - 1) % 10);
+  const z = Math.min(4, Math.floor((stage - 1) / 10)); // stages 1-10 -> zone 0, 11-20 -> 1, ...
+  const i = (stage - 1) % 10, h0 = ZONE_HITS * zoneFrom(z), h9 = ZONE_END * wall(z);
+  const hp = h0 + (h9 - h0) * Math.pow(i / 9, ZONE_CURVE);
   if (!isBoss) return Math.round(hp);
   const k = Math.max(0, Math.min(BOSS_GATE.length - 1, Math.floor(stage / 10) - 1));
-  return Math.round(Math.max(hp * 10, wall(k) * BOSS_HITS * Math.pow(1.25, k)));
+  return Math.round(Math.max(hp * 10, wall(k) * BOSS_HITS * BOSS_SCALE[k]));
 }
-// Gold of a zone's last stage follows GOLD_GROWTH per stage; inside a zone it
-// steps by only GOLD_STEP, so a stronger weapon (gacha luck) that farms further
-// into a zone earns less extra than beating the boss that opens the next zone.
-const GOLD_GROWTH = 1.49, GOLD_STEP = 1.2, GOLD_BASE = 1.24;
+// Gold grows GOLD_GROWTH per stage on average, but inside a zone only GOLD_STEP per
+// stage, so a lucky weapon that farms further into a zone earns less extra than
+// beating the boss that opens the next zone (which pays a jump). GOLD_ZONE scales
+// each 10-stage zone so every zone takes a similar time (sim: zone times in
+// sim/RESULT.md). A boss kill pays 20 normal kills.
+const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
+const GOLD_ZONE = [8, 8.5, 12.5, 10.5, 6.3];
 function monsterGold(stage, isBoss) {
-  const z = Math.floor((stage - 1) / 10), i = (stage - 1) % 10;
-  const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z + 9) * Math.pow(GOLD_STEP, i - 9);
+  const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
+  const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
   return Math.round(isBoss ? g * 20 : g);
 }
 function autoCost(autoLv) { return Math.round(3000 * Math.pow(1.5, autoLv)); }
@@ -611,10 +622,17 @@ const SHOP = [
 ];
 
 // ---- Gacha economy ----
-// Ticket price = TICKET_KILLS normal kills of the furthest reached stage
-// (sim: ~0.7 min of income at the time of purchase, auto attacks included).
-const TICKET_KILLS = 400;
-function ticketPrice(maxStage) { return Math.max(1, Math.round(monsterGold(maxStage || 1, false) * TICKET_KILLS)); }
+// Ticket price: TICKET_START up to stage 6, then x TICKET_START_RAMP per stage up to
+// stage 10 (the first stages fly by, so a price that chased the stage would run away
+// from a new player); from stage 11 on TICKET_KILLS normal kills of the furthest
+// reached stage, x TICKET_RAMP per stage on top, because income grows faster than
+// monster gold (gold shop, auto attacks). Sim: a ticket costs ~0.6 min of income.
+const TICKET_START = 500, TICKET_START_RAMP = 1.9, TICKET_KILLS = 250, TICKET_RAMP = 1.1;
+function ticketPrice(maxStage) {
+  const st = maxStage || 1;
+  if (st <= 10) return Math.round(TICKET_START * Math.pow(TICKET_START_RAMP, Math.max(0, st - 6)));
+  return Math.max(1, Math.round(monsterGold(st, false) * TICKET_KILLS * Math.pow(TICKET_RAMP, st - 11)));
+}
 // sellBase (a +0 weapon) stays far below a ticket even at stage 1, so pulling to
 // sell never pays; enhanced weapons refund SELL_REFUND of the gold spent enhancing
 // them (steep in lv). Never more than that, so enhance-and-sell cannot print gold.

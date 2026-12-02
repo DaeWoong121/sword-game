@@ -7,6 +7,8 @@
 //   SIM_REBUILD=0      never switch to a weaker but higher-rarity weapon
 //   SIM_TICKETS=literal  brief's ticket rule verbatim (stalls; see RESULT.md)
 //   SIM_DEBUG=1        correlations + fastest/slowest seeds
+//   SIM_GS_SEC=60      gold shop: buy a level costing <= this many seconds of income (0 = never)
+//   SIM_TRACE=300      log the first seed's state every 10 s for the first N s
 //
 // Policy (task-4 brief; public API only, and only what the player sees):
 //  - the free ticket is pulled at once; held tickets (boss rewards) are pulled at once.
@@ -34,12 +36,16 @@
 //    else keep farming. Boss hp is unknown before the first fight: the first time a boss is
 //    ready the player challenges, sees the hp bar and retreats if it is hopeless.
 //    Auto-advance stays on. One action per 0.3 s.
+//  - gold shop (골드 강화): right after the shard shop, the player buys the cheapest gold-shop
+//    level whose cost is <= SIM_GS_SEC (60) seconds of their recent kill income (last 60 s)
+//    and fits in the gold not set aside for tickets. 상인의 인맥 only once the player has bought
+//    a ticket. (A player buys an upgrade that pays for itself within minutes.)
 import { makeRng } from '../src/rng.js';
-import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat,
+import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat, buyGoldShop,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
 import { pull, pullCount, buyTickets, ticketCost, sell, equip } from '../src/gacha.js';
-import { enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, weaponTrait, RARITIES, swordAtk,
-  CRIT_CHANCE, CRIT_MULT } from '../src/balance.js';
+import { GOLD_SHOP, goldShopCost, goldShopMaxLv, enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, weaponTrait, RARITIES, swordAtk,
+  CRIT_CHANCE, CRIT_MULT, ticketPrice } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
 
 const SEEDS = Number(process.env.SIM_SEEDS) || 200;
@@ -50,6 +56,7 @@ const LITERAL = process.env.SIM_TICKETS === 'literal';
 const REBUILD = process.env.SIM_REBUILD !== '0';
 const SINGLES_THEN_TEN = Number(process.env.SIM_SINGLES) || 10;
 const TICKET_SHARE = Number(process.env.SIM_SHARE) || 0.55;
+const GS_SEC = process.env.SIM_GS_SEC === undefined ? 60 : Number(process.env.SIM_GS_SEC);
 const RUNS = ONLY_CPS ? [[ONLY_CPS, SEEDS]] : [[3, SEEDS], [2, SEEDS_ALT], [5, SEEDS_ALT]];
 const CAP_MIN = 300;
 const DT = 0.1;
@@ -131,6 +138,7 @@ function doPull(s, rng, p, n, t) {
 
 // One purchase/enhance/stage decision. Returns true if an action was taken.
 function act(s, rng, p, t) {
+  if (process.env.SIM_TRACE && t < Number(process.env.SIM_TRACE) && Math.floor(t / 10) !== p.lastTr) { p.lastTr = Math.floor(t / 10); console.log(`t=${t.toFixed(0)} st=${s.stage}/${s.maxStage} gold=${Math.round(s.gold)} purse=${Math.round(p.purse)} lv=${curLv(s)} tp=${ticketCost(s, 1)} ec=${enhanceCost(curLv(s))} pulls=${p.pulls} auto=${s.autoLv} gs=${JSON.stringify(s.goldShop)}`); }
   const bare = s.equip == null;
   if (s.monster && s.monster.isBoss && p.farmUid != null) return false; // focused on a swapped boss fight
   // held tickets (free first ticket, boss rewards)
@@ -151,6 +159,19 @@ function act(s, rng, p, t) {
     if ((drop || target > s.stage) && setStage(s, target)) { p.moves++; return true; }
   }
   for (const id of SHARD_ORDER) if (canBuyShop(s, id)) { buyShop(s, id); return true; }
+  if (GS_SEC > 0) { // gold shop: cheapest level that costs <= GS_SEC s of recent kill income
+    const n = p.snap.length, inc60 = n > 6 ? p.killGold - p.snap[n - 7] : p.killGold * 60 / Math.max(10, t);
+    let best = null, bc = Infinity;
+    for (const g of GOLD_SHOP) {
+      const lv = s.goldShop[g.id];
+      if (lv >= goldShopMaxLv(g.id) || (g.id === 'merchant' && p.ticketGold <= 0)) continue;
+      const c = goldShopCost(g.id, lv);
+      if (c < bc) { bc = c; best = g.id; }
+    }
+    if (best && bc <= inc60 * GS_SEC / 60 && s.gold - Math.min(p.purse, s.gold) >= bc && buyGoldShop(s, best)) {
+      p.gsBuys++; p.gsBy[best]++; return true;
+    }
+  }
   const tp = ticketCost(s, 1);
   const ec = curLv(s) < MAX_LV ? enhanceCost(curLv(s)) : Infinity;
   if (LITERAL) p.purse = s.gold;
@@ -187,7 +208,7 @@ function runSeed(seed, CPS) {
   const rng = makeRng(seed);
   const s = newState();
   const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0, bossSwaps: 0, reEquip: false, farmUid: null,
-    singles: 0, tens: 0, snap: [], tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
+    singles: 0, tens: 0, snap: [], incAt: {}, gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
   let nextClick = 0, nextAct = 0, maxHit = 0;
   const bigAt = {};
@@ -196,7 +217,7 @@ function runSeed(seed, CPS) {
   const onEvents = (evs) => {
     for (const e of evs) {
       if (e.type === 'hit') noteHit(e.dmg);
-      else if (e.type === 'stage') reach[e.stage] ??= s.playTime;
+      else if (e.type === 'stage') { if (reach[e.stage] === undefined) { const n = p.snap.length; p.incAt[e.stage] = n > 6 ? p.killGold - p.snap[n - 7] : p.killGold * 60 / Math.max(10, s.playTime); } reach[e.stage] ??= s.playTime; }
       else if (e.type === 'bossFail') p.bossTries++;
     }
     earn(evs);
@@ -239,7 +260,7 @@ function runSeed(seed, CPS) {
     destroyZone: p.destroyZone, bossFails: p.bossTries, bigAt, moves: p.moves, firstEnh: p.firstEnh,
     pulls: p.pulls, secondPull: p.secondPull, firstEpic: p.firstEpic, firstUnique: p.firstUnique, firstLegend: p.firstLegend, firstMythic: p.firstMythic, bossSwaps: p.bossSwaps, bare: p.bare,
     sold: p.sold, soldGold: p.soldGold, rebuilds: p.rebuilds, endRarity: s.equip == null ? 'none' : rarityOf(equipped(s)),
-    tens: p.tens, tpMin: p.tpMin, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk };
+    tens: p.tens, tpMin: p.tpMin, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk, incAt: p.incAt, gsBuys: p.gsBuys, gsBy: p.gsBy, endT: s.playTime };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
@@ -293,6 +314,27 @@ function summary([cps, seeds]) {
     prev = med;
   }
   out.push(`  longest 10-stage gap: ${fmt(worst)} min`);
+  // per-seed zone times: zone k = stages 10k-9..10k including its boss, i.e. from
+  // beating boss 10(k-1) (first reach of stage 10k-9; zone 1 from the start) to
+  // beating boss 10k (first reach of stage 10k+1; zone 5 to the ending)
+  const zoneT = (r, z) => { const a = z === 0 ? 0 : r.reach[10 * z + 1], b = z === 4 ? (r.done ? r.endT : undefined) : r.reach[10 * z + 11]; return a === undefined || b === undefined ? undefined : (b - a) / 60; };
+  const zoneRows = [0, 1, 2, 3, 4].map((z) => defd(res.map((r) => zoneT(r, z))));
+  out.push('zone times per seed (boss to boss, min): ' + zoneRows.map((g, z) => `Z${z + 1} (${10 * z + 1}-${10 * z + 10}) med ${fmt(q(g, 0.5))} p90 ${fmt(q(g, 0.9))}`).join(' | '));
+  out.push(`  longest zone: median ${fmt(Math.max(...zoneRows.map((g) => q(g, 0.5))))}, p90 ${fmt(Math.max(...zoneRows.map((g) => q(g, 0.9))))} min; per seed, the longest zone median ${fmt(q(res.filter((r) => r.done).map((r) => Math.max(...[0, 1, 2, 3, 4].map((z) => zoneT(r, z)))), 0.5))} min`);
+  // dwell at each boss stage (first reach of 10k -> first reach of 10k+1 / the ending): how much of a zone is the wall
+  out.push('  of which at the boss stage (reach 10k -> beat its boss), med/p90: ' + [10, 20, 30, 40, 50].map((st) => {
+    const g = defd(res.map((r) => { const a = r.reach[st], b = st === 50 ? (r.done ? r.endT : undefined) : r.reach[st + 1]; return a === undefined || b === undefined ? undefined : (b - a) / 60; }));
+    return `${st}: ${fmt(q(g, 0.5))}/${fmt(q(g, 0.9))}`;
+  }).join(', '));
+  const gapRows = ['stage 10', 'stage 20', 'stage 30', 'stage 40', 'stage 50', 'ending'];
+  out.push('milestone gaps per seed (min): ' + gapRows.map((name, i) => {
+    const g = res.filter((r) => i < 5 ? r.reach[MILESTONES[i]] !== undefined : r.done).map((r) => {
+      const a = i === 0 ? 0 : r.reach[MILESTONES[i - 1]], b = i < 5 ? r.reach[MILESTONES[i]] : r.endT;
+      return (b - a) / 60;
+    });
+    return `${name.replace('stage ', '→')} med ${fmt(q(g, 0.5))} p90 ${fmt(q(g, 0.9))}`;
+  }).join(' | '));
+  out.push(`gold shop purchases per run: median ${q(res.map((r) => r.gsBuys), 0.5)}, p10 ${q(res.map((r) => r.gsBuys), 0.1)}, p90 ${q(res.map((r) => r.gsBuys), 0.9)}; levels at the end median 황금 손길 ${q(res.map((r) => r.gsBy.hand), 0.5)}, 행운의 주머니 ${q(res.map((r) => r.gsBy.pouch), 0.5)}, 상인의 인맥 ${q(res.map((r) => r.gsBy.merchant), 0.5)}`);
   out.push(`avg boss timeouts per run: ${avg(res.map((r) => r.bossFails)).toFixed(1)}`);
   const eok = defd(res.map((r) => r.bigAt.eok)).map((x) => x / 60), jo = res.filter((r) => r.done && r.bigAt.jo !== undefined);
   out.push(`max hit median ${formatNum(q(res.map((r) => r.maxHit), 0.5))}; first ≥1억 at median ${fmt(q(eok, 0.5))} min (n=${eok.length}); ≥1조 at median ${fmt(q(jo.map((r) => r.bigAt.jo / 60), 0.5))} min (${jo.length}/${done.length} finished seeds before the ending)`);
@@ -304,6 +346,8 @@ function summary([cps, seeds]) {
     const third = [...done].sort((a, b) => a.logM - b.logM); const k = Math.floor(third.length / 3);
     out.push(`  median time by mult tercile (low/mid/high): ${[third.slice(0, k), third.slice(k, 2 * k), third.slice(2 * k)].map((g) => fmt(q(g.map((r) => r.time), 0.5)) + ' (M~' + Math.exp(q(g.map((r) => r.logM), 0.5)).toFixed(1) + ')').join(' / ')}`);
   }
+  if (process.env.SIM_DEBUG) out.push('  60 s kill income when a stage is first reached (median), / ticketPrice: ' + [2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map((st) => {
+    const inc = q(defd(res.map((r) => r.incAt[st])), 0.5); return `${st}: ${formatNum(inc)} (${fmt(inc / ticketPrice(st))})`; }).join(', '));
   if (process.env.SIM_DEBUG) for (const r of res.filter((x) => x.bare > 60)) out.push(`  bare seed ${r.seed}: ${fmt(r.bare)} s, done ${r.done}, destroys ${r.destroys}, pulls ${r.pulls}`);
   if (process.env.SIM_DEBUG) for (const r of [...done].sort((a, b) => a.time - b.time).filter((_, i, a) => i < 8 || i >= a.length - 8))
     out.push(`  seed ${r.seed}: ${fmt(r.time)} min, destroys ${r.destroys}, pulls ${r.pulls}, end ${r.endRarity}, epic@${fmt(r.firstEpic / 60)} legend@${fmt(r.firstLegend / 60)}, rebuilds ${r.rebuilds}, best +${r.bestLv}, reach ${MILESTONES.map((m) => fmt(r.reach[m] / 60)).join('/')}`);

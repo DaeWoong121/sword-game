@@ -254,11 +254,13 @@ with sync_playwright() as p:
     check(S(pg, 'autoAdvance') is True, 'auto-advance back ON')
 
     # ---- boss: no auto spawn, 보스 도전 button, first-clear ticket banner
-    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; s.tickets = 0; }')
+    # (perm.atk: the stage-10 normals must not read as 너무 강해요 for the label check)
+    pg.evaluate('() => { const s = window.__game.state; s.maxStage = 10; s.stage = 10; s.kills = 10; s.monster = null; s.tickets = 0; window.__atk0 = s.perm.atk; s.perm.atk = 100; }')
     pg.wait_for_timeout(600)
     check(S(pg, 'monster.isBoss') is False, 'boss stage after 10 kills: no boss spawns by itself')
     check(not pg.is_disabled('#bossBtn') and pg.evaluate("() => document.querySelector('#bossBtn').classList.contains('ready')")
           and '보스 도전 가능' in pg.inner_text('#stageSub'), '보스 도전 lights up when ready')
+    pg.evaluate('() => { window.__game.state.perm.atk = window.__atk0; }')
     pg.click('#bossBtn')
     pg.wait_for_timeout(100)
     check(S(pg, 'monster.isBoss') is True and pg.is_visible('#retreatBtn') and pg.is_disabled('#stagePrev'), '보스 도전 starts the fight')

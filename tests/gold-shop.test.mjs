@@ -114,3 +114,9 @@ test('save: goldShop roundtrips; a v2 save without it loads with zeros; bad valu
   const d = deserialize(JSON.stringify(bad)).goldShop;
   assert.ok(d.hand <= 1000 && Number.isInteger(d.hand)); assert.equal(d.pouch, 0); assert.equal(d.merchant, 0);
 });
+
+test('balance: ticket price never falls as maxStage grows; normal hp climbs inside every zone', async () => {
+  const { monsterHp, STAGES } = await import('../src/balance.js');
+  for (let st = 2; st <= STAGES; st++) assert.ok(ticketPrice(st) >= ticketPrice(st - 1), `ticket ${st}`);
+  for (let st = 2; st <= STAGES; st++) if ((st - 1) % 10 !== 0) assert.ok(monsterHp(st, false) > monsterHp(st - 1, false), `hp ${st}`);
+});
