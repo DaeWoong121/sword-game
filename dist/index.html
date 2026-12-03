@@ -1386,6 +1386,16 @@ function needsConfirm(item) {
 const SAVE_KEY = 'swordforge.v2';
 const SAVE_GS_HAND_MAX = 1000;
 
+// Pre-content2 attack curve (1000 x 2.2^lv), kept only for migrating old saves.
+const svLegacyAtk = (lv) => Math.round(1000 * Math.pow(2.2, lv));
+// Smallest level whose new attack is >= the old attack of `lv` (clamped 0..MAX_LV).
+function svMigrateLv(lv) {
+  const a = svLegacyAtk(lv);
+  let n = 0;
+  while (n < MAX_LV && swordAtk(n) < a) n++;
+  return n;
+}
+
 function serialize(state) { return JSON.stringify(state); }
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -1444,6 +1454,13 @@ function deserialize(str) {
   if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  // Saves without a codex predate the content update's attack curve: remap levels so the
+  // attack power is kept (otherwise old +20 would be 3x weaker, +25 12x).
+  const preCodex = !isObj(d.codex);
+  if (preCodex) {
+    for (const it of out.inv) it.lv = svMigrateLv(it.lv);
+    out.bestLv = svMigrateLv(out.bestLv);
+  }
   // 도감: known weapon ids with { found: true, best: 0..MAX_LV }; anything else is dropped.
   // Saves from before the codex (no codex object) start from the inventory, with no
   // retroactive rewards (the attack bonus follows from the codex itself).
@@ -1459,10 +1476,12 @@ function deserialize(str) {
       if (!e) out.codex[it.id] = { found: true, best: it.lv };
       else if (e.best < it.lv) e.best = it.lv;
     }
+    // Milestone 방지권 (+10/+20/+30) are paid once for the migrated best levels.
+    for (const id in out.codex) for (const m of CODEX_MILESTONES) if (out.codex[id].best >= m) out.protect += CODEX_MILESTONE_PROTECT;
   }
   // Weapon the run was cleared with: a known weapon id and a level, else null.
   const cw = d.clearWeapon;
-  out.clearWeapon = isObj(cw) && weaponById(cw.id) && isNum(cw.lv) ? { id: cw.id, lv: clampInt(cw.lv, 0, MAX_LV) }
+  out.clearWeapon = isObj(cw) && weaponById(cw.id) && isNum(cw.lv) ? { id: cw.id, lv: preCodex ? svMigrateLv(clampInt(cw.lv, 0, MAX_LV)) : clampInt(cw.lv, 0, MAX_LV) }
     : isObj(cw) && cw.id === 'fist' ? { id: 'fist', lv: 0 } : null; // 'fist': cleared bare-handed
   out.stats.protects = clampInt(out.stats.protects, 0, Number.MAX_SAFE_INTEGER);
   out.protect = clampInt(out.protect, 0, Number.MAX_SAFE_INTEGER);

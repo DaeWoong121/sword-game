@@ -133,9 +133,33 @@ test('save: codex roundtrips; bad entries dropped; best clamped; old saves defau
   o.codex = 'x';
   o.inv = [{ uid: 1, id: 'rusty_sword', lv: 7 }, { uid: 2, id: 'rusty_sword', lv: 12 }, { uid: 3, id: 'iron_sword', lv: 0 }]; o.equip = 1;
   const old = deserialize(JSON.stringify(o));
-  assert.deepEqual(old.codex, { rusty_sword: { found: true, best: 12 }, iron_sword: { found: true, best: 0 } });
-  assert.equal(old.protect, s.protect); // no retroactive milestone rewards
+  assert.deepEqual(old.codex, { rusty_sword: { found: true, best: 13 }, iron_sword: { found: true, best: 0 } });
+  assert.equal(old.protect, s.protect + 1); // migrated best +13 pays the +10 milestone once
   delete o.codex;
   assert.deepEqual(deserialize(JSON.stringify(o)).codex, old.codex);
   assert.deepEqual(deserialize(JSON.stringify({ version: 2 })).codex, {});
+});
+
+test('pre-update save (no codex): levels remapped to keep attack, milestone tickets paid once', () => {
+  const legacy = (lv) => Math.round(1000 * Math.pow(2.2, lv));
+  const s = newState();
+  s.inv = [{ uid: 1, id: 'iron_sword', lv: 20 }, { uid: 2, id: 'rusty_sword', lv: 23 }, { uid: 3, id: 'wood_club', lv: 5 }];
+  s.equip = 1; s.nextUid = 4; s.bestLv = 23; s.protect = 2;
+  const o = JSON.parse(serialize(s)); delete o.codex;
+  const r = deserialize(JSON.stringify(o));
+  [20, 23, 5].forEach((old, i) => {
+    const a = swordAtk(r.inv[i].lv), b = legacy(old);
+    assert.ok(a >= b && a <= b * 2.2, `old +${old} -> +${r.inv[i].lv}`);
+  });
+  assert.equal(r.inv[2].lv, 5);
+  assert.ok(swordAtk(r.bestLv) >= legacy(23));
+  assert.equal(r.codex.iron_sword.best, r.inv[0].lv);
+  let tickets = 0;
+  for (const e of Object.values(r.codex)) for (const m of CODEX_MILESTONES) if (e.best >= m) tickets++;
+  assert.ok(tickets >= 2);
+  assert.equal(r.protect, 2 + tickets);
+  // new-format save: untouched, and a second load does not re-migrate
+  const t = newState(); arm(t, 'iron_sword', 20); codexRecord(t, 'iron_sword', 20);
+  const r2 = deserialize(serialize(t));
+  assert.equal(r2.inv[0].lv, 20); assert.equal(r2.codex.iron_sword.best, 20); assert.equal(r2.protect, t.protect);
 });
