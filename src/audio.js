@@ -53,7 +53,7 @@ export function createAudio() {
       } else { tone(988, 0, 0.06, 'square', 0.05); tone(1319, 0.06, 0.12, 'square', 0.05); }
     },
     success(lv) {
-      const base = 262 * Math.pow(2, Math.min(lv, 25) / 18);
+      const base = 262 * Math.pow(2, Math.min(lv, 30) / 18);
       const n = Math.min(8, 3 + Math.floor(lv / 4));
       const steps = [0, 4, 7, 12, 16, 19, 24, 28];
       for (let i = 0; i < n; i++) tone(base * Math.pow(2, steps[i] / 12), i * 0.055, i === n - 1 ? 0.35 : 0.1, 'square', 0.08);

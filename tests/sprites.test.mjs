@@ -20,9 +20,7 @@ test('every sprite: h rows of length w, every char in pal or "."', () => {
   }
 });
 
-// content2 part A added 14 weapons whose sprites part B draws.
-const DRAWN = WEAPONS.filter((w) => SPRITES[w.spriteId]);
-test('every weapon spriteId exists', { todo: 'part B draws these' }, () => {
+test('every weapon spriteId exists', () => {
   for (const w of WEAPONS) {
     const s = SPRITES[w.spriteId];
     assert.ok(s, `missing ${w.spriteId}`);
@@ -146,8 +144,10 @@ test('kill gold text sits above the damage band', () => {
   assert.ok(g.y < minDmgY, `gold y ${g.y} < damage y ${minDmgY}`);
 });
 
-test('every WEAPONS spriteId exists', { todo: 'part B draws these' }, () => {
+test('every WEAPONS spriteId exists, 42 different sprites, at most 57 px', () => {
   for (const w of WEAPONS) assert.ok(SPRITES[w.spriteId], `${w.id}: missing sprite ${w.spriteId}`);
+  assert.equal(new Set(WEAPONS.map((w) => w.spriteId)).size, WEAPONS.length);
+  for (const w of WEAPONS) assert.ok(SPRITES[w.spriteId].w <= 57 && SPRITES[w.spriteId].h <= 57, w.id);
 });
 test('fist and chest frames exist', () => {
   for (const id of ['fist', 'chest', 'chest_open']) assert.ok(SPRITES[id], id);
@@ -157,15 +157,15 @@ test('fist and chest frames exist', () => {
 test('average opaque pixels per rarity grow with rarity (rarer = grander)', () => {
   let prev = -1;
   for (const r of RARITIES) {
-    const ws = DRAWN.filter((w) => w.rarity === r.id); // TODO(part B): WEAPONS once all are drawn
+    const ws = WEAPONS.filter((w) => w.rarity === r.id);
     const avg = ws.reduce((a, w) => a + opaque(SPRITES[w.spriteId]), 0) / ws.length;
     assert.ok(avg > prev, `${r.id} avg ${avg} <= ${prev}`);
     prev = avg;
   }
 });
 
-test('aura steps at +5/+10/+15/+20', () => {
-  assert.deepEqual([0, 4, 5, 9, 10, 15, 19, 20, 25].map(auraStep), [0, 0, 1, 1, 2, 3, 3, 4, 4]);
+test('aura steps at +5/+10/+15/+20/+25/+30', () => {
+  assert.deepEqual([0, 4, 5, 9, 10, 15, 19, 20, 24, 25, 29, 30, 31].map(auraStep), [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
 });
 
 test('gacha fx: callable without a 2D context; active until skipped', () => {
@@ -367,21 +367,21 @@ test('mythic (and every rarity) reveal draws only finite numbers', () => {
     r.fx.gacha([{ id: w.id, rarity: R.id }], {});
     t = steps(r, st, t, gachaTimeline([{ rarity: R.id }]).realEnd + 0.3);
   }
-  const myths = DRAWN.filter((q) => q.rarity === 'mythic').map((q) => ({ id: q.id, rarity: q.rarity }));
+  const myths = WEAPONS.filter((q) => q.rarity === 'mythic').map((q) => ({ id: q.id, rarity: q.rarity }));
   const pull = [...WEAPONS.slice(0, 7), ...myths].map((q) => ({ id: q.id, rarity: q.rarity }));
   r.fx.gacha(pull, {});
   t = steps(r, st, t, gachaTimeline(pull).realEnd + 0.5);
   r.fx.gacha(pull, { skip: true });
   t = steps(r, st, t, 0.3);
   // mythic weapon equipped at every aura step
-  for (const lv of [0, 5, 10, 15, 20]) { st.inv = [{ uid: 9 + lv, id: 'starfall_blade', lv }]; st.equip = 9 + lv; t = steps(r, st, t, 0.2); r.fx.success(lv); t = steps(r, st, t, 0.1); }
+  for (const lv of [0, 5, 10, 15, 20, 25, 30]) { st.inv = [{ uid: 9 + lv, id: 'starfall_blade', lv }]; st.equip = 9 + lv; t = steps(r, st, t, 0.2); r.fx.success(lv); t = steps(r, st, t, 0.1); }
   assert.deepEqual(log.slice(0, 5), []);
   globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
 });
 
 test('sword-slot result texts stay below every weapon sprite (no overlap with the art)', () => {
   const r = createRenderer(fakeCanvas({ left: 0, top: 0, width: 480, height: 270 }));
-  const tallest = Math.max(...DRAWN.map((w) => SPRITES[w.spriteId].h), SPRITES.fist.h); // TODO(part B): WEAPONS
+  const tallest = Math.max(...WEAPONS.map((w) => SPRITES[w.spriteId].h), SPRITES.fist.h);
   const bottom = SWORD_POS.y + tallest + 3; // drawn at 2x centred on SWORD_POS, bobbing +-3
   for (const f of [() => r.fx.success(20), () => r.fx.success(3), () => r.fx.down(5), () => r.fx.protect(), () => r.fx.shatter('sword3')]) {
     f();
@@ -391,4 +391,23 @@ test('sword-slot result texts stay below every weapon sprite (no overlap with th
     assert.ok(top > bottom, `${tx.text} top ${top} overlaps weapon bottom ${bottom}`);
     assert.ok(tx.y + (tx.pop ? 1.6 : 1) * tx.size / 2 < H, `${tx.text} off screen`);
   }
+});
+
+test('every level 0..30 on every rarity draws only finite numbers (aura tables cover +30)', () => {
+  const log = [];
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return strictCtx(log); } };
+  const cv = { width: 0, height: 0, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 270 }), getContext: () => strictCtx(log) };
+  const r = createRenderer(cv), st = liveState();
+  let t = steps(r, st, 10, 0.1);
+  for (const R of RARITIES) {
+    const w = WEAPONS.filter((q) => q.rarity === R.id).at(-1); // the content2 weapons
+    for (let lv = 0; lv <= 30; lv++) {
+      st.inv = [{ uid: 1000 + lv, id: w.id, lv }]; st.equip = 1000 + lv;
+      t = steps(r, st, t, 0.05);
+      if (lv % 5 === 0) { r.fx.success(lv); t = steps(r, st, t, 0.05); }
+    }
+  }
+  r.fx.down(29); r.fx.shatter('myth_chrono'); t = steps(r, st, t, 0.3);
+  assert.deepEqual(log.slice(0, 5), []);
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
 });

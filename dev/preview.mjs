@@ -1,6 +1,8 @@
 // Throwaway art preview (python3 dev/shot.py):
 //   ?view=sprites  sprite sheet          ?view=scene   renderer states
 //   ?view=weapons  all weapons + aura    ?view=gacha   gacha opening frames
+//   ?view=codex    all 42 weapons, two columns (landing page image assets/weapons.png)
+//   ?view=new      the 14 content2 weapons at 4x
 import { SPRITES, MONSTERS } from '../src/sprites.js';
 import { WEAPONS, RARITIES, TRAIT_LABELS } from '../src/balance.js';
 import { createRenderer } from '../src/render.js';
@@ -59,12 +61,12 @@ if (view === 'sprites') {
   sheet(['fist', 'chest', 'chest_open'], ['맨손', '상자', '상자 열림'], 3);
   // aura steps on the forge (cropped)
   const crop = { x: 40, y: 0, w: 196, h: 206 }, K = 2;
-  for (const wid of ['crusher_greatsword', 'midas_blade', 'starfall_blade', 'void_reaper']) {
+  for (const wid of ['crusher_greatsword', 'midas_blade', 'titan_maul', 'genesis_blade', 'chrono_needle']) {
     const w = WEAPONS.find((q) => q.id === wid), R = RARITIES.find((q) => q.id === w.rarity);
     label(`강화 오라: ${w.name} (${R.name})`, R.color);
-    const out = document.createElement('canvas'); out.width = crop.w * K * 5; out.height = crop.h * K;
+    const out = document.createElement('canvas'); out.width = crop.w * K * 7; out.height = crop.h * K;
     const ox = out.getContext('2d'); ox.imageSmoothingEnabled = false;
-    [0, 5, 10, 15, 20].forEach((lv, i) => {
+    [0, 5, 10, 15, 20, 25, 30].forEach((lv, i) => {
       const cv = document.createElement('canvas'), r = createRenderer(cv); r.resize(960, 540);
       const st = v2State(wid, lv, 12);
       run(r, st, 10, 1.6 + i * 0.13);
@@ -72,6 +74,32 @@ if (view === 'sprites') {
     });
     root.appendChild(out);
   }
+} else if (view === 'new') {
+  const ws = WEAPONS.slice(28);
+  for (const part of [ws.slice(0, 7), ws.slice(7)]) {
+    sheet(part.map((w) => w.spriteId), part.map((w) => w.name), 4, part.map((w) => [RARITIES.find((r) => r.id === w.rarity).name, RARITIES.find((r) => r.id === w.rarity).color]), 57 * 4 + 20);
+  }
+} else if (view === 'codex') {
+  // landing page image: rarities in two columns (커먼..에픽 | 유니크..미스틱), 6 weapons each, 2x
+  const k = 2, cw = 57 * k + 34, ch = 57 * k + 52, head = 22, gap = 18, colW = cw * 6 + 16;
+  const c = document.createElement('canvas'); c.width = colW * 2 + 24; c.height = 4 * (ch + head + gap);
+  const x = c.getContext('2d');
+  x.fillStyle = '#0c0a10'; x.fillRect(0, 0, c.width, c.height);
+  RARITIES.forEach((r, ri) => {
+    const col = ri < 4 ? 0 : 1, row = ri < 4 ? ri : ri - 4, X0 = col * (colW + 24), Y0 = row * (ch + head + gap);
+    x.fillStyle = r.color; x.font = 'bold 13px monospace'; x.textAlign = 'left';
+    x.fillText(`${r.name} (${r.id}) · 6종`, X0 + 4, Y0 + 15);
+    x.fillStyle = '#1e1822'; x.fillRect(X0, Y0 + head, colW, ch);
+    WEAPONS.filter((w) => w.rarity === r.id).forEach((w, i) => {
+      const s = SPRITES[w.spriteId], ox = X0 + 8 + i * cw + (cw - s.w * k) / 2, oy = Y0 + head + 6 + (57 * k - s.h * k) / 2;
+      s.rows.forEach((row2, yy) => { for (let xx = 0; xx < s.w; xx++) if (row2[xx] !== '.') { x.fillStyle = s.pal[row2[xx]]; x.fillRect(ox + xx * k, oy + yy * k, k, k); } });
+      x.textAlign = 'center'; x.font = '12px monospace'; x.fillStyle = '#ddd';
+      x.fillText(w.name, X0 + 8 + i * cw + cw / 2, Y0 + head + 57 * k + 20);
+      x.fillStyle = r.color; x.font = '10px monospace';
+      w.traits.forEach((t, j) => x.fillText(TRAIT_LABELS[t.type](t.value), X0 + 8 + i * cw + cw / 2, Y0 + head + 57 * k + 34 + j * 12));
+    });
+  });
+  root.appendChild(c);
 } else if (view === 'gacha') {
   const pick = (ids) => ids.map((id) => ({ id, rarity: WEAPONS.find((w) => w.id === id).rarity }));
   const eleven = pick(['wood_club', 'iron_sword', 'old_dagger', 'shadow_fang', 'rusty_sword', 'hunter_axe',

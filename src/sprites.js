@@ -899,6 +899,451 @@ function spr_dragonfang() { // 황금룡의 이빨: a golden dragon head guard b
     T: '#ffffff', G: '#c8ffdc', g: '#3aff8a', n: '#0a3a1a', R: '#d8283a', r: '#8a1022' });
 }
 
+// ---------------------------------------------------------------- content2: 14 more weapons
+// Horizontal mirror of a grid (for the second blade of a crossed pair).
+function spr_hflip(g) { return { w: g.w, h: g.h, px: g.px.map((r) => r.slice().reverse()) }; }
+// Paint grid src over dst (non-'.' pixels), mapping chars through map (default: same char).
+function spr_overlay(dst, src, map) {
+  for (let y = 0; y < dst.h; y++) for (let x = 0; x < dst.w; x++) {
+    const c = src.px[y][x];
+    if (c !== '.' && c !== 'o') dst.px[y][x] = map && map[c] ? map[c] : c;
+  }
+}
+
+function spr_kitchenknife() { // 부엌칼: broad chef's knife, straight spine, curved bright edge, riveted wooden handle
+  const g = spr_grid(28, 28), m = 2, L = 21, gu = 7;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s > -0.6 && s < gu - 0.6 && ab <= 1.2) {                                         // handle
+      if (ab < 0.6 && (Math.abs(s - 1.8) < 0.6 || Math.abs(s - 4.4) < 0.6)) return 'N';  // rivets
+      return b < 0 ? 'W' : b > 0 ? 'x' : 'w';
+    }
+    if (s >= gu - 0.6 && s <= gu + 0.6 && b >= -1.5 && b <= 2.5) return b < 0 ? 'U' : 'u'; // bolster
+    if (s > gu && s <= L) {
+      const t = (s - gu) / (L - gu), edge = -1.5 + 5 * Math.sqrt(Math.max(0, 1 - t * t * t));
+      if (b < -1.6 || b > edge + 0.01) return null;
+      if (b <= -1) return 'A';                                                          // spine
+      if (b >= edge - 0.99) return 'E';                                                 // honed edge
+      if (b >= edge - 1.99 && t < 0.85) return 'D';
+      return b < 1 ? 'B' : 'C';
+    }
+    return null;
+  });
+  spr_outline(g, false);
+  return spr_done(g, { A: '#f4f6fa', B: '#c4ccd6', C: '#98a2b0', D: '#6a7482', E: '#ffffff', U: '#c8ccd4', u: '#7a808c',
+    N: '#e8e8f0', ...SPR_WOOD });
+}
+
+function spr_stonehammer() { // 돌망치: rough stone block lashed to a crooked haft with rope
+  const g = spr_grid(30, 30), m = 2, L = 23, sc = 19;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b), ds = Math.abs(s - sc);
+    const rough = spr_hash(Math.floor(s * 2) * 7 + b * 3) > 0.8 ? 0.7 : 0;
+    if (ab <= 6.2 - rough && ds <= 3.2 - (ab > 5 ? 0.6 : 0)) {                           // stone head
+      if (ab <= 2 && ds <= 1.4) return (Math.floor(s * 2) + b) % 2 ? 'R' : 'r';         // rope lashing
+      if (spr_hash(Math.floor(s * 3) * 11 + b * 5) > 0.86) return 'K';                  // pits
+      return b < -3 || (s > sc + 1.6 && b < 2) ? 'A' : b < 1 ? 'B' : b < 4 ? 'C' : 'D';
+    }
+    if (s < 0 || s > sc - 2 || ab > 1) return null;
+    if (ds < 3.6 && ab <= 1) return (Math.floor(s * 2) + b) % 2 ? 'R' : 'r';
+    if (s < 5) return Math.floor(s * 2 + b) % 3 === 0 ? 'X' : b < 0 ? 'w' : 'x';
+    return spr_shaft(b, 1, ['W', 'w', 'x']);
+  });
+  spr_outline(g, false);
+  return spr_done(g, { A: '#c8c2b8', B: '#9a948a', C: '#78726a', D: '#55504a', K: '#3e3a36', R: '#e0c890', r: '#a8905a', ...SPR_WOOD });
+}
+
+function spr_mace() { // 청동 철퇴: bronze ball with flanged spikes on a banded haft
+  const g = spr_grid(34, 34), m = 3, L = 21;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s < 0 || s > L || ab > 1) return null;
+    if (s < 1.6) return b < 0 ? 'U' : 'u';                                             // bronze butt
+    if ([7, 14].some((k) => Math.abs(s - k) < 0.6) || s > L - 1.5) return b < 0 ? 'U' : 'V';
+    if (s < 6) return Math.floor(s * 2 + b) % 3 === 0 ? 'k' : b < 0 ? 'H' : 'h';
+    return spr_shaft(b, 1, ['W', 'w', 'x']);
+  });
+  const [cx, cy] = spr_diagXY(g, m, L + 4.2, 0);
+  for (let k = 0; k < 8; k++) {                                                        // spikes
+    const a = k * Math.PI / 4 + Math.PI / 8;
+    spr_thick(g, cx + Math.cos(a) * 4, cy + Math.sin(a) * 4, cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, 1.1, 'u');
+    spr_set(g, cx + Math.cos(a) * 8.2 - 0.5, cy + Math.sin(a) * 8.2 - 0.5, 'E');
+  }
+  spr_ball(g, cx, cy, 5.2, 5.2, ['E', 'U', 'V', 'u']);
+  spr_each(g, (x, y) => (Math.abs(Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - 3) < 0.5 && (x + y) % 3 === 0 ? 'u' : null)); // engraved ring
+  spr_outline(g, false);
+  return spr_done(g, { U: '#f0b070', V: '#c8783a', u: '#7a4418', E: '#ffe0b0', ...SPR_WOOD, H: '#6a3a2a', h: '#4a2418', k: '#2a120a' });
+}
+
+function spr_whip() { // 가시 채찍: braided leather grip, a thorny green vine lash curling up and back
+  const g = spr_grid(36, 36), m = 3, gl = 9;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s * s * 4 + b * b <= 6 && s < 1) return b < 0 ? 'U' : 'u';                        // pommel knob
+    if (s > 0.5 && s < gl && ab <= 1.2) return (Math.floor(s * 2) + (b > 0 ? 1 : 0)) % 2 ? 'H' : 'h'; // braid
+    if (s >= gl && s < gl + 1.2 && ab <= 2) return b < 0 ? 'U' : 'u';                      // collar
+    return null;
+  });
+  // the lash: a bowed sweep up from the collar, then a tightening curl at the top right
+  const pts = [], [bx, by] = spr_diagXY(g, m, gl + 1, 0);
+  for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; pts.push([u * u * bx + 2 * u * t * (bx + 2) + t * t * (bx + 14), u * u * by + 2 * u * t * (by - 18) + t * t * (by - 22)]); }
+  const [ox, oy] = [bx + 14, by - 16];
+  for (let i = 1; i <= 50; i++) { const t = i / 50, a = -Math.PI / 2 + t * Math.PI * 2.6, r = 6 * (1 - t * 0.78); pts.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r]); }
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], t = i / pts.length;
+    spr_thick(g, x0, y0, x1, y1, 1.45 - t * 0.75, (x, y) => (t > 0.9 ? 'g' : (x * 2 + y) % 5 === 0 ? 'g' : y < y0 && x <= x0 + 1 ? 'L' : 'G'));
+  }
+  spr_outline(g, false);
+  for (let i = 5; i < pts.length - 8; i += 7) {                                        // thorns (after the outline: sharp tips)
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i + 1], dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1;
+    const side = Math.floor(i / 7) % 2 ? 1 : -1, nx = -dy / l * side, ny = dx / l * side, [px, py] = pts[i];
+    if (spr_get(g, Math.round(px + nx * 2.4), Math.round(py + ny * 2.4)) !== '.') continue;
+    spr_set(g, px + nx * 2.4, py + ny * 2.4, 'T'); spr_set(g, px + nx * 3.4, py + ny * 3.4, 't');
+  }
+  for (const k of [18, 33]) { const [lx, ly] = pts[k].map(Math.round); for (const [dx, dy, c] of [[-2, 0, 'L'], [-3, 0, 'l'], [-3, -1, 'L'], [-4, -1, 'l']]) if (spr_get(g, lx + dx, ly + dy) === '.') spr_set(g, lx + dx, ly + dy, c); } // leaves
+  return spr_done(g, { G: '#6ad85a', g: '#2e8a3a', T: '#ff8a8a', t: '#c8283a', L: '#b4ff8a', l: '#4ab84a',
+    U: '#c8a070', u: '#7a5a30', H: '#8a5a32', h: '#4e2e16' });
+}
+
+function spr_twindagger() { // 쌍둥이 단검: two crossed blue-steel daggers, sapphire pommels, cyan ribbons
+  const g = spr_grid(38, 38), m = 4, L = 26, gu = 7;
+  const one = spr_grid(38, 38);
+  spr_diagEach(one, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s * s * 4 + b * b <= 7 && s < 1.2) return ab <= 1 && Math.abs(s) < 0.6 ? 'J' : b < 0 ? 'U' : 'u';
+    if (s > 0.8 && s < gu - 1 && ab <= 1) return Math.floor(s * 2 + b) % 3 === 0 ? 'k' : b < 0 ? 'H' : 'h';
+    if (s >= gu - 1 && s <= gu && ab <= 4 - (ab > 3 ? 0 : 0)) return ab >= 3.5 ? 'E' : b < 0 ? 'U' : 'u';
+    if (s > gu && s <= L) {
+      const hw = Math.min(2, (L - s) * 0.55 + 0.3);
+      if (ab > hw + 0.01) return null;
+      if (b === 0 && s > gu + 1 && s < L - 3) return 'F';
+      return b <= -Math.floor(hw) ? 'A' : b < 0 ? 'B' : b >= Math.floor(hw) ? 'D' : 'C';
+    }
+    return null;
+  });
+  // the back dagger: mirrored, a shade darker
+  spr_overlay(g, spr_hflip(one), { A: 'B', B: 'C', C: 'D', U: 'u', E: 'U', F: 'D', H: 'h' });
+  spr_overlay(g, one);
+  spr_outline(g, false);
+  for (const [x0, sgn] of [[6, 1], [31, -1]]) for (let i = 0; i < 6; i++) {             // ribbons off both pommels
+    const x = x0 + sgn * Math.round(i * 0.3), y = 33 - i;
+    if (spr_get(g, x - sgn * 2, y + 1) === '.') { spr_set(g, x - sgn * 2, y + 1, i % 2 ? 'R' : 'r'); }
+  }
+  return spr_done(g, { A: '#ffffff', B: '#c8e4ff', C: '#86b4e8', D: '#4a6ea8', F: '#e8f6ff',
+    U: '#9ae0ff', u: '#3a86c0', E: '#ffffff', J: '#2a4ae0', H: '#3a5a9a', h: '#24386a', k: '#141e3a', R: '#6ad8ff', r: '#2f9ad8' });
+}
+
+function spr_saber() { // 네잎 세이버: curved silver saber, four-leaf clover guard, gold coin pommel
+  const g = spr_grid(38, 38), m = 3, L = 29, gu = 7;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s > 0.5 && s < gu - 1 && ab <= 1) return Math.floor(s * 2 - b) % 3 === 0 ? 'k' : b < 0 ? 'H' : 'h';
+    if (s > gu - 0.5 && s <= L) {
+      const t = (s - gu) / (L - gu), bc = -7 * t * t, hw = Math.max(0.4, 2.6 * Math.min(1, (1 - t) * 2.4)), d = b - bc;
+      if (Math.abs(d) > hw + 0.01) return null;
+      if (d <= -hw + 0.99) return 'A';
+      if (d >= hw - 0.99) return 'D';
+      return d < 0 ? 'B' : 'C';
+    }
+    return null;
+  });
+  const [gx, gy] = spr_diagXY(g, m, gu - 0.5, 0);
+  for (const [dx, dy] of [[0, -2.6], [2.6, 0], [-2.6, 0], [0, 2.6]]) spr_ball(g, gx + dx, gy + dy, 2.5, 2.5, ['L', 'G', 'g', 'n']);
+  spr_set(g, gx - 0.5, gy - 0.5, 'U'); spr_set(g, gx + 0.5, gy - 0.5, 'U'); spr_set(g, gx - 0.5, gy + 0.5, 'u'); spr_set(g, gx + 0.5, gy + 0.5, 'u');
+  const [px, py] = spr_diagXY(g, m, 0, 0);
+  spr_outline(g, false);
+  spr_coin(g, px + 0.5, py + 0.5, 2.6);
+  spr_set(g, px + 0.5, py + 0.5, 'G');
+  return spr_done(g, { A: '#ffffff', B: '#e0eaf2', C: '#a8b8c8', D: '#6a7a90', L: '#c8ffa8', G: '#5ae05a', g: '#2ea83a', n: '#18602a',
+    ...SPR_GOLD, H: '#2e8a3a', h: '#1e5a28', k: '#0e3018' });
+}
+
+function spr_aegis() { // 수호자의 검: silver-blue blade with a gold fuller, a kite shield with a white cross hung on the guard
+  const S = 43;
+  const out = spr_sword({
+    S, pr: 2.5, gw: 1.5, bw: 3, tip: 4, fuller: true, gemPommel: true,
+    guard: { at: 9, t: 1, half: 9, curve: 1.5, endBall: true },
+    blade: (s, b) => (b === 0 && s > 1.5 ? 'F' : null),
+    pal: { A: '#ffffff', B: '#dce8f8', C: '#a8bcd8', F: '#ffd84a', D: '#5a74a0',
+      ...SPR_GOLD, G: '#ffffff', g: '#4ab0ff', H: '#2a4a8a', h: '#1a305e', k: '#0e1a38', P: '#ffe08a', p: '#e0a83a', q: '#9a6420',
+      S: '#4a8aff', s: '#2a5ac8', Z: '#1a3a8a', W: '#ffffff', w: '#c8dcf0' },
+  });
+  const g = spr_reopen(out), m = 3;
+  const [cx, cy] = spr_diagXY(g, m, 9, 0);
+  const top = cy - 5, bot = cy + 8, hw = 5;
+  spr_poly(g, [[cx - hw, top], [cx + hw + 1, top], [cx + hw + 1, cy + 2], [cx + 0.5, bot], [cx - hw, cy + 2]], (x, y) => {
+    const edge = !spr_inPoly([[cx - hw + 1.5, top + 1.5], [cx + hw - 0.5, top + 1.5], [cx + hw - 0.5, cy + 1.6], [cx + 0.5, bot - 2.2], [cx - hw + 1.5, cy + 1.6]], x + 0.5, y + 0.5);
+    if (edge) return y < top + 1.5 || x < cx ? 'U' : 'V';
+    if (Math.abs(x + 0.5 - (cx + 0.5)) < 1.1 && y < bot - 3) return y === top + 2 ? 'W' : 'W';           // white cross
+    if (Math.abs(y + 0.5 - (cy - 0.5)) < 1.1) return 'W';
+    return x < cx ? (y < cy - 1 ? 'S' : 's') : (y < cy - 1 ? 's' : 'Z');
+  });
+  spr_set(g, cx - hw + 2, top + 2, 'w');
+  spr_set(g, cx, cy - 1, 'J');
+  spr_outline(g, false);
+  return spr_done(g, Object.assign({ J: '#ffd84a' }, out.pal));
+}
+
+function spr_jewelaxe() { // 보석 도끼: double-bit axe of faceted amethyst with gold rims, a great emerald, dark haft
+  const g = spr_grid(43, 43), m = 3, L = 31, sc = L - 6;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (ab >= 2 && ab <= 11) {                                                         // two crystal bits
+      const k = ab - 2, half = 2 + k * 0.5 + (k > 6 ? (k - 6) * 0.5 : 0), lo = sc - half, hi = sc + half * 0.8;
+      if (s >= lo && s <= hi) {
+        if (k >= 8.5) return b < 0 ? 'A' : 'B';                                         // cutting edge
+        if (s <= lo + 0.9 || s >= hi - 0.9 || k < 1) return b < 0 ? 'U' : 'u';          // gold rim
+        return ['C', 'D', 'E', 'D'][Math.floor((s - sc + 10) * 0.9 + k * 0.6) % 4];   // facets
+      }
+    }
+    if (ab <= 2.5 && Math.abs(s - sc) <= 2.5) return ab <= 1.2 && Math.abs(s - sc) <= 1.2 ? (b < 0 && s > sc ? 'N' : 'n') : b < 0 ? 'U' : 'V'; // gem socket
+    if (s > sc + 2 && s < sc + 5 && ab <= 1.5 - (s - sc - 2) * 0.45) return 'U';           // top spike
+    if (s < 0 || s > sc || ab > 1) return null;
+    if (s < 1.6) return b < 0 ? 'U' : 'u';
+    if ([7, 14, 20].some((k) => Math.abs(s - k) < 0.6)) return b < 0 ? 'U' : 'V';
+    if (s < 6) return Math.floor(s * 2 + b) % 3 === 0 ? 'k' : b < 0 ? 'H' : 'h';
+    return spr_shaft(b, 1, ['W', 'w', 'x']);
+  });
+  spr_outline(g, false);
+  for (const [s, b] of [[sc + 7, -9], [sc - 6, 12], [sc + 3, 13]]) {                    // loose gem chips
+    const [x, y] = spr_diagXY(g, m, s, b).map(Math.round);
+    if (spr_get(g, x, y) === '.') { spr_star(g, x, y, 1, 'A', 'E'); }
+  }
+  return spr_done(g, { A: '#ffffff', B: '#ffd8f8', C: '#e88aff', D: '#b04ae0', E: '#7a2ab8', N: '#c8ffdc', n: '#2ec878',
+    ...SPR_GOLD, W: '#4a3040', w: '#30202a', x: '#1c1018', H: '#7a2ab8', h: '#4a1a7a', k: '#2a0e46' });
+}
+
+function spr_katana() { // 핏빛 카타나: long dark-crimson curved blade, wavy white-red hamon, gold tsuba, diamond-wrapped tsuka, blood drops
+  const g = spr_grid(47, 47), m = 3, L = 40, gu = 11;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s > -0.6 && s < 1 && ab <= 1.5) return b < 0 ? 'U' : 'u';                       // kashira
+    if (s >= 1 && s < gu - 1.2 && ab <= 1.5) {                                          // tsuka: diamond wrap
+      const d = (Math.floor(s * 2) + Math.floor(b + 2)) % 4;
+      return ab < 0.6 && (Math.floor(s * 2) % 4 === 1) ? 'J' : d === 0 || d === 3 ? 'K' : b < 0 ? 'r' : 'R';
+    }
+    if (Math.abs(s - gu + 0.6) <= 1.1 && ab <= 5) return ab >= 4.4 ? 'u' : Math.abs(s - gu + 0.6) > 0.6 ? 'u' : b < 0 ? 'U' : 'V'; // tsuba
+    if (s > gu - 0.2 && s < gu + 1 && ab <= 1.5) return 'U';                              // habaki
+    if (s >= gu + 1 && s <= L) {
+      const t = (s - gu) / (L - gu), bc = 5 * t * t - 0.5, hw = t > 0.9 ? (1 - t) / 0.1 * 2.3 + 0.2 : 2.6, d = b - bc;
+      if (Math.abs(d) > hw + 0.01) return null;
+      const ham = Math.sin(s * 1.3) > 0.2 ? 0 : 1;                                         // hamon wave
+      if (d >= hw - 0.99) return 'A';                                                     // edge
+      if (d >= hw - 1.99 + ham && t < 0.92) return 'B';
+      if (d <= -hw + 0.99) return 'E';                                                    // spine
+      return 'C';
+    }
+    return null;
+  });
+  spr_outline(g, false);
+  for (let i = 0; i < 12; i++) {                                                          // crimson sageo cord trailing off the grip
+    const [x, y] = spr_diagXY(g, m, 5 - i * 0.15, 3 + i * 0.9).map(Math.round), w = Math.round(Math.sin(i * 0.9));
+    if (spr_get(g, x + w, y) === '.') spr_set(g, x + w, y, i % 3 ? 'R' : 'r');
+    if (spr_get(g, x + w + 1, y) === '.') spr_set(g, x + w + 1, y, 'D');
+  }
+  for (const [s, b, n] of [[22, 7, 3], [30, 9, 2], [16, 6, 2], [36, 9, 2]]) {             // blood drops falling off the edge
+    const [x, y] = spr_diagXY(g, m, s, b).map(Math.round);
+    for (let j = 0; j < n; j++) if (spr_get(g, x, y + j) === '.') spr_set(g, x, y + j, j === n - 1 ? 'B' : 'D');
+  }
+  return spr_done(g, { A: '#ffe8e8', B: '#ff5a5a', C: '#8a1428', D: '#c8283a', E: '#4a0a18',
+    U: '#ffe08a', V: '#d8a030', u: '#6a3a10', K: '#1a0a10', R: '#c8283a', r: '#e8505a', J: '#ffd84a' });
+}
+
+function spr_bastion() { // 철벽의 검: a wall of iron — very broad squared blade, gold rivets on both edges, a sapphire boss, tower guard
+  return spr_sword({
+    S: 49, pr: 3, gw: 1.5, bw: 5, tip: 3, taper: 2.2, len: 0.96, gemPommel: true, gemGuard: true,
+    guard: { at: 10, t: 1.5, half: 9, curve: -0.5, endBall: false,
+      extra: (da, b, ab) => (ab >= 6 && ab <= 9.5 && da >= -5 && da <= 5 ? (ab >= 9 ? 'u' : da > 2 ? 'U' : 'V') : null) },
+    blade: (s, b, hw, len) => {
+      const fh = Math.floor(hw);
+      if (b <= -fh) return 'A';
+      if (b >= fh) return 'D';
+      if (Math.abs(b) === fh - 1 && Math.floor(s) % 4 === 2 && s < len - 3) return 'Y';   // rivets
+      if (b === 0 && s > 1 && s < len - 4) return Math.floor(s) % 6 === 5 ? 'y' : 'F';     // plate seam
+      if (s > 3.5 && s < 7.5 && Math.abs(b) <= 2 - (Math.abs(s - 5.5) > 1.2 ? 1 : 0)) return Math.abs(b) + Math.abs(s - 5.5) < 1 ? 'G' : 'g'; // sapphire boss
+      return b < 0 ? 'B' : 'C';
+    },
+    pal: { A: '#f0f2f6', B: '#b8c0cc', C: '#8a92a0', F: '#6a7280', D: '#4a505c', Y: '#ffe08a', y: '#9a6420',
+      U: '#d8dce4', V: '#9aa2b0', u: '#5a606c', J: '#c8eaff', j: '#2a5ae0', G: '#c8eaff', g: '#2a5ae0',
+      H: '#3a3e4a', h: '#262a34', k: '#161820', P: '#d8dce4', p: '#9aa2b0', q: '#5a606c' },
+  });
+}
+
+function spr_titanmaul() { // 거인의 철퇴: colossal black-iron maul with molten runes, gold-capped faces, chained haft
+  const g = spr_grid(53, 53), m = 3, L = 41, sc = L - 6.5;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b), ds = Math.abs(s - sc);
+    if (ab <= 12.5 && ds <= 6.5 - (ab > 11 ? 0.8 : 0)) {                                // head block
+      if (ab >= 11) return b < 0 ? 'E' : 'u';                                           // gold striking faces
+      if (ds >= 5.6) return s > sc ? 'A' : 'D';
+      if (ab >= 10) return 'V';
+      const rune = (Math.abs(ab - 5) < 0.6 && ds < 4.5) || (Math.abs(ds - 2.5) < 0.6 && Math.abs(ab - 5) < 3.5)
+        || (ab < 0.6 && ds < 4.5) || (Math.abs(s - sc - b * 0.5) < 0.6 && ab < 3);
+      if (rune) return Math.floor(s + b) % 2 ? 'L' : 'Y';                                  // glowing runes
+      if (b < -6 && s > sc) return 'A';
+      return b < 0 ? 'B' : b < 6 ? 'C' : 'D';
+    }
+    if (s > sc + 6 && s < sc + 9 && ab <= 2 - (s - sc - 6) * 0.6) return 'E';               // crown spike
+    if (s < 0 || s > sc - 6 || ab > 1.5) return null;
+    if (s < 2.4) return b < 0 ? 'E' : 'u';                                                 // gold butt
+    if ([10, 19, 26].some((k) => Math.abs(s - k) < 0.7)) return b < 0 ? 'U' : 'V';
+    if (s < 9) return Math.floor(s * 2 + b) % 3 === 0 ? 'k' : b < 0 ? 'H' : 'h';
+    return b <= -1 ? 'B' : b >= 1 ? 'D' : 'C';
+  });
+  spr_outline(g, false);
+  // a heavy chain wrapped down the haft from the head
+  for (let i = 0; i < 7; i++) {
+    const [x, y] = spr_diagXY(g, m, sc - 8 - i * 2, 3 + (i % 2));
+    spr_set(g, x, y, i % 2 ? 'I' : 'i'); spr_set(g, x + 1, y, 'i');
+  }
+  // embers drifting off the runes
+  for (const [s, b] of [[sc + 9, -8], [sc + 4, 15], [sc + 11, 3], [sc - 3, 15]]) {
+    const [x, y] = spr_diagXY(g, m, s, b).map(Math.round);
+    if (spr_get(g, x, y) === '.') { spr_set(g, x, y, 'Y'); if (spr_get(g, x, y + 1) === '.') spr_set(g, x, y + 1, 'L'); }
+  }
+  return spr_done(g, { A: '#8a8494', B: '#56505e', C: '#3a3542', D: '#24202a', Y: '#ffe84a', L: '#ff6a1a',
+    ...SPR_GOLD, I: '#b8b4c0', i: '#6a6672', H: '#6a2a1a', h: '#4a1a10', k: '#2a0e08' });
+}
+
+function spr_demonbane() { // 마왕 토벌창: holy white-gold glaive, sun disc and gold wings at the collar, crimson pennant
+  const g = spr_grid(53, 53), m = 3, L = 47, hb = 28;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s > hb && s <= L) {                                                             // broad glaive head, curved edge on the dark side
+      const t = (s - hb) / (L - hb), lo = -3.2 + t * 2.2, hi = 8 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.92) + 1 - t * 1.8;
+      if (b >= lo && b <= hi) {
+        if (b >= hi - 1) return 'E';                                                     // holy edge
+        if (b >= hi - 2) return 'F';
+        if (b <= lo + 1) return 'A';
+        if (Math.abs(b - 0.5) < 0.8 && t > 0.1 && t < 0.75) return 'Y';                  // gold inlay
+        return b < 1.5 ? 'B' : 'C';
+      }
+    }
+    if (s > hb - 1.5 && s <= hb + 0.5 && ab <= 4) return ab <= 1 ? 'J' : b < 0 ? 'U' : 'u';   // collar
+    if (s >= 0 && s < 2 && ab <= 2) return b < 0 ? 'U' : 'u';
+    if (s >= 2 && s <= hb && ab <= 1.2) {
+      if ([10, 20].some((k) => Math.abs(s - k) < 0.7)) return 'V';
+      if (s > 22 && Math.floor(s * 2) % 3 === 0) return 'V';
+      return b <= -1 ? 'I' : b >= 1 ? 'Q' : 'i';
+    }
+    return null;
+  });
+  // gold wings sweeping back from the collar, both sides
+  for (const side of [-1, 1]) for (let k = 0; k < 8; k++) {
+    for (let j = 0; j <= 6 - k * 0.6; j++) {
+      const [x, y] = spr_diagXY(g, m, hb - 1 - j * 0.6 - k * 0.55, side * (4 + k * 1.1));
+      spr_set(g, x, y, j === 0 ? 'E' : (k + j) % 2 ? 'U' : 'V');
+    }
+  }
+  // sun disc behind the collar
+  const [cx, cy] = spr_diagXY(g, m, hb + 1, 0);
+  spr_each(g, (x, y) => {
+    const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+    return d <= 4.2 && d > 3 && spr_get(g, x, y) === '.' ? 'Z' : null;
+  });
+  spr_outline(g, false);
+  // crimson pennant hanging under the collar
+  const [px, py] = spr_diagXY(g, m, hb - 4, 2).map(Math.round);
+  for (let j = 0; j < 11; j++) for (let i = 0; i < 4; i++) if (j < 9 || (i !== 1 && i !== 2)) spr_set(g, px + i, py + j, i === 0 ? 'R' : j === 4 ? 'U' : 'r');
+  for (let j = 0; j < 12; j++) { if (spr_get(g, px - 1, py + j) === '.') spr_set(g, px - 1, py + j, 'o'); if (spr_get(g, px + 4, py + j) === '.') spr_set(g, px + 4, py + j, 'o'); }
+  spr_set(g, px + 1, py + 2, 'W'); spr_set(g, px + 2, py + 2, 'W'); spr_set(g, px + 1, py + 6, 'W'); // little holy star
+  return spr_done(g, { A: '#ffffff', B: '#fff6dc', C: '#e0d2a8', E: '#ffffff', F: '#9ad8ff', Y: '#ffd23a', J: '#ff4a5a',
+    ...SPR_GOLD, I: '#fffaf0', i: '#e8dcc0', Q: '#a8946e', Z: '#ffe08a', R: '#ff5a6a', r: '#c81e3a', W: '#fff6dc' });
+}
+
+const SPR_PRISM = ['R', 'O', 'K', 'M', 'T', 'Q'];
+function spr_genesis() { // 창세의 검: a blade of day and night split by a prismatic core, sun-and-moon guard ring, golden wings, stars
+  const S = 57, m = 3;
+  const out = spr_sword({
+    S, pr: 4, gw: 2, bw: 4.5, tip: 6, len: 0.92, taper: 0.9, gemPommel: true, gemGuard: true,
+    guard: { at: 12, t: 1.5, half: 8, curve: 2, endBall: true,
+      extra: (da, b, ab) => {
+        if (ab >= 6 && ab <= 15 && da < 0 && da >= -2 - (ab - 5) * 1.25 && da <= 1.5 - (ab - 6) * 0.5) return (Math.floor(ab - da) % 3 === 0) ? 'E' : ab % 2 ? 'U' : 'V'; // wings
+        if (ab <= 1.5 && da > 2 && da <= 8 - ab * 3) return 'U';                                                     // crest up the blade
+        return null;
+      } },
+    blade: (s, b, hw, len) => {
+      const fh = Math.floor(hw);
+      if (Math.abs(b) <= 0 && s > 2 && s < len - 4) return SPR_PRISM[Math.floor(s / 1.5) % 6];                 // prismatic core
+      if (b < 0) { if (b <= -fh) return 'A'; return spr_hash(Math.floor(s * 2) * 3 + b) > 0.9 ? 'A' : 'B'; }    // day: white-gold
+      if (b >= fh) return 'D';
+      const r = spr_hash(Math.floor(s * 2) * 17 + b * 5);                                                          // night: stars
+      return r > 0.9 ? 'W' : r > 0.84 ? 'Y' : 'N';
+    },
+    pal: { A: '#ffffff', B: '#ffe9a8', C: '#ffe9a8', F: '#ffe9a8', D: '#8a7aff', N: '#1e1a5a', W: '#ffffff', Y: '#fff08a',
+      R: '#ff5a6a', O: '#ffa03a', K: '#ffe84a', M: '#5aff8a', T: '#4ab8ff', Q: '#b46aff',
+      ...SPR_GOLD, J: '#ffffff', j: '#ffa03a', G: '#ffffff', g: '#4ab8ff',
+      H: '#3a2a7a', h: '#241a52', k: '#140e30', P: '#ffe08a', p: '#e0a83a', q: '#9a6420', Z: '#fff6c0', z: '#c8d8ff', s: '#ffb8f0' },
+  });
+  const g = spr_reopen(out);
+  // sun-and-moon ring around the guard (back half behind the blade)
+  const [hx, hy] = spr_diagXY(g, m, 12, 0);
+  const ring = (front) => spr_each(g, (x, y) => {
+    const dx = x + 0.5 - hx, dy = y + 0.5 - hy, d = Math.hypot(dx, dy);
+    if (d < 9 || d > 10.6 || (dx + dy > 0) !== front) return null;
+    if (!front && g.px[y][x] !== '.' && g.px[y][x] !== 'o') return null;
+    return dx - dy < 0 ? 'Z' : 'z';
+  });
+  ring(false); ring(true);
+  const L = Math.round((S - 1 - 2 * m) * 0.92);
+  spr_trail(g, m, L - 2, L - 18, -9, ['Z', 's', 'z']);
+  spr_trail(g, m, L - 5, L - 20, 9, ['z', 's', 'Z']);
+  const [tx, ty] = spr_diagXY(g, m, L + 1, 0).map(Math.round);
+  spr_star(g, tx, ty, 4, 'W', 'Z', 's');
+  for (const [s, b] of [[20, -14], [34, 13], [8, 15]]) { const [x, y] = spr_diagXY(g, m, s, b).map(Math.round); if (spr_get(g, x, y) === '.') spr_star(g, x, y, 1, 'W', 'z'); }
+  return spr_done(g, out.pal);
+}
+
+function spr_chrono() { // 시간의 바늘: clock-hand rapier — arrow-headed needle, a great clock-face guard, hourglass pommel, floating gears
+  const g = spr_grid(57, 57), m = 3, L = 48, gu = 14;
+  spr_diagEach(g, m, (s, b) => {
+    const ab = Math.abs(b);
+    if (s > gu && s <= L) {                                                             // the hand: needle with a diamond window and an arrow tip
+      const tipS = L - 8;
+      if (s > tipS) { const hw = 5.5 * (1 - (s - tipS) / 8); if (ab <= hw + 0.01) return ab >= Math.floor(hw) - 0.01 && hw > 1 ? (b < 0 ? 'U' : 'u') : b < 0 ? 'A' : b === 0 ? 'B' : 'C'; return null; }
+      const dc = Math.abs(s - (gu + 14)), win = 4.2 - dc * 0.7;
+      if (win > 0 && ab <= win + 1.1) return ab > win - 0.1 ? (b < 0 ? 'U' : 'u') : ab < 0.6 && dc < 0.6 ? 'J' : null; // diamond window frame + ruby
+      const hw = s < tipS - 1 ? 1.5 : 2.5;
+      if (ab <= hw + 0.01) return b < 0 ? 'A' : b === 0 ? 'B' : 'C';
+      return null;
+    }
+    if (s > 4 && s < gu - 1 && ab <= 1.5) return Math.floor(s * 2 + b) % 3 === 0 ? 'k' : b < 0 ? 'H' : 'h';    // grip
+    return null;
+  });
+  // clock face guard (upright in screen space)
+  const [cx, cy] = spr_diagXY(g, m, gu - 0.5, 0);
+  spr_each(g, (x, y) => {
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = Math.hypot(dx, dy);
+    if (d > 8.6) return null;
+    if (d > 7.2) return dx + dy < 0 ? 'U' : d > 8 ? 'u' : 'V';                               // gold rim
+    const ang = Math.atan2(dy, dx), k = Math.round(ang / (Math.PI / 6));
+    if (d > 5.2 && d <= 6.6 && Math.abs(ang - k * Math.PI / 6) * d < 0.7) return 'K';        // hour ticks
+    if (d <= 1.4) return 'J';
+    return dx + dy < -3 ? 'F' : 'f';                                                         // dial
+  });
+  // short hour hand on the dial pointing to 10
+  spr_line(g, cx - 0.5, cy - 0.5, cx - 4, cy - 2.5, 'K');
+  // hourglass pommel
+  const [px, py] = spr_diagXY(g, m, 2.5, 0).map(Math.round);
+  spr_rect(g, px - 3, py - 4, 7, 1, 'U'); spr_rect(g, px - 3, py + 4, 7, 1, 'u');
+  spr_poly(g, [[px - 2, py - 3], [px + 3, py - 3], [px + 0.5, py + 0.5]], (x, y) => (y < py - 1 ? 'S' : 's'));
+  spr_poly(g, [[px + 0.5, py + 0.5], [px - 2, py + 4], [px + 3, py + 4]], (x, y) => (y > py + 2 ? 'S' : 'F'));
+  spr_outline(g, false);
+  // gears drifting around the blade
+  const gear = (gx, gy, r) => spr_each(g, (x, y) => {
+    const dx = x + 0.5 - gx, dy = y + 0.5 - gy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    const teeth = Math.cos(a * 6) > 0.3 ? 1 : 0;
+    if (d > r + teeth + 0.2 || spr_get(g, x, y) !== '.') return null;
+    if (d < r * 0.45) return null;
+    return dx + dy < 0 ? 'U' : 'u';
+  });
+  gear(cx + 13, cy - 16, 3.4); gear(cx + 30, cy - 9, 2.4); gear(cx + 5, cy - 30, 2.4);
+  spr_trail(g, m, L - 3, L - 18, -6, ['T', 't']);
+  spr_trail(g, m, L - 6, L - 22, 6, ['T', 't']);
+  return spr_done(g, { A: '#ffffff', B: '#c8fff4', C: '#5ad8c8', ...SPR_GOLD, F: '#fffaf0', f: '#e0f4f0', K: '#1a2a3a',
+    J: '#ff4a8a', H: '#1a6a6a', h: '#0e4444', k: '#062626', S: '#6ad8ff', s: '#c8f4ff', T: '#8affe8', t: '#2ab8a0' });
+}
+
 function spr_fist() { // 맨손: a bandaged fist
   const g = spr_grid(24, 24);
   // fingers (4 curled knuckles) and palm
@@ -983,6 +1428,10 @@ function spr_weapons() {
     wpn_pickaxe: spr_pickaxe(), wpn_windknife: spr_windknife(), wpn_rapier: spr_rapier(), wpn_diceblade: spr_diceblade(),
     wpn_greatsword: spr_greatsword(), wpn_scythe: spr_scythe(), wpn_midas: spr_midas(), wpn_shadowfang: spr_shadowfang(),
     myth_starfall: spr_starfall(), myth_void: spr_voidscythe(), myth_lance: spr_lance(), myth_dragonfang: spr_dragonfang(),
+    wpn_kitchenknife: spr_kitchenknife(), wpn_stonehammer: spr_stonehammer(), wpn_mace: spr_mace(), wpn_whip: spr_whip(),
+    wpn_twindagger: spr_twindagger(), wpn_saber: spr_saber(), wpn_aegis: spr_aegis(), wpn_jewelaxe: spr_jewelaxe(),
+    wpn_katana: spr_katana(), wpn_bastion: spr_bastion(), wpn_titanmaul: spr_titanmaul(), wpn_demonbane: spr_demonbane(),
+    myth_genesis: spr_genesis(), myth_chrono: spr_chrono(),
     fist: spr_fist(), chest: spr_chest(false), chest_open: spr_chest(true) };
 }
 

@@ -43,8 +43,14 @@ const RND_FLAVOR = {
   wpn_hammer: { cols: ['#fff1b8', '#ffe08a', '#e0a83a', '#ff8a8a'] },
   wpn_staff: { cols: ['#fff1b8', '#ffe08a', '#8affb8', '#2ec878'] },
 };
-// Aura grows in steps at +5 / +10 / +15 / +20 (k = 0..4).
-export function auraStep(lv) { return Math.max(0, Math.min(4, Math.floor((lv || 0) / 5))); }
+// Aura grows in steps at +5 / +10 / +15 / +20 / +25 / +30 (k = 0..AURA_MAX).
+export const AURA_MAX = 6;
+export function auraStep(lv) { return Math.max(0, Math.min(AURA_MAX, Math.floor((lv || 0) / 5))); }
+// Per-step aura tables (index k = 0..AURA_MAX).
+const RND_AURA_HALO = [0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 1];
+const RND_AURA_RATE = [0, 3, 9, 16, 28, 40, 58];
+const RND_AURA_TWINKLE = [3, 3, 3, 3, 5, 7, 9];
+const RND_AURA_ORBIT = [3, 3, 3, 3, 6, 8, 10];
 
 // Hunting ground looks per zone (1..5).
 const RND_ZONES = [
@@ -393,7 +399,7 @@ export function createRenderer(canvas) {
   const sword = { id: null, key: null, popT: -9, hiddenUntil: -1, flashT: -9 };
   let look = rnd_look(null); // equipped weapon (or bare hands) as last drawn
   const mon = { ref: null, id: 'mob1', spawnT: -9, hitT: -9, lag: 1, lastFrac: 1 };
-  let auraAcc = 0, ambAcc = 0, emberAcc = 0, nextBolt = 0;
+  let auraAcc = 0, ambAcc = 0, emberAcc = 0, nextBolt = 0, nextWave = 0;
 
   function part(x, y, vx, vy, color, life, size, g, drag) {
     parts.push({ x, y, vx, vy, color, life, max: life, size: size || 2, g: g == null ? 0 : g, drag: drag || 0 });
@@ -903,7 +909,8 @@ export function createRenderer(canvas) {
   }
 
   // Equipped weapon with its enhancement aura. k = auraStep(lv): +5 halo,
-  // +10 glow disc + rising motes, +15 rays + sparkles, +20 orbiting stars + arcs.
+  // +10 glow disc + rising motes, +15 rays + sparkles, +20 orbiting stars + arcs,
+  // +25 a second ray crown and more stars, +30 a pillar of light, a counter-orbit and shockwaves.
   // Colours come from the rarity; some weapons add their own flavour.
   function drawSword(c) {
     const { s, x, y } = swordDraw(), b = bake(sword.id);
@@ -912,22 +919,36 @@ export function createRenderer(canvas) {
     const R = look.rar, k = R ? auraStep(look.lv) : 0, rank = R ? R.rank : 0, fl0 = look.flavor;
     const myth = !!R && !!rnd_fx(rank).rainbow; // mythic: rainbow halo, glow and orbiting sparkles from +0
     const cx = x + W2 / 2, cy = y + H2 / 2;
-    if (R && (k >= 2 || myth)) { // coloured glow disc behind (additive)
-      const key = 'disc' + R.deep + k, gd = halos[key] || (halos[key] = rnd_glow(36 + Math.max(k, 1) * 10, R.deep));
+    if (R && k >= 6) { // +30: a pillar of light through the weapon, down onto the anvil
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = (k >= 2 ? 0.55 + 0.1 * k : 0.4) + 0.15 * Math.sin(now * 2.6);
+      const pw = 26 + 6 * Math.sin(now * 3);
+      for (let i = 0; i < 4; i++) {
+        c.globalAlpha = (0.1 + 0.04 * i) * (0.8 + 0.2 * Math.sin(now * 5 + i));
+        c.fillStyle = i < 2 ? R.color : i < 3 ? R.pale : '#ffffff';
+        const ww = Math.round(pw * (1 - i * 0.24) / 2) * 2;
+        c.fillRect(Math.round(cx - ww / 2), 38, ww, RND_GROUND - 78);
+      }
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    }
+    if (R && (k >= 2 || myth)) { // coloured glow disc behind (additive)
+      const key = 'disc' + R.deep + k, gd = halos[key] || (halos[key] = rnd_glow(36 + Math.max(k, 1) * 10, k >= 5 ? R.color : R.deep));
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = Math.max(0, Math.min(1, (k >= 2 ? 0.55 + 0.08 * k : 0.4) + 0.15 * Math.sin(now * 2.6)));
       c.drawImage(gd, Math.round(cx - gd.width / 2), Math.round(cy - gd.height / 2));
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     }
     if (R && k >= 3) {
       const cols = fl0.rainbow ? RND_RAINBOW : k >= 4 && rank >= 4 ? [R.light, '#ffffff'] : [R.light];
-      rnd_rays(c, cx, cy, k >= 4 ? 12 : 8, 28, k >= 4 ? 92 : 70, cols, now * (k >= 4 ? 0.55 : 0.4),
-        (k >= 4 ? 0.4 : 0.28) * (0.75 + 0.25 * Math.sin(now * 3)));
+      const n = k >= 5 ? 16 : k >= 4 ? 12 : 8, r1 = k >= 6 ? 128 : k >= 5 ? 108 : k >= 4 ? 92 : 70;
+      rnd_rays(c, cx, cy, n, 28, r1, cols, now * (k >= 4 ? 0.55 : 0.4), (k >= 4 ? 0.4 : 0.28) * (0.75 + 0.25 * Math.sin(now * 3)));
+      if (k >= 5) rnd_rays(c, cx, cy, k >= 6 ? 10 : 6, 20, k >= 6 ? 84 : 64, k >= 6 ? ['#ffffff', R.pale, '#ffe08a'] : ['#ffffff', R.pale],
+        -now * 0.8, (k >= 6 ? 0.45 : 0.3) * (0.7 + 0.3 * Math.sin(now * 4.2)));
     }
     if (R && (k >= 1 || rank >= 4)) { // pulsing halo, stronger every step
-      const col = fl0.rainbow && (k >= 3 || myth) ? RND_RAINBOW[Math.floor(now * 4) % 6] : k >= 4 ? (Math.floor(now * 6) % 2 ? R.pale : R.light) : R.light;
+      const col = fl0.rainbow && (k >= 3 || myth) ? RND_RAINBOW[Math.floor(now * 4) % 6]
+        : k >= 6 ? ['#ffffff', R.pale, R.light, '#ffe08a'][Math.floor(now * 8) % 4] : k >= 4 ? (Math.floor(now * 6) % 2 ? R.pale : R.light) : R.light;
       const key = sword.id + col, h = halos[key] || (halos[key] = rnd_halo(s, col));
-      const base = [0.25, 0.4, 0.55, 0.7, 0.85][k] + (myth ? 0.15 : 0);
+      const base = Math.min(1, RND_AURA_HALO[k] + (myth ? 0.15 : 0));
       c.globalAlpha = base * (0.6 + 0.4 * Math.sin(now * (3 + k * 0.5)));
       c.drawImage(h, x - 4 * RND_PX, y - 4 * RND_PX, h.width * RND_PX, h.height * RND_PX);
       c.globalAlpha = 1;
@@ -956,7 +977,7 @@ export function createRenderer(canvas) {
     }
     // twinkles on the weapon
     if (rank >= 3 || k >= 3) {
-      const nTw = k >= 4 ? 5 : 3;
+      const nTw = RND_AURA_TWINKLE[k];
       for (let q = 0; q < nTw; q++) {
         const ph = now * 1.6 + q * 0.37, idx = Math.floor(ph), fr = ph - idx;
         const p = b.body[Math.floor(rnd_hash(idx * 7 + q * 101) * b.body.length)];
@@ -968,15 +989,18 @@ export function createRenderer(canvas) {
     }
     // +20 (mythic: always): stars orbiting on a tilted ellipse
     if (k >= 4 || myth) {
-      const nq = k >= 4 ? 6 : 3;
-      for (let q = 0; q < nq; q++) {
-        const a = now * 1.7 + q * Math.PI * 2 / nq, ox = Math.cos(a) * 54, oy = Math.sin(a) * 20;
-        const px = Math.round((cx + ox * 0.8 + oy * 0.6) / 2) * 2, py = Math.round((cy - ox * 0.45 + oy) / 2) * 2;
-        const front = Math.sin(a) > 0;
-        c.fillStyle = front ? '#ffffff' : R.light;
-        c.fillRect(px, py, 2, 2);
-        if (front) { c.fillStyle = myth ? RND_RAINBOW[(q + Math.floor(now * 3)) % 6] : R.color; c.fillRect(px - 2, py, 2, 2); c.fillRect(px + 2, py, 2, 2); c.fillRect(px, py - 2, 2, 2); c.fillRect(px, py + 2, 2, 2); }
-      }
+      const orbit = (nq, speed, rx, ry, tilt) => {
+        for (let q = 0; q < nq; q++) {
+          const a = now * speed + q * Math.PI * 2 / nq, ox = Math.cos(a) * rx, oy = Math.sin(a) * ry;
+          const px = Math.round((cx + ox * 0.8 + oy * 0.6 * tilt) / 2) * 2, py = Math.round((cy - ox * 0.45 * tilt + oy) / 2) * 2;
+          const front = Math.sin(a) * Math.sign(speed) > 0;
+          c.fillStyle = front ? '#ffffff' : R.light;
+          c.fillRect(px, py, 2, 2);
+          if (front) { c.fillStyle = myth ? RND_RAINBOW[(q + Math.floor(now * 3)) % 6] : R.color; c.fillRect(px - 2, py, 2, 2); c.fillRect(px + 2, py, 2, 2); c.fillRect(px, py - 2, 2, 2); c.fillRect(px, py + 2, 2, 2); }
+        }
+      };
+      orbit(RND_AURA_ORBIT[k], 1.7, 54, 20, 1);
+      if (k >= 6) orbit(6, -2.3, 62, 16, -1); // +30: a second ring turning the other way
     }
   }
 
@@ -984,7 +1008,12 @@ export function createRenderer(canvas) {
     const R = look.rar;
     if (!R || now < sword.hiddenUntil) return;
     const k = auraStep(look.lv), fl0 = look.flavor;
-    const rate = [0, 3, 9, 16, 28][k] + (k ? R.rank * 2 : rnd_fx(R.rank).rainbow ? 4 : 0); // mythic sparkles even at +0
+    const rate = RND_AURA_RATE[k] + (k ? R.rank * 2 : rnd_fx(R.rank).rainbow ? 4 : 0); // mythic sparkles even at +0
+    if (k >= 6 && now >= nextWave) { // +30: a soft shockwave every 1.4 s
+      nextWave = now + 1.4;
+      const { x: wx, y: wy } = swordDraw(), s0 = SPRITES[sword.id];
+      rings.push({ x: wx + s0.w * RND_PX / 2, y: wy + s0.h * RND_PX / 2, t0: now, dur: 0.9, r: 110, color: R.pale });
+    }
     if (!rate) return;
     const cols = fl0.cols || [R.pale, R.light, R.color];
     const { x, y } = swordDraw(), b = pix(sword.id);
@@ -998,7 +1027,7 @@ export function createRenderer(canvas) {
     }
     if ((fl0.bolts && k >= 2) || k >= 4) {
       if (now < nextBolt) return;
-      nextBolt = now + (k >= 4 ? 0.25 : 0.4) + Math.random() * 0.6;
+      nextBolt = now + (k >= 6 ? 0.1 : k >= 5 ? 0.18 : k >= 4 ? 0.25 : 0.4) + Math.random() * (k >= 6 ? 0.3 : 0.6);
       const p = b.body[Math.floor(Math.random() * b.body.length)];
       let bx = x + p.x * RND_PX, by = y + p.y * RND_PX;
       const pts = [[bx, by]], a = Math.random() * Math.PI * 2;
@@ -1047,6 +1076,7 @@ export function createRenderer(canvas) {
     let nameCol = R ? R.light : '#d8ccc0';
     if (R && R.rank >= 4) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : R.light;
     if (R && rnd_fx(R.rank).rainbow) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : RND_RAINBOW[Math.floor(now * 3) % 6];
+    else if (R && auraStep(look.lv) >= AURA_MAX) nameCol = ['#ffffff', '#ffe08a', R.pale, '#ffe08a'][Math.floor(now * 6) % 4];
     rnd_text(c, R ? `+${look.lv} ${look.name}` : look.name, 120, 16, nameCol, 14);
     if (R) rnd_text(c, R.name, 120, 31, R.color, 10);
     // stage label + boss timer

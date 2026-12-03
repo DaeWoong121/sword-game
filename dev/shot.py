@@ -1,5 +1,5 @@
 # Screenshot the art preview: python3 dev/shot.py [view ...]
-# (writes dev/sprites.png, dev/scene.png, dev/weapons.png, dev/gacha.png)
+# (writes dev/sprites.png, dev/scene.png, dev/weapons.png, dev/gacha.png, dev/new.png; codex -> assets/weapons.png)
 # Loads the page from file:// with ES modules served via Playwright request routing (no server).
 import os, sys, mimetypes
 from playwright.sync_api import sync_playwright
@@ -24,9 +24,12 @@ with sync_playwright() as p:
     errs = []
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    for view in sys.argv[1:] or ['sprites', 'scene', 'weapons', 'gacha']:
+    for view in sys.argv[1:] or ['sprites', 'scene', 'weapons', 'gacha', 'new', 'codex']:
         pg.goto(f'{BASE}dev/preview.html?view={view}')
         pg.wait_for_function('window.__done === true', timeout=60000)
-        pg.screenshot(path=os.path.join(ROOT, 'dev', f'{view}.png'), full_page=True)
+        if view == 'codex':  # the landing page image: just the canvas
+            pg.locator('canvas').first.screenshot(path=os.path.join(ROOT, 'assets', 'weapons.png'))
+        else:
+            pg.screenshot(path=os.path.join(ROOT, 'dev', f'{view}.png'), full_page=True)
     print('errors:', errs)
     b.close()
