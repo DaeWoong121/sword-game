@@ -1,5 +1,5 @@
 import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice, BARE_TICKET_PRICE, goldShopEffect } from './balance.js';
-import { weaponPower } from './logic.js';
+import { weaponPower, codexRecord } from './logic.js';
 
 const RARITY_IDS = RARITIES.map((r) => r.id);
 
@@ -44,9 +44,11 @@ export function pull(state, n, rng) {
     state.pity = rankOf(rid) >= rankOf(PITY_RARITY) ? 0 : state.pity + 1;
     rolled.push(rid);
   }
+  const codex = []; // 도감 events of this pull (see codexRecord), in pull order
   const items = rolled.map((rid) => {
     const w = pickWeapon(rid, rng);
     const item = { uid: state.nextUid++, id: w.id, lv: 0 };
+    codex.push(...codexRecord(state, w.id, 0));
     state.inv.push(item);
     state.stats.pulls++;
     if (!(state.stats.bestRarity >= rankOf(rid))) state.stats.bestRarity = rankOf(rid);
@@ -58,7 +60,7 @@ export function pull(state, n, rng) {
     for (const it of items) if (weaponPower(it) > weaponPower(best)) best = it;
     state.equip = best.uid;
   }
-  return { ok: true, items };
+  return { ok: true, items, codex };
 }
 
 // Price of the ticket `ahead` purchases from now (0 = the next one) after the gold shop's

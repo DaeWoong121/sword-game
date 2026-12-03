@@ -1,5 +1,5 @@
 // Balance tables, tuned by sim/simulate.mjs (see sim/RESULT.md).
-export const MAX_LV = 25;
+export const MAX_LV = 30;
 
 // ---- Weapons (v2: gacha) ---- tuned by the Task 5b sim (sim/RESULT.md).
 // rate: gacha chance (sums to 1); mult: power multiplier; sellBase: sell price at +0.
@@ -16,7 +16,7 @@ export const RARITIES = [
 ];
 
 // Every weapon has traits {type, value}[]: one per weapon, two on mythic weapons.
-// Within a rarity the 4 weapons use 4 different types; values grow with rarity.
+// Within a rarity the 6 weapons use 6 different types; values grow with rarity.
 //  power: weaponPower x (1 + v)        crit: + v crit chance
 //  gold:  gold gain + v                rapid: auto attack speed x (1 + v)
 //  safe:  destroy chance - v           luck: success chance + v
@@ -77,7 +77,25 @@ export const WEAPONS = [
   wpn('void_reaper',        '공허의 낫',       'mythic',   ['rapid', 'shard'], 'myth_void'),
   wpn('eternity_lance',     '영겁의 성창',     'mythic',   ['safe', 'luck'], 'myth_lance'),
   wpn('golddragon_fang',    '황금룡의 이빨',   'mythic',   ['gold', 'shard'], 'myth_dragonfang'),
+  // content2: 2 more per rarity (6 each, 42 in all). Appended so the first 28 keep their
+  // order; CODEX_ORDER lists all 42 grouped by rarity for the 도감.
+  wpn('kitchen_knife',      '부엌칼',          'common',   ['rapid'], 'wpn_kitchenknife'),
+  wpn('stone_hammer',       '돌망치',          'common',   ['boss'],  'wpn_stonehammer'),
+  wpn('bronze_mace',        '청동 철퇴',       'uncommon', ['power'], 'wpn_mace'),
+  wpn('thorn_whip',         '가시 채찍',       'uncommon', ['crit'],  'wpn_whip'),
+  wpn('twin_daggers',       '쌍둥이 단검',     'rare',     ['rapid'], 'wpn_twindagger'),
+  wpn('clover_saber',       '네잎 세이버',     'rare',     ['luck'],  'wpn_saber'),
+  wpn('aegis_blade',        '수호자의 검',     'epic',     ['safe'],  'wpn_aegis'),
+  wpn('jewel_axe',          '보석 도끼',       'epic',     ['shard'], 'wpn_jewelaxe'),
+  wpn('blood_katana',       '핏빛 카타나',     'unique',   ['crit'],  'wpn_katana'),
+  wpn('bastion_blade',      '철벽의 검',       'unique',   ['safe'],  'wpn_bastion'),
+  wpn('titan_maul',         '거인의 철퇴',     'legend',   ['power'], 'wpn_titanmaul'),
+  wpn('demon_bane',         '마왕 토벌창',     'legend',   ['boss'],  'wpn_demonbane'),
+  wpn('genesis_blade',      '창세의 검',       'mythic',   ['power', 'crit'], 'myth_genesis'),
+  wpn('chrono_needle',      '시간의 바늘',     'mythic',   ['rapid', 'luck'], 'myth_chrono'),
 ];
+// All weapons grouped by rarity (common first), in WEAPONS order inside a rarity.
+export const CODEX_ORDER = RARITIES.flatMap((r) => WEAPONS.filter((w) => w.rarity === r.id).map((w) => w.id));
 // Sum of the trait values of `type` on weapon id (0 if none or unknown).
 export function weaponTrait(id, type) {
   const w = weaponById(id);
@@ -90,24 +108,51 @@ export const BARE_ATK = 600;
 export const INV_MAX = 20;
 export const PITY = 50;
 
-// 0~2: safe. 3~6: may drop a level. 7+: may be destroyed (11% rising to a 14.5% cap at +14).
-export function enhanceOdds(lv) {
-  if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
-  const success = Math.max(0.55, 1 - 0.017 * (lv - 1));
-  const destroy = lv < 7 ? 0 : Math.min(0.145, 0.11 + 0.005 * (lv - 7));
-  const down = 1 - success - destroy;
-  return { success, down, destroy };
+// The top of the ladder is stretched: up to +LV_K a level is worth x2.2 attack (and costs
+// about x2.2 more), above it each level is worth a bit less (lvPow grows slower), so +30
+// is about the power the old +25 cap had and the late game is a longer, finer ladder.
+// lvPow(lv) = lv - LV_C x max(0, lv - LV_K)^2, increasing on 0..MAX_LV.
+export const LV_K = 10, LV_C = 0.014;
+export function lvPow(lv) { const x = Math.max(0, lv - LV_K); return lv - LV_C * x * x; }
+// Inverse of lvPow (for p >= 0): the level whose lvPow is p.
+export function lvForPow(p) {
+  if (p <= LV_K) return p;
+  const y = p - LV_K; // solve x - LV_C x^2 = y, x = lv - LV_K (smaller root)
+  return LV_K + (1 - Math.sqrt(1 - 4 * LV_C * y)) / (2 * LV_C);
 }
 
-// Cost grows a bit over 2x per level (steeper early), so the low levels a
-// destroyed sword must rebuild are cheap next to the gold of later stages.
+// 0~2: safe. 3~4: may drop a level. +5 and up: may be destroyed: 5% at +5, a concave climb
+// (DESTROY_SHAPE) to 30% at +30, so the 파괴 방지권 matter from the mid game on.
+// Success and down split the rest around a drift (success - down) that falls 7%p per level
+// to a DRIFT_MIN floor at +14: from there an attempt is ~45-50% success, ~30% down, and a
+// climb to +26 meets ~17 destroy rolls at +10 and up (most of them stopped by tickets).
+export const DESTROY_FROM = 5, DESTROY_LO = 0.05, DESTROY_HI = 0.30, DESTROY_SHAPE = 1;
+export const DRIFT_MIN = 0.12, DRIFT_STEP = 0.07;
+export function enhanceOdds(lv) {
+  if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
+  const destroy = lv < DESTROY_FROM ? 0
+    : DESTROY_LO + (DESTROY_HI - DESTROY_LO) * Math.pow((lv - DESTROY_FROM) / (MAX_LV - DESTROY_FROM), DESTROY_SHAPE);
+  const drift = Math.min(1 - destroy, Math.max(DRIFT_MIN, 1 - DRIFT_STEP * (lv - 2)));
+  const success = (1 - destroy + drift) / 2;
+  return { success, down: 1 - success - destroy, destroy };
+}
+
+// Cost grows a bit over 2x per power level (steeper early), so the low levels a
+// destroyed sword must rebuild are cheap next to the gold of later stages. From +8 on it
+// is divided by 1 + COST_EASE x (lv - 7): the harder odds need more attempts per level, and
+// the gold to reach a given attack stays about what it was with the old 25-level ladder.
 // The very first enhance is half price so it lands within the first minute.
-export function enhanceCost(lv) { return lv === 0 ? 50 : Math.round(100 * Math.pow(lv + 1, 2) * Math.pow(2, lv)); }
+export const COST_EASE = 0.06;
+export function enhanceCost(lv) {
+  if (lv === 0) return 50;
+  const p = lvPow(lv);
+  return Math.round(100 * Math.pow(p + 1, 2) * Math.pow(2, p) / (1 + COST_EASE * Math.max(0, lv - 7)));
+}
 
-// Steep growth (x2.2 per level) with a cosmetic base so damage reads 만 → 억 → 조.
-export function swordAtk(lv) { return Math.round(1000 * Math.pow(2.2, lv)); }
+// Steep growth (x2.2 per power level) with a cosmetic base so damage reads 만 → 억 → 조.
+export function swordAtk(lv) { return Math.round(1000 * Math.pow(2.2, lvPow(lv))); }
 
-export function shardsOnDestroy(lv) { return lv < 6 ? 0 : Math.floor(2.4 * Math.pow(lv - 5, 1.5)); }
+export function shardsOnDestroy(lv) { return lv < DESTROY_FROM ? 0 : Math.floor(2.4 * Math.pow(lv - DESTROY_FROM + 1, 1.5)); }
 
 // ---- Hunting / stages / economy ----
 export const STAGES = 50;
@@ -127,7 +172,9 @@ export const CRIT_MULT = 3;
 // via setStage and climbs back.
 // The first wall is low (+4): with few, dear early tickets a player meets the stage 10
 // boss with a common or uncommon weapon.
-export const BOSS_GATE = [4, 9.35, 14.5, 19, 23.5];
+// GATE_POW is the wall in power levels (lvPow); BOSS_GATE the enhance level that has it.
+export const GATE_POW = [4, 9.35, 14.5, 19, 23.5];
+export const BOSS_GATE = GATE_POW.map(lvForPow);
 // Sized for the realistic 3 clicks/s (R8): 3 hits/s x 30 s = 90 gate-level hits;
 // auto attacks and crits give the margin.
 export const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * BOSS_SCALE[k]
@@ -138,7 +185,7 @@ export const BOSS_SCALE = [1, 1, 1.5, 2, 2.1];
 // wall also expects the rarity a player typically holds by then (gacha luck included).
 // With the escalating ticket price a run has ~95 pulls (not ~900) and tickets take
 // ~45% of the gold, so the late walls expect less rarity than before (sim-tuned).
-export const GATE_RARITY = [1, 1.9, 2.6, 3.9, 5.0];
+export const GATE_RARITY = [1, 1.9, 2.6, 3.9, 7.5];
 const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 // Power a zone is entered with: bare-hands-ish for zone 0, else the previous wall.
 const zoneFrom = (z) => (z === 0 ? 1.5 * swordAtk(0) : wall(z - 1));
@@ -158,7 +205,7 @@ export function monsterHp(stage, isBoss) {
 // sim/RESULT.md). A boss kill pays 20 normal kills.
 export const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
 // Zone 1 pays more so the first bought ticket (ticketPrice(0)) comes after ~4 min.
-export const GOLD_ZONE = [13, 10.5, 12.2, 9.4, 5.7];
+export const GOLD_ZONE = [13, 9.8, 9, 6.8, 7.2];
 export function monsterGold(stage, isBoss) {
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
@@ -173,8 +220,8 @@ export function autoRate(autoLv) { return autoLv <= 0 ? 0 : 1 + 0.21 * (autoLv -
 // cost(level): level = number of purchases so far. gain: effect per purchase.
 // protect: max = tickets HELD at once; others: max = purchases.
 export const SHOP = [
-  { id: 'protect', name: '파괴 방지권', desc: '파괴될 때 1회 막아 줍니다 (최대 3장 보유)',
-    cost: (n) => Math.round(12 * Math.pow(1.2, n)), max: 3 },
+  { id: 'protect', name: '파괴 방지권', desc: '파괴될 때 1회 막아 줍니다 (상점 구매는 5장 보유까지)',
+    cost: (n) => Math.round(5 * Math.pow(1.08, n)), max: 5 },
   { id: 'atk', name: '날카로움', desc: '공격력 +25%', gain: 0.25,
     cost: (n) => Math.round(5 * Math.pow(1.35, n)), max: 20 },
   { id: 'gold', name: '황금 손', desc: '골드 획득 +20%', gain: 0.2,
@@ -208,6 +255,26 @@ export function sellPrice(rarityId, lv) {
 // most this, so bare hands at stage 1 can always buy one in about 2 minutes.
 export const BARE_TICKET_PRICE = 40;
 export function bossTickets(stage) { return stage >= 40 ? 3 : stage >= 20 ? 2 : 1; }
+// Each boss's first clear also gives this many 파괴 방지권.
+export const BOSS_PROTECT = 2;
+
+// ---- 도감 (codex) ----
+// Every weapon ever obtained is recorded (state.codex[id] = { found: true, best: lv }).
+// Rewards are automatic and permanent:
+//  - each discovered weapon: attack x (1 + CODEX_FIND_ATK) more (summed with the set bonuses
+//    into one codex multiplier, separate from the shard shop's 날카로움);
+//  - each weapon whose best level first reaches a CODEX_MILESTONES level: +CODEX_MILESTONE_PROTECT
+//    파괴 방지권 (once per weapon per milestone);
+//  - all 6 weapons of a rarity found: CODEX_SET[rarity] (attack bonus + 방지권, once).
+// Protect tickets from rewards ignore the shop's holding cap.
+export const CODEX_FIND_ATK = 0.01;
+export const CODEX_MILESTONES = [10, 20, 30];
+export const CODEX_MILESTONE_PROTECT = 1;
+export const CODEX_SET = {
+  common: { atk: 0.05, protect: 1 }, uncommon: { atk: 0.08, protect: 1 }, rare: { atk: 0.12, protect: 2 },
+  epic: { atk: 0.18, protect: 2 }, unique: { atk: 0.25, protect: 3 }, legend: { atk: 0.35, protect: 3 },
+  mythic: { atk: 0.5, protect: 5 },
+};
 
 // ---- Gold shop (bought with gold; separate from the shard shop) ----
 // cost(lv) = base x growth^lv (lv = levels bought so far); effect(lv) = gain x lv, capped at max.

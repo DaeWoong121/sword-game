@@ -11,8 +11,17 @@ export const RANK_TOP = 20;
 export const RANK_MIN_SECONDS = 600;   // table check: clear_seconds 600..36000
 export const RANK_MAX_SECONDS = 36000;
 export const RANK_NICK_MAX = 12;
-const RANK_COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at';
+const RANK_COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,clear_weapon,clear_rarity,clear_level,created_at';
+// Columns of the table before the content2 SQL script (see .superpowers/content2-a-report.md).
+const RANK_LEGACY_COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at';
+export const RANK_NEW_FIELDS = ['clear_weapon', 'clear_rarity', 'clear_level'];
 
+// The table before the content2 SQL script checks best_level between 0 and 25 (MAX_LV was
+// 25) and has no clear_* columns. The script widens the check to 0..30 and adds the columns
+// in one go, so a record is first sent in full (best_level up to MAX_LV); if the server says
+// a column is missing (PGRST204 / 42703) it is sent again as rankLegacyRecord: no clear_*
+// fields and best_level clamped to RANK_LEGACY_BEST_LEVEL_MAX.
+export const RANK_LEGACY_BEST_LEVEL_MAX = 25;
 const rankClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
 // Highest rarity rank (0..6) ever pulled or held now; -1 if the player never had a weapon.
@@ -26,9 +35,11 @@ export function rankBestRarity(state) {
 }
 
 // One row for public.rankings (no id / created_at). Counts are clamped to the table's
-// ranges; clear_seconds is not (see rankRecordProblem).
+// ranges; clear_seconds is not (see rankRecordProblem). clear_*: the weapon equipped when
+// the stage 50 boss fell (state.clearWeapon), all null if unknown.
 export function rankRecordFromState(state, nickname) {
   const st = state.stats || {};
+  const cw = state.clearWeapon, w = cw && weaponById(cw.id);
   return {
     nickname: String(nickname),
     clear_seconds: Math.round(Number(state.playTime) || 0),
@@ -36,7 +47,22 @@ export function rankRecordFromState(state, nickname) {
     best_level: rankClamp(state.bestLv, 0, MAX_LV),
     best_rarity: RARITIES[Math.max(0, rankBestRarity(state))].id,
     pulls: rankClamp(st.pulls, 0, 100000),
+    clear_weapon: w ? w.id : null,
+    clear_rarity: w ? w.rarity : null,
+    clear_level: w ? rankClamp(cw.lv, 0, MAX_LV) : null,
   };
+}
+// The record for the table before the content2 script (see RANK_LEGACY_BEST_LEVEL_MAX).
+export function rankLegacyRecord(record) {
+  const out = {};
+  for (const k of Object.keys(record)) if (!RANK_NEW_FIELDS.includes(k)) out[k] = record[k];
+  if ('best_level' in out) out.best_level = rankClamp(out.best_level, 0, RANK_LEGACY_BEST_LEVEL_MAX);
+  return out;
+}
+// Supabase codes for "that column does not exist": PostgREST schema cache / Postgres.
+const RANK_MISSING_COLUMN = ['PGRST204', '42703'];
+async function rankErrorCode(res) {
+  try { const b = await res.clone().json(); return b && typeof b.code === 'string' ? b.code : ''; } catch { return ''; }
 }
 
 // Why this clear time cannot be submitted (null = fine).
@@ -90,12 +116,18 @@ async function rankHttpError(res) {
 const rankHeaders = (extra) => Object.assign({ apikey: RANK_KEY }, extra);
 
 export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
-  const { res, error } = await rankFetch('/rest/v1/rankings', {
+  const post = (body) => rankFetch('/rest/v1/rankings', {
     method: 'POST',
     headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
-    body: JSON.stringify(record),
+    body: JSON.stringify(body),
   }, timeoutMs);
+  let { res, error } = await post(record);
   if (error) return { ok: false, error };
+  if (!res.ok && RANK_MISSING_COLUMN.includes(await rankErrorCode(res))) {
+    ({ res, error } = await post(rankLegacyRecord(record))); // table without the clear_* columns
+    if (error) return { ok: false, error };
+    if (res.ok) return { ok: true, legacy: true };
+  }
   if (!res.ok) return { ok: false, error: await rankHttpError(res) };
   return { ok: true };
 }
@@ -108,14 +140,22 @@ function rankCleanRow(r) {
     nickname: String(r.nickname == null ? '' : r.nickname),
     clear_seconds: n(r.clear_seconds), destroys: n(r.destroys), best_level: n(r.best_level),
     best_rarity: String(r.best_rarity == null ? '' : r.best_rarity), pulls: n(r.pulls),
+    clear_weapon: r.clear_weapon == null ? null : String(r.clear_weapon),
+    clear_rarity: r.clear_rarity == null ? null : String(r.clear_rarity),
+    clear_level: r.clear_level == null || !Number.isFinite(Number(r.clear_level)) ? null : Number(r.clear_level),
     created_at: r.created_at == null ? '' : String(r.created_at),
   };
 }
 
 export async function fetchRankings({ limit = RANK_TOP, timeoutMs = RANK_TIMEOUT_MS } = {}) {
-  const q = `?select=${RANK_COLS}&order=clear_seconds.asc,created_at.asc&limit=${rankClamp(limit, 1, 100)}`;
-  const { res, error } = await rankFetch('/rest/v1/rankings' + q, { method: 'GET', headers: rankHeaders() }, timeoutMs);
+  const q = (cols) => `?select=${cols}&order=clear_seconds.asc,created_at.asc&limit=${rankClamp(limit, 1, 100)}`;
+  const get = (cols) => rankFetch('/rest/v1/rankings' + q(cols), { method: 'GET', headers: rankHeaders() }, timeoutMs);
+  let { res, error } = await get(RANK_COLS);
   if (error) return { ok: false, error };
+  if (!res.ok && RANK_MISSING_COLUMN.includes(await rankErrorCode(res))) { // table without the clear_* columns
+    ({ res, error } = await get(RANK_LEGACY_COLS));
+    if (error) return { ok: false, error };
+  }
   if (!res.ok) return { ok: false, error: await rankHttpError(res) };
   let data;
   try { data = await res.json(); } catch { return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' }; }

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RARITIES } from '../src/balance.js';
-import { newState } from '../src/logic.js';
+import { newState, spawnMonster, click } from '../src/logic.js';
 import { pull } from '../src/gacha.js';
 import { serialize, deserialize } from '../src/save.js';
-import { RANK_URL, RANK_KEY, rankRecordFromState, validateNickname, rankTimeProblem, rankBestRarity, submitRanking,
+import { RANK_URL, RANK_KEY, RANK_LEGACY_BEST_LEVEL_MAX, rankLegacyRecord, rankRecordFromState, validateNickname, rankTimeProblem, rankBestRarity, submitRanking,
   fetchRankings, fetchRankPosition, rankPositionInRows, rankFormatTime, rankRarity } from '../src/ranking.js';
 
 const rankIdx = (id) => RARITIES.findIndex((r) => r.id === id);
@@ -17,6 +17,7 @@ test('rankRecordFromState maps the run to one table row', () => {
   s.inv = [{ uid: 1, id: 'iron_sword', lv: 3 }];
   assert.deepEqual(rankRecordFromState(s, '대장장이'), {
     nickname: '대장장이', clear_seconds: 3724, destroys: 12, best_level: 17, best_rarity: 'legend', pulls: 85,
+    clear_weapon: null, clear_rarity: null, clear_level: null,
   });
 });
 test('rankRecordFromState: held weapons count for best rarity, counts clamp to the table ranges', () => {
@@ -25,10 +26,12 @@ test('rankRecordFromState: held weapons count for best rarity, counts clamp to t
   s.inv = [{ uid: 1, id: 'starfall_blade', lv: 0 }];
   const r = rankRecordFromState(s, 'a');
   assert.equal(r.best_rarity, 'mythic');
-  assert.equal(r.destroys, 999); assert.equal(r.pulls, 100000); assert.equal(r.best_level, 25);
+  assert.equal(r.destroys, 999); assert.equal(r.pulls, 100000); assert.equal(r.best_level, 30);
+  assert.equal(rankLegacyRecord(r).best_level, 25);
   const bare = rankRecordFromState(newState(), 'b');
   assert.equal(bare.best_rarity, 'common'); // never pulled: lowest allowed value
-  assert.equal(Object.keys(bare).sort().join(), 'best_level,best_rarity,clear_seconds,destroys,nickname,pulls');
+  assert.equal(Object.keys(bare).sort().join(), 'best_level,best_rarity,clear_level,clear_rarity,clear_seconds,clear_weapon,destroys,nickname,pulls');
+  assert.equal(Object.keys(rankLegacyRecord(bare)).sort().join(), 'best_level,best_rarity,clear_seconds,destroys,nickname,pulls');
 });
 test('rankTimeProblem: 10 min .. 10 h', () => {
   assert.equal(rankTimeProblem(599), '10분 미만 기록은 등록할 수 없어요');
@@ -187,7 +190,8 @@ test('fetchRankings: GET TOP 20 ordered by clear time, rows cleaned', async () =
     assert.equal(r.rows[0].nickname, '<b>x</b>');
     assert.equal(r.rows[1].clear_seconds, 1000); assert.equal(r.rows[1].destroys, 0);
     const { url, init } = f.calls[0];
-    assert.ok(url.startsWith(RANK_URL + '/rest/v1/rankings?select=nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at'));
+    assert.ok(url.startsWith(RANK_URL + '/rest/v1/rankings?select=nickname,clear_seconds,destroys,best_level,best_rarity,pulls,clear_weapon,clear_rarity,clear_level,created_at'));
+    assert.equal(r.rows[0].clear_weapon, null); assert.equal(r.rows[0].clear_level, null);
     assert.match(url, /order=clear_seconds\.asc/); assert.match(url, /limit=20/);
     assert.equal(init.method, 'GET'); assert.equal(init.headers.apikey, RANK_KEY);
     assert.ok(!('Authorization' in init.headers));
@@ -208,4 +212,66 @@ test('fetchRankPosition: exact count from Content-Range, TOP list as fallback', 
   try { assert.deepEqual(await fetchRankPosition(4000), { ok: true, position: 2 }); } finally { g.restore(); }
   const h = stubFetch(() => Promise.reject(new TypeError('offline')));
   try { assert.equal((await fetchRankPosition(4000)).ok, false); } finally { h.restore(); }
+});
+
+// ---- content2: best level up to +30, the clear weapon, and the legacy table
+test('best_level: full record up to MAX_LV; the legacy record clamps to 25 and drops clear_*', () => {
+  assert.equal(RANK_LEGACY_BEST_LEVEL_MAX, 25);
+  const s = newState(); s.playTime = 4000;
+  for (const [lv, full, legacy] of [[0, 0, 0], [25, 25, 25], [26, 26, 25], [30, 30, 25], [-3, 0, 0]]) {
+    s.bestLv = lv;
+    const r = rankRecordFromState(s, 'a');
+    assert.equal(r.best_level, full, `full ${lv}`); assert.equal(rankLegacyRecord(r).best_level, legacy, `legacy ${lv}`);
+  }
+  s.clearWeapon = { id: 'dawn_holy', lv: 27 }; s.bestLv = 30;
+  const r = rankRecordFromState(s, 'a');
+  assert.equal(r.clear_weapon, 'dawn_holy'); assert.equal(r.clear_rarity, 'legend'); assert.equal(r.clear_level, 27);
+  assert.deepEqual(rankLegacyRecord(r), { nickname: 'a', clear_seconds: 4000, destroys: 0, best_level: 25, best_rarity: 'common', pulls: 0 });
+  s.clearWeapon = { id: 'gone', lv: 3 };
+  assert.equal(rankRecordFromState(s, 'a').clear_weapon, null);
+});
+test('clearWeapon is snapshot when the stage 50 boss falls and survives a save', () => {
+  const s = newState(); s.inv = [{ uid: 1, id: 'titan_maul', lv: 28 }]; s.equip = 1; s.nextUid = 2;
+  s.stage = 50; s.maxStage = 50; s.kills = 10;
+  assert.equal(s.clearWeapon, null);
+  spawnMonster(s, true); s.monster.hp = 1;
+  click(s, () => 0.99);
+  assert.equal(s.cleared, true);
+  assert.deepEqual(s.clearWeapon, { id: 'titan_maul', lv: 28 });
+  s.inv[0].lv = 2; // later changes do not touch the snapshot
+  assert.deepEqual(s.clearWeapon, { id: 'titan_maul', lv: 28 });
+  assert.deepEqual(deserialize(serialize(s)).clearWeapon, { id: 'titan_maul', lv: 28 });
+  const o = JSON.parse(serialize(s));
+  for (const bad of [{ id: 'nope', lv: 3 }, { id: 'titan_maul' }, 'x', 5]) { o.clearWeapon = bad; assert.equal(deserialize(JSON.stringify(o)).clearWeapon, null); }
+  o.clearWeapon = { id: 'titan_maul', lv: 99 }; assert.equal(deserialize(JSON.stringify(o)).clearWeapon.lv, 30);
+  delete o.clearWeapon; assert.equal(deserialize(JSON.stringify(o)).clearWeapon, null);
+});
+test('submitRanking: missing column (PGRST204 / 42703) -> one retry with the legacy record', async () => {
+  const full = Object.assign({}, rec, { best_level: 28, clear_weapon: 'dawn_holy', clear_rarity: 'legend', clear_level: 28 });
+  for (const code of ['PGRST204', '42703']) {
+    let n = 0;
+    const f = stubFetch(() => Promise.resolve(n++ === 0 ? jsonRes(400, { code, message: "Could not find the 'clear_level' column" }) : new Response(null, { status: 201 })));
+    try {
+      assert.deepEqual(await submitRanking(full), { ok: true, legacy: true });
+      assert.equal(f.calls.length, 2);
+      assert.deepEqual(JSON.parse(f.calls[0].init.body), full);
+      assert.deepEqual(JSON.parse(f.calls[1].init.body), Object.assign({}, rec, { best_level: 25 }));
+    } finally { f.restore(); }
+  }
+  // the legacy retry failing too gives its error; other errors are not retried
+  const g = stubFetch(() => Promise.resolve(jsonRes(400, { code: '42703', message: 'x' })));
+  try { const r = await submitRanking(full); assert.equal(r.ok, false); assert.equal(g.calls.length, 2); } finally { g.restore(); }
+  const h = stubFetch(() => Promise.resolve(jsonRes(400, { code: '23514', message: 'check' })));
+  try { const r = await submitRanking(full); assert.match(r.error, /허용 범위/); assert.equal(h.calls.length, 1); } finally { h.restore(); }
+});
+test('fetchRankings: missing column -> retry with the legacy columns', async () => {
+  let n = 0;
+  const f = stubFetch(() => Promise.resolve(n++ === 0 ? jsonRes(400, { code: '42703', message: 'column rankings.clear_weapon does not exist' })
+    : jsonRes(200, [{ nickname: 'a', clear_seconds: 900, destroys: 1, best_level: 20, best_rarity: 'rare', pulls: 4, created_at: '' }])));
+  try {
+    const r = await fetchRankings();
+    assert.equal(r.ok, true); assert.equal(r.rows[0].clear_weapon, null);
+    assert.equal(f.calls.length, 2);
+    assert.match(f.calls[0].url, /clear_weapon/); assert.doesNotMatch(f.calls[1].url, /clear_weapon/);
+  } finally { f.restore(); }
 });

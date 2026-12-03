@@ -17,24 +17,24 @@ function give(s, id, lv, equip = true) {
   return item;
 }
 
-test('7 rarities, 28 weapons, 4 per rarity with 4 different traits; mythic has 2', () => {
+test('7 rarities, 42 weapons, 6 per rarity with 6 different traits; mythic has 2', () => {
   assert.equal(RARITIES.length, 7);
   assert.deepEqual(RARITIES.map((r) => r.id), ['common', 'uncommon', 'rare', 'epic', 'unique', 'legend', 'mythic']);
   assert.deepEqual(RARITIES.map((r) => r.name), ['커먼', '언커먼', '레어', '에픽', '유니크', '레전드', '미스틱']);
   assert.equal(new Set(RARITIES.map((r) => r.color)).size, 7);
   assert.ok(Math.abs(RARITIES.reduce((a, r) => a + r.rate, 0) - 1) < 1e-9);
-  assert.equal(WEAPONS.length, 28);
+  assert.equal(WEAPONS.length, 42);
   assert.deepEqual([...TRAIT_TYPES].sort(), ['boss', 'crit', 'gold', 'luck', 'power', 'rapid', 'safe', 'shard']);
   for (const r of RARITIES) {
     const ws = byRarity(r.id);
-    assert.equal(ws.length, 4, r.id);
+    assert.equal(ws.length, 6, r.id);
     const n = r.id === 'mythic' ? 2 : 1;
     for (const w of ws) {
       assert.equal(w.traits.length, n, w.id);
       assert.equal(new Set(w.traits.map((t) => t.type)).size, n, w.id);
     }
-    if (n === 1) assert.equal(new Set(ws.map((w) => w.traits[0].type)).size, 4, `${r.id}: 4 different traits`);
-    else assert.equal(new Set(ws.map((w) => w.traits.map((t) => t.type).sort().join())).size, 4, 'mythic pairs differ');
+    if (n === 1) assert.equal(new Set(ws.map((w) => w.traits[0].type)).size, 6, `${r.id}: 6 different traits`);
+    else assert.equal(new Set(ws.map((w) => w.traits.map((t) => t.type).sort().join())).size, 6, 'mythic pairs differ');
   }
   for (const w of WEAPONS) {
     assert.equal('effect' in w, false, w.id);

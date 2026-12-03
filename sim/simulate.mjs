@@ -32,6 +32,13 @@
 //  - bosses: before a challenge the player swaps to the weapon with the best boss DPS
 //    (score without gold, x boss trait) and swaps back to the farming weapon afterwards.
 //  - enhance / protect / shard shop / auto: v1 policy. After a destroy go to recommendedStage.
+//  - 파괴 방지권 (content2): the toggle is on whenever the equipped weapon is +10 or more and off
+//    below it (cheap levels are not worth a ticket), so a held ticket is spent on every destroy
+//    roll at +10+. Tickets come from the shard shop (bought first, up to the holding cap), boss
+//    first clears and the 도감 (+10/+20/+30 milestones, completed rarity sets).
+//  - 도감: nothing to do — discoveries and rewards are automatic; the codex attack bonus is in
+//    clickDamage/autoDps, so it counts in every boss estimate (weapon choice is by relative
+//    power, which the global codex multiplier does not change).
 //  - bosses: bossReady and (CPS x clickDamage + autoDps) x boss trait x 30 s >= boss hp -> challengeBoss,
 //    else keep farming. Boss hp is unknown before the first fight: the first time a boss is
 //    ready the player challenges, sees the hp bar and retreats if it is hopeless.
@@ -47,7 +54,7 @@
 //    are pulled at once, bare hands buy at once. Every opening blocks clicks and actions for
 //    its reveal (single 1.5 s, 10-pull 3 s) plus 1 s when spares are sold.
 import { makeRng } from '../src/rng.js';
-import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat, buyGoldShop,
+import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat, buyGoldShop, codexProgress, codexBonus,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
 import { pull, pullCount, buyTickets, ticketCost, sell, equip } from '../src/gacha.js';
 import { GOLD_SHOP, goldShopCost, goldShopMaxLv, enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, weaponTrait, RARITIES, swordAtk,
@@ -104,6 +111,14 @@ function rebuildCost(s, it, target) {
   return Infinity;
 }
 
+// 도감 events -> protect tickets earned, sets completed.
+function noteCodex(p, evs, t) {
+  for (const e of evs || []) {
+    if (e.type === 'codexMilestone') p.protMile += e.protect;
+    else if (e.type === 'codexSet') { p.protSet += e.protect; p.sets.push(e.rarity); }
+  }
+}
+
 function sellDown(s, p, keep) {
   while (s.inv.length > keep) {
     let worst = null;
@@ -121,6 +136,7 @@ function doPull(s, rng, p, n, t) {
   const sold0 = p.sold;
   const r = pull(s, n, rng);
   if (!r.ok) return false;
+  noteCodex(p, r.codex, t);
   p.busyUntil = t + (n === 10 ? 3 : 1.5);
   if (n === 10) { p.tens++; p.singles = 0; }
   for (const it of r.items) {
@@ -167,7 +183,7 @@ function act(s, rng, p, t) {
     p.relocate = false;
     if ((drop || target > s.stage) && setStage(s, target)) { p.moves++; return true; }
   }
-  for (const id of SHARD_ORDER) if (canBuyShop(s, id)) { buyShop(s, id); return true; }
+  for (const id of SHARD_ORDER) if (canBuyShop(s, id)) { buyShop(s, id); if (id === 'protect') p.protShop++; return true; }
   if (GS_SEC > 0) { // gold shop: cheapest level that costs <= GS_SEC s of recent kill income
     const n = p.snap.length, inc60 = n > 6 ? p.killGold - p.snap[n - 7] : p.killGold * 60 / Math.max(10, t);
     let best = null, bc = Infinity;
@@ -200,7 +216,9 @@ function act(s, rng, p, t) {
   const free = tp > 1.5 * ec ? s.gold : s.gold - p.purse;
   if (curLv(s) < MAX_LV && free >= ec) {
     const lv0 = curLv(s);
+    s.useProtect = lv0 >= 10; // tickets are saved for +10 and up
     const r = tryEnhance(s, rng);
+    if (r.codex) noteCodex(p, r.codex, t);
     p.purse = Math.min(p.purse, s.gold);
     p.firstEnh ??= t;
     if (r.result === 'destroy') { p.relocate = true; p.reEquip = true; p.farmUid = null; p.destroyLvs.push(lv0); p.destroyZone[Math.min(4, Math.floor((s.stage - 1) / 10))]++; }
@@ -217,12 +235,12 @@ function runSeed(seed, CPS) {
   const rng = makeRng(seed);
   const s = newState();
   const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0, bossSwaps: 0, reEquip: false, farmUid: null,
-    singles: 0, tens: 0, busyUntil: 0, snap: [], incAt: {}, priceAt: {}, priceT: [], gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
+    singles: 0, tens: 0, protShop: 0, protMile: 0, protSet: 0, protBoss: 0, sets: [], busyUntil: 0, snap: [], incAt: {}, priceAt: {}, priceT: [], gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
   let nextClick = 0, nextAct = 0, maxHit = 0;
   const bigAt = {};
   const noteHit = (d) => { if (d > maxHit) { maxHit = d; if (d >= 1e8) bigAt.eok ??= s.playTime; if (d >= 1e12) bigAt.jo ??= s.playTime; } };
-  const earn = (evs) => { for (const e of evs) if (e.type === 'kill') p.killGold += e.gold, p.bossTk += e.tickets || 0, p.purse += e.gold * (s.equip == null ? 1 : TICKET_SHARE); };
+  const earn = (evs) => { for (const e of evs) if (e.type === 'kill') p.killGold += e.gold, p.bossTk += e.tickets || 0, p.protBoss += e.protect || 0, p.purse += e.gold * (s.equip == null ? 1 : TICKET_SHARE); };
   const onEvents = (evs) => {
     for (const e of evs) {
       if (e.type === 'hit') noteHit(e.dmg);
@@ -275,7 +293,9 @@ function runSeed(seed, CPS) {
     destroyZone: p.destroyZone, bossFails: p.bossTries, bigAt, moves: p.moves, firstEnh: p.firstEnh,
     pulls: p.pulls, firstBuy: p.firstBuy, secondPull: p.secondPull, firstEpic: p.firstEpic, firstUnique: p.firstUnique, firstLegend: p.firstLegend, firstMythic: p.firstMythic, bossSwaps: p.bossSwaps, bare: p.bare,
     sold: p.sold, soldGold: p.soldGold, rebuilds: p.rebuilds, endRarity: s.equip == null ? 'none' : rarityOf(equipped(s)),
-    tens: p.tens, tpMin: p.tpMin, priceT: p.priceT, bought: s.ticketsBought, priceAt: p.priceAt, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk, incAt: p.incAt, gsBuys: p.gsBuys, gsBy: p.gsBy, endT: s.playTime };
+    tens: p.tens, tpMin: p.tpMin, priceT: p.priceT, bought: s.ticketsBought, priceAt: p.priceAt, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk, incAt: p.incAt, gsBuys: p.gsBuys, gsBy: p.gsBy, endT: s.playTime,
+    protUsed: s.stats.protects, protShop: p.protShop, protMile: p.protMile, protSet: p.protSet, protBoss: p.protBoss, protLeft: s.protect,
+    codexFound: codexProgress(s).found, codexAtk: codexBonus(s).atk, sets: p.sets };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
@@ -328,7 +348,13 @@ function summary([cps, seeds]) {
   out.push(`first bought ticket: median ${fmt(q(fb, 0.5))} min, p10 ${fmt(q(fb, 0.1))}, p90 ${fmt(q(fb, 0.9))} (n=${fb.length})`);
   const bare = res.map((r) => r.bare);
   out.push(`bare-hands time: median ${fmt(q(bare, 0.5))} s, p90 ${fmt(q(bare, 0.9))} s, max ${fmt(Math.max(...bare))} s`);
-  out.push(`best enhance: median +${q(res.map((r) => r.bestLv), 0.5)}, max +${Math.max(...res.map((r) => r.bestLv))}; avg enhance attempts ${avg(res.map((r) => r.enhances)).toFixed(0)}`);
+  const bl = res.map((r) => r.bestLv);
+  out.push(`best enhance: median +${q(bl, 0.5)}, p10 +${q(bl, 0.1)}, p90 +${q(bl, 0.9)}, max +${Math.max(...bl)}; runs reaching +25 ${bl.filter((x) => x >= 25).length}, +30 ${bl.filter((x) => x >= 30).length}; avg enhance attempts ${avg(res.map((r) => r.enhances)).toFixed(0)}`);
+  const pu = res.map((r) => r.protUsed);
+  out.push(`protect tickets used: median ${q(pu, 0.5)}, p10 ${q(pu, 0.1)}, p90 ${q(pu, 0.9)}, avg ${avg(pu).toFixed(1)}; earned avg: shop ${avg(res.map((r) => r.protShop)).toFixed(1)}, boss ${avg(res.map((r) => r.protBoss)).toFixed(1)}, codex milestones ${avg(res.map((r) => r.protMile)).toFixed(1)}, codex sets ${avg(res.map((r) => r.protSet)).toFixed(1)}; left at the end median ${q(res.map((r) => r.protLeft), 0.5)}`);
+  const cf = res.map((r) => r.codexFound);
+  const setShare = RARITIES.map((R) => `${R.name} ${(100 * res.filter((r) => r.sets.includes(R.id)).length / seeds).toFixed(0)}%`).join(', ');
+  out.push(`codex found at the end: median ${q(cf, 0.5)}/42, p10 ${q(cf, 0.1)}, p90 ${q(cf, 0.9)}; codex attack bonus median +${(100 * q(res.map((r) => r.codexAtk), 0.5)).toFixed(0)}%; sets completed: ${setShare}`);
   out.push('');
   out.push('stage reach time, median min:');
   let prev = 0, worst = 0;
@@ -374,6 +400,7 @@ function summary([cps, seeds]) {
   }
   if (process.env.SIM_DEBUG) out.push('  60 s kill income when a stage is first reached (median), next single price then: ' + [2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map((st) => {
     const inc = q(defd(res.map((r) => r.incAt[st])), 0.5); return `${st}: ${formatNum(inc)} (${formatNum(q(defd(res.map((r) => r.priceAt[st])), 0.5))})`; }).join(', '));
+  if (process.env.SIM_DEBUG) for (const r of res.filter((x) => x.destroys > 15)) out.push(`  many destroys seed ${r.seed}: ${r.destroys} at levels ${r.destroyLvs.join(',')}; protect used ${r.protUsed}`);
   if (process.env.SIM_DEBUG) for (const r of res.filter((x) => x.bare > 60)) out.push(`  bare seed ${r.seed}: ${fmt(r.bare)} s, done ${r.done}, destroys ${r.destroys}, pulls ${r.pulls}`);
   if (process.env.SIM_DEBUG) for (const r of [...done].sort((a, b) => a.time - b.time).filter((_, i, a) => i < 8 || i >= a.length - 8))
     out.push(`  seed ${r.seed}: ${fmt(r.time)} min, destroys ${r.destroys}, pulls ${r.pulls}, end ${r.endRarity}, epic@${fmt(r.firstEpic / 60)} legend@${fmt(r.firstLegend / 60)}, rebuilds ${r.rebuilds}, best +${r.bestLv}, reach ${MILESTONES.map((m) => fmt(r.reach[m] / 60)).join('/')}`);

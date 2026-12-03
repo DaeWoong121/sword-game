@@ -2,7 +2,8 @@ import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
   STAGES, KILLS_PER_STAGE, BOSS_TIME, CLICK_MULT, CRIT_CHANCE, CRIT_MULT,
   monsterHp, monsterGold, autoCost, autoRate, swordAtk, SHOP,
   RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets,
-  JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv, goldShopItem } from './balance.js';
+  JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv, goldShopItem,
+  WEAPONS, BOSS_PROTECT, CODEX_FIND_ATK, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, CODEX_SET } from './balance.js';
 
 export function newState() {
   return {
@@ -15,8 +16,12 @@ export function newState() {
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
     autoAdvance: true, playTime: 0,
     // bestRarity: highest rarity rank (0 common .. 6 mythic) ever pulled or held, -1 = none yet
-    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0, bestRarity: -1 },
-    cleared: false, rankSubmitted: false, version: 2,
+    // protects: 파괴 방지권 used (destroys blocked)
+    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0, bestRarity: -1, protects: 0 },
+    // 도감: { [weaponId]: { found: true, best: highest level it ever reached } }
+    codex: {},
+    // clearWeapon: the equipped weapon { id, lv } when the stage 50 boss fell (null before / bare hands)
+    cleared: false, clearWeapon: null, rankSubmitted: false, version: 2,
   };
 }
 
@@ -43,6 +48,71 @@ export function autoEquipBest(state) {
   for (const it of state.inv) { const p = weaponPower(it); if (p > bp) { bp = p; best = it; } }
   state.equip = best ? best.uid : null;
   return best;
+}
+
+// ---- 도감 (codex) ----
+// Record weapon `id` at level `lv` (discovery on pull, best level on enhance) and pay the
+// rewards it unlocks (see CODEX_* in balance.js). Returns the events, in order:
+//  { type: 'codexNew', id, rarity, atk }                    first time this weapon is obtained
+//  { type: 'codexSet', rarity, atk, protect }               the last weapon of a rarity was found
+//  { type: 'codexMilestone', id, lv, protect }              best level first reached +10/+20/+30
+// Each reward is paid once: found never reverts and best never goes down.
+export function codexRecord(state, id, lv = 0) {
+  const w = weaponById(id);
+  if (!w) return [];
+  if (!state.codex || typeof state.codex !== 'object') state.codex = {};
+  const ev = [];
+  let e = state.codex[id];
+  if (!e) {
+    e = state.codex[id] = { found: true, best: 0 };
+    ev.push({ type: 'codexNew', id, rarity: w.rarity, atk: CODEX_FIND_ATK });
+    if (WEAPONS.every((x) => x.rarity !== w.rarity || state.codex[x.id])) {
+      const set = CODEX_SET[w.rarity];
+      state.protect += set.protect;
+      ev.push({ type: 'codexSet', rarity: w.rarity, atk: set.atk, protect: set.protect });
+    }
+  }
+  for (const m of CODEX_MILESTONES) {
+    if (lv >= m && !(e.best >= m)) {
+      state.protect += CODEX_MILESTONE_PROTECT;
+      ev.push({ type: 'codexMilestone', id, lv: m, protect: CODEX_MILESTONE_PROTECT });
+    }
+  }
+  if (!(e.best >= lv)) e.best = lv;
+  return ev;
+}
+const CODEX_TOTALS = Object.fromEntries(RARITIES.map((r) => [r.id, WEAPONS.filter((w) => w.rarity === r.id).length]));
+// { found, total, byRarity: { [rarityId]: { found, total, complete } } }
+export function codexProgress(state) {
+  const byRarity = {};
+  for (const r of RARITIES) byRarity[r.id] = { found: 0, total: CODEX_TOTALS[r.id], complete: false };
+  let found = 0;
+  const c = state.codex || {};
+  for (const id in c) {
+    const w = c[id] && weaponById(id);
+    if (!w) continue;
+    found++; byRarity[w.rarity].found++;
+  }
+  for (const r of RARITIES) byRarity[r.id].complete = byRarity[r.id].found >= byRarity[r.id].total;
+  return { found, total: WEAPONS.length, byRarity };
+}
+// Attack bonus of the codex (fraction: 0.3 = +30%): CODEX_FIND_ATK per found weapon plus
+// each completed rarity set's bonus. Damage is multiplied by (1 + atk).
+// Cached per codex object by its entry count (entries are only ever added): it is read on every hit.
+const codexBonusCache = new WeakMap();
+export function codexBonus(state) {
+  const c = state.codex;
+  if (!c || typeof c !== 'object') return { atk: 0 };
+  let n = 0;
+  for (const _ in c) n++;
+  const hit = codexBonusCache.get(c);
+  if (hit && hit.n === n) return { atk: hit.atk };
+  const p = codexProgress(state);
+  let atk = p.found * CODEX_FIND_ATK;
+  for (const r of RARITIES) if (p.byRarity[r.id].complete) atk += CODEX_SET[r.id].atk;
+  atk = Math.round(atk * 1e6) / 1e6;
+  codexBonusCache.set(c, { n, atk });
+  return { atk };
 }
 
 // Odds for the next attempt on the equipped weapon (used by tryEnhance and the UI).
@@ -72,7 +142,7 @@ export function tryEnhance(state, rng) {
   if (r < success) {
     item.lv++;
     if (item.lv > state.bestLv) state.bestLv = item.lv;
-    return { result: 'success', lv: item.lv };
+    return { result: 'success', lv: item.lv, codex: codexRecord(state, item.id, item.lv) };
   }
   if (r < 1 - destroy) {
     item.lv--;
@@ -80,6 +150,7 @@ export function tryEnhance(state, rng) {
   }
   if (state.useProtect && state.protect > 0) {
     state.protect--;
+    state.stats.protects = (state.stats.protects || 0) + 1;
     return { result: 'protected', lv: item.lv };
   }
   state.shards += Math.floor(shardsOnDestroy(item.lv) * (1 + traitTotal(state, 'shard')));
@@ -97,10 +168,10 @@ export function spawnMonster(state, isBoss = false) {
   return state.monster;
 }
 
-// Base hit of the equipped weapon (bare hands if none), with the atk upgrade.
+// Base hit of the equipped weapon (bare hands if none), with the atk upgrade and the codex bonus.
 function baseHit(state) {
   const it = equipped(state);
-  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk);
+  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk) * (1 + codexBonus(state).atk);
 }
 export function clickDamage(state) {
   return baseHit(state) * CLICK_MULT;
@@ -142,14 +213,20 @@ function kill(state, events, rng) {
   const gold = Math.round(monsterGold(state.stage, m.isBoss) * goldMult(state) * (jackpot ? JACKPOT_MULT : 1));
   state.gold += gold;
   // Boss tickets only for the first clear (a beaten boss can be re-fought for gold, not tickets).
-  const tickets = m.isBoss && state.stage >= (state.maxStage || 1) ? bossTickets(state.stage) : 0;
+  // ...and BOSS_PROTECT 파괴 방지권 (protect: 0 on every other kill).
+  const first = m.isBoss && state.stage >= (state.maxStage || 1);
+  const tickets = first ? bossTickets(state.stage) : 0;
+  const protect = first ? BOSS_PROTECT : 0;
   state.tickets += tickets;
-  events.push({ type: 'kill', gold, isBoss: m.isBoss, tickets, jackpot });
+  state.protect += protect;
+  events.push({ type: 'kill', gold, isBoss: m.isBoss, tickets, protect, jackpot });
   state.monster = null;
   if (m.isBoss) {
     state.stats.bosses++;
     if (state.stage >= STAGES) {
       state.cleared = true;
+      const it = equipped(state);
+      state.clearWeapon = it ? { id: it.id, lv: it.lv } : null;
       events.push({ type: 'ending' });
     } else {
       advanceStage(state, events);

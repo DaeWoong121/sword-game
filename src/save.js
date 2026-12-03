@@ -30,7 +30,7 @@ export function deserialize(str) {
       else if (isObj(v) && isNum(v.hp) && isNum(v.maxHp) && typeof v.isBoss === 'boolean' && isNum(v.timer)) {
         out.monster = { hp: v.hp, maxHp: v.maxHp, isBoss: v.isBoss, timer: v.timer };
       }
-    } else if (k === 'inv' || k === 'equip') {
+    } else if (k === 'inv' || k === 'equip' || k === 'codex') {
       continue; // handled below
     } else if (typeof def === 'number') {
       if (isNum(v)) out[k] = v;
@@ -62,6 +62,27 @@ export function deserialize(str) {
   if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  // 도감: known weapon ids with { found: true, best: 0..MAX_LV }; anything else is dropped.
+  // Saves from before the codex (no codex object) start from the inventory, with no
+  // retroactive rewards (the attack bonus follows from the codex itself).
+  if (isObj(d.codex)) {
+    for (const id of Object.keys(d.codex)) {
+      const e = d.codex[id];
+      if (!weaponById(id) || !isObj(e) || e.found !== true) continue;
+      out.codex[id] = { found: true, best: isNum(e.best) ? clampInt(e.best, 0, MAX_LV) : 0 };
+    }
+  } else {
+    for (const it of out.inv) {
+      const e = out.codex[it.id];
+      if (!e) out.codex[it.id] = { found: true, best: it.lv };
+      else if (e.best < it.lv) e.best = it.lv;
+    }
+  }
+  // Weapon the run was cleared with: a known weapon id and a level, else null.
+  const cw = d.clearWeapon;
+  out.clearWeapon = isObj(cw) && weaponById(cw.id) && isNum(cw.lv) ? { id: cw.id, lv: clampInt(cw.lv, 0, MAX_LV) } : null;
+  out.stats.protects = clampInt(out.stats.protects, 0, Number.MAX_SAFE_INTEGER);
+  out.protect = clampInt(out.protect, 0, Number.MAX_SAFE_INTEGER);
   // Best rarity ever pulled (rank -1..6). Older saves without the field start from the inventory.
   if (isObj(d.stats) && isNum(d.stats.bestRarity)) out.stats.bestRarity = clampInt(out.stats.bestRarity, -1, RARITIES.length - 1);
   else out.stats.bestRarity = Math.max(-1, ...out.inv.map((it) => RARITIES.findIndex((r) => r.id === weaponById(it.id).rarity)));
