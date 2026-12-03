@@ -121,11 +121,11 @@ export function lvForPow(p) {
   return LV_K + (1 - Math.sqrt(1 - 4 * LV_C * y)) / (2 * LV_C);
 }
 
-// 0~2: safe. 3~4: may drop a level. +5 and up: may be destroyed: 5% at +5, a concave climb
-// (DESTROY_SHAPE) to 30% at +30, so the 파괴 방지권 matter from the mid game on.
+// 0~2: safe. 3~4: may drop a level. +5 and up: may be destroyed: 5% at +5, rising
+// linearly (DESTROY_SHAPE 1) to 30% at +30, so the 파괴 방지권 matter from the mid game on.
 // Success and down split the rest around a drift (success - down) that falls 7%p per level
-// to a DRIFT_MIN floor at +14: from there an attempt is ~45-50% success, ~30% down, and a
-// climb to +26 meets ~17 destroy rolls at +10 and up (most of them stopped by tickets).
+// to a DRIFT_MIN floor at about +15: from there an attempt is ~41-48% success, ~30-35% down,
+// and a protected climb from +0 to +27 takes ~125 attempts with ~19 destroy rolls.
 export const DESTROY_FROM = 5, DESTROY_LO = 0.05, DESTROY_HI = 0.30, DESTROY_SHAPE = 1;
 export const DRIFT_MIN = 0.12, DRIFT_STEP = 0.07;
 export function enhanceOdds(lv) {
@@ -152,7 +152,8 @@ export function enhanceCost(lv) {
 // Steep growth (x2.2 per power level) with a cosmetic base so damage reads 만 → 억 → 조.
 export function swordAtk(lv) { return Math.round(1000 * Math.pow(2.2, lvPow(lv))); }
 
-export function shardsOnDestroy(lv) { return lv < DESTROY_FROM ? 0 : Math.floor(2.4 * Math.pow(lv - DESTROY_FROM + 1, 1.5)); }
+// Shards (for the 파괴 방지권 and other shard-shop items) from a destroyed weapon.
+export function shardsOnDestroy(lv) { return lv < DESTROY_FROM ? 0 : Math.floor(3.2 * Math.pow(lv - DESTROY_FROM + 1, 1.5)); }
 
 // ---- Hunting / stages / economy ----
 export const STAGES = 50;
@@ -180,12 +181,16 @@ export const BOSS_GATE = GATE_POW.map(lvForPow);
 export const BOSS_HITS = 90; // boss hp = wall(k) * BOSS_HITS * BOSS_SCALE[k]
 // Later bosses get more hp because auto attacks grow (the 20 boss comes before much auto);
 // the last one less than before, so the stage 50 boss is not a second wall.
-export const BOSS_SCALE = [1, 1, 1.5, 2, 2.1];
+// content2: 40 and 50 lowered (2 -> 1.6, 2.1 -> 1.9): their dwell was the zone-time tail.
+export const BOSS_SCALE = [1, 1, 1.5, 1.6, 1.9];
 // v2: weapons from the gacha carry a rarity multiplier on top of swordAtk, so each
 // wall also expects the rarity a player typically holds by then (gacha luck included).
 // With the escalating ticket price a run has ~95 pulls (not ~900) and tickets take
 // ~45% of the gold, so the late walls expect less rarity than before (sim-tuned).
-export const GATE_RARITY = [1, 1.9, 2.6, 3.9, 7.5];
+// content2: the last wall is higher (5.0 -> 8.5, with more zone-5 gold) so the +30 ladder
+// gets used: it sits at +29.2 for gate rarity (BOSS_GATE[4] ~ +28.1 x 8.5), so a run with an
+// average weapon finishes around +26..+28 and a few low-rarity runs climb to +30.
+export const GATE_RARITY = [1, 1.9, 2.6, 3.9, 8.5];
 const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 // Power a zone is entered with: bare-hands-ish for zone 0, else the previous wall.
 const zoneFrom = (z) => (z === 0 ? 1.5 * swordAtk(0) : wall(z - 1));
@@ -205,7 +210,9 @@ export function monsterHp(stage, isBoss) {
 // sim/RESULT.md). A boss kill pays 20 normal kills.
 export const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
 // Zone 1 pays more so the first bought ticket (ticketPrice(0)) comes after ~4 min.
-export const GOLD_ZONE = [13, 9.8, 9, 6.8, 7.2];
+// content2 (cheaper protected climbs, codex attack, more shards -> more 날카로움): zones 2-4 pay
+// less, zone 5 more for its higher wall.
+export const GOLD_ZONE = [13, 9.2, 7.5, 6.2, 7.2];
 export function monsterGold(stage, isBoss) {
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
@@ -221,7 +228,7 @@ export function autoRate(autoLv) { return autoLv <= 0 ? 0 : 1 + 0.21 * (autoLv -
 // protect: max = tickets HELD at once; others: max = purchases.
 export const SHOP = [
   { id: 'protect', name: '파괴 방지권', desc: '파괴될 때 1회 막아 줍니다 (상점 구매는 5장 보유까지)',
-    cost: (n) => Math.round(5 * Math.pow(1.08, n)), max: 5 },
+    cost: (n) => Math.round(5 * Math.pow(1.05, n)), max: 5 },
   { id: 'atk', name: '날카로움', desc: '공격력 +25%', gain: 0.25,
     cost: (n) => Math.round(5 * Math.pow(1.35, n)), max: 20 },
   { id: 'gold', name: '황금 손', desc: '골드 획득 +20%', gain: 0.2,
