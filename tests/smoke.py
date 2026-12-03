@@ -3,7 +3,8 @@
 # Uses Playwright with the system Chrome, headless, file:// URL (no server).
 # Writes dist/shot-start.png, shot.png, shot-gacha.png, shot-inventory.png, shot-enhance.png,
 # shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png, shot-shop.png, shot-jackpot.png,
-# shot-1080-shop.png, shot-720-shop.png (+ a few readability shots).
+# shot-1080-shop.png, shot-720-shop.png, shot-ranking*.png, shot-ending-rank.png
+# (+ a few readability shots). The ranking server is mocked with page.route.
 import os, sys, json
 from playwright.sync_api import sync_playwright
 
@@ -46,6 +47,41 @@ def parse_kr(t):
         if t.endswith(u): return float(t[:-1]) * v
     return float(t)
 
+# ---- online ranking mock (Supabase REST). Nothing leaves the machine: every request to
+# the Supabase host is answered here, and the test checks no other host is contacted.
+SUPA = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co'
+SUPA_KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1'
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Expose-Headers': 'Content-Range'}
+RARS = ['common', 'uncommon', 'rare', 'epic', 'unique', 'legend', 'mythic']
+def fake_rows(n=12):
+    rows = [{'nickname': f'대장장이{i + 1}', 'clear_seconds': 1500 + i * 400, 'destroys': i * 3, 'best_level': 25 - i % 7,
+             'best_rarity': RARS[6 - i % 7], 'pulls': 40 + i * 9, 'created_at': '2026-12-03T00:00:00Z'} for i in range(n)]
+    rows[1]['nickname'] = '<img src=x onerror="window.__xss=1">'
+    return rows
+mock = {'get': 'rows', 'post': 201, 'rows': fake_rows(20)}
+posts = []
+def supa_route(route):
+    req = route.request
+    if req.method == 'OPTIONS':
+        return route.fulfill(status=204, headers=CORS)
+    if req.method == 'POST':
+        posts.append({'body': req.post_data_json, 'headers': req.headers})
+        if mock['post'] != 201:
+            return route.fulfill(status=mock['post'], headers=CORS, content_type='application/json',
+                body=json.dumps({'code': '23514', 'message': 'new row for relation "rankings" violates check constraint', 'details': None, 'hint': None}))
+        mock['rows'] = sorted(mock['rows'] + [dict(req.post_data_json, created_at='2026-12-03T01:00:00Z')], key=lambda r: r['clear_seconds'])
+        return route.fulfill(status=201, headers=CORS, body='')
+    if mock['get'] == 'abort':
+        return route.abort('internetdisconnected')
+    if 'clear_seconds=lt.' in req.url:
+        sec = int(req.url.split('clear_seconds=lt.')[1].split('&')[0])
+        n = sum(1 for r in mock['rows'] if r['clear_seconds'] < sec)
+        return route.fulfill(status=200, headers=dict(CORS, **{'Content-Range': f'0-0/{n}'}), content_type='application/json', body='[]')
+    rows = [] if mock['get'] == 'empty' else mock['rows']
+    lim = int(req.url.split('limit=')[1].split('&')[0]) if 'limit=' in req.url else len(rows)
+    return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows[:lim]))
+
 def no_scroll(pg, w, h):
     d = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
     return d['sw'] <= w and d['sh'] <= h, d
@@ -53,9 +89,11 @@ def no_scroll(pg, w, h):
 with sync_playwright() as p:
     br = p.chromium.launch(executable_path='/usr/bin/google-chrome', headless=True)
     ctx = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx.route(SUPA + '/**', supa_route)
     pg = ctx.new_page()
     errs, requests = [], []
-    pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
+    # the browser logs the mocked ranking failures (offline, HTTP 400) as resource errors: expected
+    pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' and not m.text.startswith('Failed to load resource') else None)
     pg.on('pageerror', lambda e: errs.append('pageerror: ' + str(e)))
     pg.on('request', lambda r: requests.append(r.url) if not r.url.startswith(('file:', 'data:', 'blob:')) else None)
 
@@ -67,6 +105,10 @@ with sync_playwright() as p:
     # ---- start: bare hands, one free ticket, onboarding
     ok, d = no_scroll(pg, 1280, 800)
     check(ok, f'no scroll at 1280x800 ({d})')
+    hb = pg.evaluate('''() => { const t = document.querySelector('#top').getBoundingClientRect(), r = document.querySelector('#rankBtn').getBoundingClientRect(),
+        s = document.querySelector('#settingsBtn').getBoundingClientRect(), h = document.querySelector('h1').getBoundingClientRect();
+        return { top: t.right, set: s.right, rank: r.left, h1: h.right, rankTop: r.top, setTop: s.top }; }''')
+    check(hb['set'] <= hb['top'] - 6 and hb['rank'] >= hb['h1'] and hb['rankTop'] == hb['setTop'], f'1280x800: 랭킹/소리/설정 fit in the header row ({hb})')
     cw = pg.evaluate("() => document.querySelector('#view').getBoundingClientRect().width")
     check(cw >= 960, f'canvas at 2x or more ({cw}px)')
     check(S(pg, 'inv.length') == 0 and S(pg, 'equip') is None and S(pg, 'tickets') == 1, 'start: no weapon, 1 ticket')
@@ -440,6 +482,42 @@ with sync_playwright() as p:
     pg.screenshot(path=os.path.join(DIST, 'shot-jackpot.png'))
     pg.click('#tab_enhance')
 
+    # ---- online ranking modal (mocked server)
+    check(not requests, f'no network request before the ranking is opened ({requests[:3]})')
+    pg.click('#rankBtn')
+    pg.wait_for_selector('#rankRows tr', timeout=5000)
+    nrows = pg.locator('#rankRows tr').count()
+    check(nrows == 20, f'ranking modal lists the server rows ({nrows})')
+    first = pg.locator('#rankRows tr').first.inner_text()
+    check('대장장이1' in first and '0:25:00' in first and '+25' in first and '미스틱' in first, f'ranking row: name, h:mm:ss, +N, rarity ({first!r})')
+    hdr = pg.inner_text('#rankTable thead')
+    check(all(h in hdr for h in ['순위', '닉네임', '클리어 시간', '파괴', '최고 강화', '최고 등급', '뽑기']), f'ranking columns ({hdr!r})')
+    second = pg.locator('#rankRows tr').nth(1).locator('td.nick')
+    check(second.inner_text() == '<img src=x onerror="window.__xss=1">' and pg.locator('#rankRows img').count() == 0
+          and not pg.evaluate('() => window.__xss'), 'ranking: nickname shown as text, never as HTML')
+    rar = pg.locator('#rankRows tr').nth(2).locator('td.rar span')
+    col = rar.evaluate('e => getComputedStyle(e).color')
+    check(rar.inner_text() == '유니크' and col == 'rgb(255, 216, 74)', f'rarity name in its colour (유니크 {col})')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'1280x800: no scroll with the ranking open ({d})')
+    bb = pg.locator('.rankCard').bounding_box()
+    check(bb['y'] >= 0 and bb['y'] + bb['height'] <= 800, f'1280x800: ranking card fits ({bb})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ranking.png'))
+    pg.keyboard.press('Escape')
+    check(not pg.is_visible('#rankModal'), 'Escape closes the ranking')
+    mock['get'] = 'abort'
+    pg.click('#rankBtn')
+    pg.wait_for_function("() => document.querySelector('#rankState').classList.contains('bad')", timeout=5000)
+    check('오프라인' in pg.inner_text('#rankState') and pg.locator('#rankRows tr').count() == 0, f'ranking offline: error shown ({pg.inner_text("#rankState")!r})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ranking-error.png'))
+    mock['get'] = 'empty'
+    pg.click('#rankRetry')
+    pg.wait_for_function("() => /아직 등록된 기록이 없어요/.test(document.querySelector('#rankState').textContent)", timeout=5000)
+    check(True, 'ranking empty: empty message after 새로고침')
+    mock['get'] = 'rows'
+    pg.click('#rankModal', position={'x': 5, 'y': 5})
+    check(not pg.is_visible('#rankModal'), 'clicking outside closes the ranking')
+
     # ---- 1920x1080 layout
     pg.set_viewport_size({'width': 1920, 'height': 1080})
     pg.wait_for_timeout(300)
@@ -454,6 +532,12 @@ with sync_playwright() as p:
     ok, d = no_scroll(pg, 1920, 1080)
     check(ok, f'1920x1080 shop tab fits ({d})')
     pg.screenshot(path=os.path.join(DIST, 'shot-1080-shop.png'))
+    pg.click('#rankBtn')
+    pg.wait_for_selector('#rankRows tr', timeout=5000)
+    ok, d = no_scroll(pg, 1920, 1080)
+    check(ok, f'1920x1080: ranking open, no scroll ({d})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ranking-1080.png'))
+    pg.click('#rankClose')
     pg.click('#tab_enhance')
     pg.set_viewport_size({'width': 1280, 'height': 800})
     pg.wait_for_timeout(200)
@@ -467,10 +551,49 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1700)
     check(S(pg, 'cleared') is True and pg.is_visible('#ending'), 'ending overlay after final boss')
     pg.screenshot(path=os.path.join(DIST, 'shot-ending.png'))
+
+    # ---- ending: ranking submit (mocked server)
+    check(S(pg, 'playTime') < 600 and '10분 미만 기록은 등록할 수 없어요' in pg.inner_text('#rankMsg') and pg.is_disabled('#rankSubmit'),
+          f'under 10 min: cannot submit ({pg.inner_text("#rankMsg")!r})')
+    pg.evaluate('() => { const s = window.__game.state; s.playTime = 3723.4; s.stats.destroys = 7; s.stats.pulls = 64; s.bestLv = 19; s.stats.bestRarity = 5; window.__game.showEnding(); }')
+    check(not pg.is_disabled('#rankSubmit') and '1:02:03' in pg.inner_text('#rankMsg'), f'10 min+: form enabled ({pg.inner_text("#rankMsg")!r})')
+    pg.click('#rankSubmit')
+    check(pg.inner_text('#rankMsg') == '닉네임을 입력하세요' and not posts, 'empty nickname: message, nothing sent')
+    pg.fill('#rankName', '   ')
+    pg.click('#rankSubmit')
+    check(pg.inner_text('#rankMsg') == '닉네임을 입력하세요' and not posts, 'blank nickname: message, nothing sent')
+    check(pg.get_attribute('#rankName', 'maxlength') == '12', 'nickname input maxlength 12')
+    mock['post'] = 400
+    pg.fill('#rankName', '  강화왕  ')
+    pg.click('#rankSubmit')
+    pg.wait_for_function("() => document.querySelector('#rankMsg').classList.contains('bad')", timeout=5000)
+    check(len(posts) == 1 and '허용 범위' in pg.inner_text('#rankMsg') and not pg.is_disabled('#rankSubmit') and S(pg, 'rankSubmitted') is False,
+          f'server 400: error shown, retry allowed ({pg.inner_text("#rankMsg")!r})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ending-error.png'))
+    mock['post'] = 201
+    pg.click('#rankSubmit')
+    pg.wait_for_function("() => /위/.test(document.querySelector('#rankMsg').textContent) && !document.querySelector('#rankMsg').classList.contains('busy')", timeout=5000)
+    msg = pg.inner_text('#rankMsg')
+    check(msg == '등록됐어요! 지금 7위', f'submit: shows the position ({msg!r})')
+    body, hd = posts[-1]['body'], posts[-1]['headers']
+    # stats.bestRarity was set to legend, but a mythic from the forced pulls is still held
+    check(body == {'nickname': '강화왕', 'clear_seconds': 3723, 'destroys': 7, 'best_level': 19, 'best_rarity': 'mythic', 'pulls': 64},
+          f'submit: record sent ({body})')
+    check(hd.get('apikey') == SUPA_KEY and 'authorization' not in hd and hd.get('prefer') == 'return=minimal', f'submit: apikey header only ({hd})')
+    check(S(pg, 'rankSubmitted') is True and pg.is_disabled('#rankSubmit') and pg.is_disabled('#rankName'), 'submit: no second submit for this run')
+    check('"rankSubmitted":true' in pg.evaluate("() => localStorage.getItem('swordforge.v2')"), 'submit: saved')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ending-rank.png'))
+    pg.click('#endRank')
+    pg.wait_for_selector('#rankRows tr.me', timeout=5000)
+    me = pg.locator('#rankRows tr.me').inner_text()
+    check('강화왕' in me and me.startswith('7'), f'ranking from the ending highlights my row ({me!r})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ranking-me.png'))
+    pg.click('#rankClose')
+    check(pg.is_visible('#ending'), 'closing the ranking returns to the ending')
     pg.click('#restartBtn')
     pg.wait_for_timeout(200)
     check(not pg.is_visible('#ending') and S(pg, 'stage') == 1 and S(pg, 'gold') == 0 and S(pg, 'inv.length') == 0
-          and S(pg, 'tickets') == 1 and S(pg, 'cleared') is False, '처음부터 다시 resets the game (bare hands, 1 ticket)')
+          and S(pg, 'tickets') == 1 and S(pg, 'cleared') is False and S(pg, 'rankSubmitted') is False, '처음부터 다시 resets the game (bare hands, 1 ticket)')
 
     # settings reset needs two clicks
     pg.evaluate('() => { window.__game.state.gold = 777; }')
@@ -511,12 +634,21 @@ with sync_playwright() as p:
     nd = pg.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
     check(nd, '720x700: shop tab no horizontal overflow')
     pg.screenshot(path=os.path.join(DIST, 'shot-720-shop.png'), full_page=True)
+    pg.evaluate('() => window.scrollTo(0, 0)')
+    pg.click('#rankBtn')
+    pg.wait_for_selector('#rankRows tr', timeout=5000)
+    rb = pg.evaluate('''() => { const r = document.querySelector('.rankCard').getBoundingClientRect();
+        return { l: r.left, r: r.right, t: r.top, b: r.bottom, iw: innerWidth, ih: innerHeight, sw: document.documentElement.scrollWidth }; }''')
+    check(rb['l'] >= 0 and rb['r'] <= rb['iw'] and rb['t'] >= 0 and rb['b'] <= rb['ih'] and rb['sw'] <= rb['iw'], f'720x700: ranking card inside the viewport ({rb})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-ranking-720.png'))
+    pg.click('#rankClose')
     pg.set_viewport_size({'width': 1280, 'height': 800})
     pg.wait_for_timeout(200)
     ok, d = no_scroll(pg, 1280, 800)
     check(ok, f'back to 1280x800: no scroll ({d})')
 
-    check(not requests, f'no network requests ({requests[:3]})')
+    others = [u for u in requests if not u.startswith(SUPA + '/rest/v1/rankings')]
+    check(requests and not others, f'network: only the ranking API ({len(requests)} requests, others {others[:3]})')
     check(not errs, f'no console/page errors ({errs[:5]})')
 
     # ---- storage that throws: a persistent notice, and the game still runs
@@ -539,6 +671,16 @@ with sync_playwright() as p:
     pg2.screenshot(path=os.path.join(DIST, 'shot-nosave.png'))
     check(not errs2, f'storage blocked: no page errors ({errs2[:5]})')
     ctx2.close()
+
+    # ---- play.html#ranking opens the ranking at once
+    ctx4 = br.new_context(viewport={'width': 1280, 'height': 800})
+    mock['get'] = 'rows'
+    ctx4.route(SUPA + '/**', supa_route)
+    pg4 = ctx4.new_page()
+    pg4.goto('file://' + PAGE + '#ranking')
+    pg4.wait_for_selector('#rankRows tr', timeout=5000)
+    check(pg4.is_visible('#rankModal'), 'play.html#ranking opens the ranking')
+    ctx4.close()
     br.close()
 
 print(f'\n{len(fails)} failed')

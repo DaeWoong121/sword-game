@@ -14,8 +14,9 @@ export function newState() {
     goldShop: { hand: 0, pouch: 0, merchant: 0 },
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
     autoAdvance: true, playTime: 0,
-    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0 },
-    cleared: false, version: 2,
+    // bestRarity: highest rarity rank (0 common .. 6 mythic) ever pulled or held, -1 = none yet
+    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0, bestRarity: -1 },
+    cleared: false, rankSubmitted: false, version: 2,
   };
 }
 

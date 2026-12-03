@@ -1,5 +1,5 @@
 import { newState, autoEquipBest } from './logic.js';
-import { STAGES, MAX_LV, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv } from './balance.js';
+import { STAGES, MAX_LV, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv, RARITIES } from './balance.js';
 
 export const SAVE_KEY = 'swordforge.v2';
 const SAVE_GS_HAND_MAX = 1000;
@@ -62,6 +62,9 @@ export function deserialize(str) {
   if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  // Best rarity ever pulled (rank -1..6). Older saves without the field start from the inventory.
+  if (isObj(d.stats) && isNum(d.stats.bestRarity)) out.stats.bestRarity = clampInt(out.stats.bestRarity, -1, RARITIES.length - 1);
+  else out.stats.bestRarity = Math.max(-1, ...out.inv.map((it) => RARITIES.findIndex((r) => r.id === weaponById(it.id).rarity)));
   // Gold shop levels: integers >= 0, at most the item's max (hand has none: SAVE_GS_HAND_MAX).
   for (const it of GOLD_SHOP) {
     const v = out.goldShop[it.id];

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const ORDER = ['balance', 'format', 'rng', 'logic', 'gacha', 'save', 'sprites', 'render', 'audio', 'ui', 'main'];
+export const ORDER = ['balance', 'format', 'rng', 'logic', 'gacha', 'save', 'ranking', 'sprites', 'render', 'audio', 'ui', 'main'];
 
 // Remove import/export syntax from one module's source; declarations stay.
 export function stripModule(src, file = '?') {

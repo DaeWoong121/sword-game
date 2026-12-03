@@ -1,0 +1,156 @@
+// Online ranking (Supabase REST, table public.rankings): pure rules for the
+// record and the nickname (tested in node) plus fetch wrappers with a timeout.
+// The publishable key is public by design: the table only allows select/insert (RLS).
+// Top-level names are prefixed rank / RANK because the build concatenates every module.
+import { RARITIES, MAX_LV, weaponById } from './balance.js';
+
+export const RANK_URL = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co';
+export const RANK_KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1';
+export const RANK_TIMEOUT_MS = 8000;
+export const RANK_TOP = 20;
+export const RANK_MIN_SECONDS = 600;   // table check: clear_seconds 600..36000
+export const RANK_MAX_SECONDS = 36000;
+export const RANK_NICK_MAX = 12;
+const RANK_COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at';
+
+const rankClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
+
+// Highest rarity rank (0..6) ever pulled or held now; -1 if the player never had a weapon.
+export function rankBestRarity(state) {
+  let best = state.stats && Number.isFinite(state.stats.bestRarity) ? state.stats.bestRarity : -1;
+  for (const it of state.inv || []) {
+    const w = weaponById(it.id);
+    if (w) best = Math.max(best, RARITIES.findIndex((r) => r.id === w.rarity));
+  }
+  return Math.min(best, RARITIES.length - 1);
+}
+
+// One row for public.rankings (no id / created_at). Counts are clamped to the table's
+// ranges; clear_seconds is not (see rankRecordProblem).
+export function rankRecordFromState(state, nickname) {
+  const st = state.stats || {};
+  return {
+    nickname: String(nickname),
+    clear_seconds: Math.round(Number(state.playTime) || 0),
+    destroys: rankClamp(st.destroys, 0, 999),
+    best_level: rankClamp(state.bestLv, 0, MAX_LV),
+    best_rarity: RARITIES[Math.max(0, rankBestRarity(state))].id,
+    pulls: rankClamp(st.pulls, 0, 100000),
+  };
+}
+
+// Why this clear time cannot be submitted (null = fine).
+export function rankTimeProblem(seconds) {
+  if (!(seconds >= RANK_MIN_SECONDS)) return '10분 미만 기록은 등록할 수 없어요';
+  if (seconds > RANK_MAX_SECONDS) return '10시간이 넘는 기록은 등록할 수 없어요';
+  return null;
+}
+
+// Control characters, plus zero-width / bidi marks that would make names look alike.
+const RANK_BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+export function validateNickname(s) {
+  const value = String(s == null ? '' : s).trim();
+  if (!value) return { ok: false, reason: '닉네임을 입력하세요' };
+  if (RANK_BAD_CHARS.test(value)) return { ok: false, reason: '닉네임에 쓸 수 없는 문자가 있어요' };
+  if ([...value].length > RANK_NICK_MAX) return { ok: false, reason: `닉네임은 ${RANK_NICK_MAX}자까지예요` };
+  return { ok: true, value };
+}
+
+// fetch with a timeout; never throws: { res } or { error } (friendly Korean text).
+async function rankFetch(path, init, timeoutMs) {
+  const f = globalThis.fetch;
+  if (typeof f !== 'function') return { error: '오프라인 — 이 환경에서는 랭킹을 쓸 수 없어요' };
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false, timer = 0;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => { timedOut = true; if (ctl) ctl.abort(); resolve(null); }, timeoutMs);
+  });
+  try {
+    const req = f(RANK_URL + path, Object.assign({}, init, ctl ? { signal: ctl.signal } : {}));
+    const res = await Promise.race([req, timeout]);
+    if (timedOut || !res) return { error: '서버 응답이 없어요 (시간 초과) — 잠시 후 다시 시도하세요' };
+    return { res };
+  } catch {
+    if (timedOut) return { error: '서버 응답이 없어요 (시간 초과) — 잠시 후 다시 시도하세요' };
+    return { error: '오프라인이거나 서버에 연결할 수 없어요' };
+  } finally { clearTimeout(timer); }
+}
+
+// Friendly text for a non-2xx response (Supabase errors are JSON: { code, message, ... }).
+async function rankHttpError(res) {
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  const code = body && typeof body.code === 'string' ? body.code : '';
+  if (code === '23514' || code === '22001') return '기록이 허용 범위를 벗어나 등록할 수 없어요';
+  if (res.status === 401 || res.status === 403) return `서버 오류 (${res.status}) — 접근이 거부됐어요`;
+  if (res.status === 429) return '요청이 너무 많아요 — 잠시 후 다시 시도하세요';
+  return `서버 오류 (${res.status}) — 잠시 후 다시 시도하세요`;
+}
+
+const rankHeaders = (extra) => Object.assign({ apikey: RANK_KEY }, extra);
+
+export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const { res, error } = await rankFetch('/rest/v1/rankings', {
+    method: 'POST',
+    headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+    body: JSON.stringify(record),
+  }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
+  return { ok: true };
+}
+
+// Keep only well-formed rows (the server is trusted, but the UI never assumes shape).
+function rankCleanRow(r) {
+  if (!r || typeof r !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return {
+    nickname: String(r.nickname == null ? '' : r.nickname),
+    clear_seconds: n(r.clear_seconds), destroys: n(r.destroys), best_level: n(r.best_level),
+    best_rarity: String(r.best_rarity == null ? '' : r.best_rarity), pulls: n(r.pulls),
+    created_at: r.created_at == null ? '' : String(r.created_at),
+  };
+}
+
+export async function fetchRankings({ limit = RANK_TOP, timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const q = `?select=${RANK_COLS}&order=clear_seconds.asc,created_at.asc&limit=${rankClamp(limit, 1, 100)}`;
+  const { res, error } = await rankFetch('/rest/v1/rankings' + q, { method: 'GET', headers: rankHeaders() }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
+  let data;
+  try { data = await res.json(); } catch { return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' }; }
+  if (!Array.isArray(data)) return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' };
+  return { ok: true, rows: data.map(rankCleanRow).filter(Boolean) };
+}
+
+// Position of a clear time: 1 + the number of strictly faster records. Uses the
+// exact count (Content-Range); if that header is unreadable, the TOP list (null =
+// outside it).
+export async function fetchRankPosition(seconds, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const sec = Math.round(Number(seconds) || 0);
+  const { res, error } = await rankFetch(`/rest/v1/rankings?select=clear_seconds&clear_seconds=lt.${sec}&limit=1`,
+    { method: 'GET', headers: rankHeaders({ Prefer: 'count=exact' }) }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
+  const m = /\/(\d+)\s*$/.exec((res.headers && res.headers.get && res.headers.get('content-range')) || '');
+  if (m) return { ok: true, position: Number(m[1]) + 1 };
+  const top = await fetchRankings({ timeoutMs });
+  if (!top.ok) return top;
+  return { ok: true, position: rankPositionInRows(top.rows, sec, RANK_TOP) };
+}
+
+// 1 + rows strictly faster than `seconds`, or null when the list is full and all are faster.
+export function rankPositionInRows(rows, seconds, top = RANK_TOP) {
+  const faster = rows.filter((r) => r.clear_seconds < seconds).length;
+  return faster < rows.length || rows.length < top ? faster + 1 : null;
+}
+
+// 3723 -> '1:02:03'
+export function rankFormatTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// Rarity of a row ({ name, color, id } of RARITIES), or null if unknown.
+export function rankRarity(id) { return RARITIES.find((r) => r.id === id) || null; }

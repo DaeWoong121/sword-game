@@ -67,6 +67,9 @@ h1 { margin: 0; font-size: 19px; font-weight: 900; letter-spacing: -.02em; color
   text-shadow: 2px 2px 0 #6a2a0a, 0 0 12px rgba(255,138,42,.45); white-space: nowrap; }
 h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; color: var(--ember); text-shadow: none; margin-top: 1px; }
 .titleRow .sp { flex: 1; }
+/* header buttons: 랭킹 / 소리 / 설정 share the row with the title */
+.titleRow { gap: 5px; }
+.titleRow .btn.ghost { padding: 6px 7px; }
 .res { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
 .resBox { display: flex; align-items: center; gap: 8px; background: #120d14; padding: 6px 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; min-width: 0; }
 .resBox .num { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -268,7 +271,7 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #advBtn b { display: block; font: 800 13px var(--mono); }
 #stageSub.ready { color: #ff8a7a; font-weight: 800; }
 
-@media (max-width: 1500px) { .resBox .lbl { display: none; } }
+@media (max-width: 1500px) { .resBox .lbl { display: none; } h1 { font-size: 17px; } h1 small { letter-spacing: .2em; } }
 
 /* narrow screens: canvas above the panels, page scrolls vertically */
 body.narrow, html:has(body.narrow) { height: auto; overflow-x: hidden; overflow-y: auto; }
@@ -296,6 +299,44 @@ body.narrow .tabPanel { overflow: visible; }
 .endStats b { font: 700 20px var(--mono); color: var(--gold); }
 .endBtns { display: flex; gap: 10px; justify-content: center; }
 .endBtns .btn { font-size: 16px; padding: 10px 18px; }
+.endBtns .btn.ghost { font-size: 14px; padding: 10px 14px; }
+/* ranking: submit form on the ending card */
+.rankForm { margin: -4px 0 16px; padding: 10px 12px; background: #120d14; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rankRow { display: flex; gap: 8px; }
+.rankRow input { flex: 1; min-width: 0; font: 700 15px var(--ui); color: var(--text); background: #0b080c; border: 0; padding: 8px 10px;
+  box-shadow: inset 0 0 0 2px var(--edge-hi); outline: none; user-select: text; -webkit-user-select: text; }
+.rankRow input:focus { box-shadow: inset 0 0 0 2px var(--ember); }
+.rankRow input:disabled { color: var(--dim); box-shadow: inset 0 0 0 2px #2a2029; }
+.rankRow input::placeholder { color: var(--faint); }
+.rankRow .btn { flex: none; }
+.rankMsg { margin-top: 7px; min-height: 18px; font-size: 13px; font-weight: 700; color: var(--dim); word-break: keep-all; }
+.rankMsg.ok { color: var(--ok); } .rankMsg.bad { color: var(--bad); } .rankMsg.busy { color: var(--cyan); }
+/* ranking: TOP 20 modal */
+#rankModal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 30; padding: 16px;
+  background: rgba(5, 3, 6, .82); }
+#rankModal.show { display: flex; }
+.rankCard { width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px 18px 14px; }
+.rankCard .cardTitle { font-size: 14px; }
+.rankBody { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.rankTable { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.rankTable th { position: sticky; top: 0; background: var(--panel2); font-size: 11px; font-weight: 700; color: var(--dim); padding: 4px 8px 6px; text-align: right; }
+.rankTable td { padding: 0 8px; height: 26px; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; border-top: 2px solid #241c28; }
+.rankTable th.l, .rankTable td.nick { text-align: left; }
+.rankTable td.nick { font-family: var(--ui); font-weight: 800; color: #ffe6c0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.rankTable td.pos { color: var(--dim); font-weight: 800; }
+.rankTable tr.p1 td.pos { color: #ffd84a; } .rankTable tr.p2 td.pos { color: #d8e0f0; } .rankTable tr.p3 td.pos { color: #e09a5a; }
+.rankTable td.time { color: var(--gold); }
+.rankTable td.des { color: #ff8a7a; }
+.rankTable td.rar { font-family: var(--ui); font-weight: 800; }
+.rankTable tr.me td { background: rgba(255, 138, 42, .14); }
+.rankTable tbody tr:hover td { background: rgba(255, 255, 255, .04); }
+.rankTable.empty thead { visibility: hidden; }
+.rankState { display: none; padding: 28px 10px; text-align: center; font-size: 14px; font-weight: 700; color: var(--dim); word-break: keep-all; }
+.rankState.show { display: block; }
+.rankState.bad { color: var(--bad); }
+.rankBtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.rankBtns .btn { font-size: 14px; padding: 8px 16px; }
+.rankBtns .btn.ghost { padding: 8px 12px; }
 </style>
 </head>
 <body>
@@ -333,6 +374,7 @@ body.narrow .tabPanel { overflow: visible; }
       <div class="titleRow">
         <h1>검 강화 대장간<small>SWORD · FORGE</small></h1>
         <span class="sp"></span>
+        <button id="rankBtn" class="btn ghost" title="온라인 랭킹 TOP 20">랭킹</button>
         <button id="soundBtn" class="btn ghost" title="효과음">소리 OFF</button>
         <button id="settingsBtn" class="btn ghost" title="설정">설정</button>
       </div>
@@ -445,9 +487,34 @@ body.narrow .tabPanel { overflow: visible; }
       <div><span>뽑기 횟수</span><b id="endPulls">0</b></div>
       <div><span>레전드 이상</span><b id="endLegends">0</b></div>
     </div>
+    <div id="rankForm" class="rankForm">
+      <div class="rankRow">
+        <input id="rankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="랭킹에 올릴 닉네임">
+        <button id="rankSubmit" class="btn">랭킹 등록</button>
+      </div>
+      <div id="rankMsg" class="rankMsg" role="status" aria-live="polite">클리어 시간으로 순위를 겨뤄요</div>
+    </div>
     <div class="endBtns">
       <button id="restartBtn" class="btn">처음부터 다시</button>
+      <button id="endRank" class="btn ghost">랭킹 보기</button>
       <button id="endClose" class="btn ghost">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div id="rankModal" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
+  <div class="panel rankCard">
+    <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r">클리어 시간이 빠른 순</span></div>
+    <div id="rankBody" class="rankBody">
+      <table id="rankTable" class="rankTable">
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th>최고 등급</th><th>뽑기</th></tr></thead>
+        <tbody id="rankRows"></tbody>
+      </table>
+      <div id="rankState" class="rankState"></div>
+    </div>
+    <div class="rankBtns">
+      <button id="rankRetry" class="btn ghost">새로고침</button>
+      <button id="rankClose" class="btn">닫기</button>
     </div>
   </div>
 </div>

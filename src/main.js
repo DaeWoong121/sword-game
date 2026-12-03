@@ -8,6 +8,8 @@ import { newState, equipped, weaponPower, autoEquipBest, tryEnhance, effectiveOd
   buyGoldShop, spawnMonster } from './logic.js';
 import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm } from './gacha.js';
 import { SAVE_KEY, saveToStorage, loadFromStorage } from './save.js';
+import { rankRecordFromState, validateNickname, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
+  rankFormatTime, rankRarity } from './ranking.js';
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
 import { createAudio } from './audio.js';
 import { uiSpriteSize, uiSortInv, uiBatchList, uiJosa, uiTraitLines, uiRatePct, uiRevealSchedule, uiSpriteURL, uiRankOf, uiRarityOf,
@@ -425,11 +427,109 @@ function main_boot() {
     text($('endDes'), formatNum(state.stats.destroys));
     text($('endPulls'), formatNum(state.stats.pulls));
     text($('endLegends'), formatNum(state.stats.legends));
+    rankFormRefresh();
     $('ending').classList.add('show');
   }
   const hideEnding = () => $('ending').classList.remove('show');
   $('restartBtn').addEventListener('click', () => reset());
   $('endClose').addEventListener('click', hideEnding);
+  $('endRank').addEventListener('click', () => rankOpen());
+
+  // ---- online ranking: the TOP 20 modal (header 랭킹 button) and the ending's
+  // submit form. Text from the server is only ever set with textContent.
+  let rankReq = 0, rankMine = null, rankBusy = false, rankDoneMsg = null;
+  const rankShown = () => $('rankModal').classList.contains('show');
+  function rankState(msg, bad = false) {
+    const el = $('rankState');
+    el.textContent = msg;
+    el.classList.toggle('show', !!msg);
+    el.classList.toggle('bad', bad);
+    $('rankTable').classList.toggle('empty', !!msg);
+  }
+  function rankRender(rows) {
+    const tb = $('rankRows');
+    tb.replaceChildren();
+    rows.forEach((r, i) => {
+      const tr = document.createElement('tr');
+      if (i < 3) tr.className = 'p' + (i + 1);
+      if (rankMine && r.nickname === rankMine.nickname && r.clear_seconds === rankMine.clear_seconds) tr.classList.add('me');
+      const td = (c, t) => { const e = document.createElement('td'); e.className = c; e.textContent = t; tr.appendChild(e); return e; };
+      td('pos', String(i + 1));
+      td('nick', r.nickname).title = r.nickname;
+      td('time', rankFormatTime(r.clear_seconds));
+      td('des', formatNum(r.destroys));
+      td('lv', '+' + r.best_level);
+      const R = rankRarity(r.best_rarity), rar = document.createElement('span'); // span: the row tint must not hide the rainbow
+      rar.textContent = R ? R.name : r.best_rarity;
+      if (R && R.id === 'mythic') rar.className = 'rainbow';
+      else rar.style.color = R ? R.color : 'var(--dim)';
+      td('rar', '').appendChild(rar);
+      td('pulls', formatNum(r.pulls));
+      tb.appendChild(tr);
+    });
+  }
+  async function rankLoad() {
+    const id = ++rankReq;
+    $('rankRows').replaceChildren();
+    rankState('랭킹을 불러오는 중…');
+    $('rankRetry').disabled = true;
+    const r = await fetchRankings();
+    if (id !== rankReq || !rankShown()) return;
+    $('rankRetry').disabled = false;
+    if (!r.ok) rankState(r.error, true);
+    else if (!r.rows.length) rankState('아직 등록된 기록이 없어요 — 첫 번째 전설이 되어 보세요!');
+    else { rankState(''); rankRender(r.rows); }
+  }
+  function rankOpen() {
+    toggleMenu(false);
+    $('rankModal').classList.add('show');
+    $('rankClose').focus();
+    rankLoad();
+  }
+  function rankClose() { rankReq++; $('rankModal').classList.remove('show'); }
+  $('rankBtn').addEventListener('click', (e) => { e.stopPropagation(); rankOpen(); });
+  $('rankClose').addEventListener('click', rankClose);
+  $('rankRetry').addEventListener('click', rankLoad);
+  $('rankModal').addEventListener('click', (e) => { if (e.target === $('rankModal')) rankClose(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rankShown()) rankClose(); });
+
+  function rankMsg(msg, kind = '') { const el = $('rankMsg'); el.textContent = msg; el.className = 'rankMsg ' + kind; }
+  function rankFormRefresh() {
+    const sec = Math.round(state.playTime), problem = rankTimeProblem(sec), done = !!state.rankSubmitted;
+    $('rankName').disabled = done || !!problem || rankBusy;
+    $('rankSubmit').disabled = done || !!problem || rankBusy;
+    if (rankBusy) return;
+    if (done) rankMsg(rankDoneMsg || '이번 기록은 랭킹에 등록했어요', 'ok');
+    else if (problem) rankMsg(problem, 'bad');
+    else rankMsg(`클리어 시간 ${rankFormatTime(sec)} · 닉네임을 적고 랭킹에 등록하세요`);
+  }
+  async function rankSubmitRun() {
+    if (rankBusy || state.rankSubmitted || !state.cleared) return;
+    const problem = rankTimeProblem(Math.round(state.playTime));
+    if (problem) { rankMsg(problem, 'bad'); return; }
+    const v = validateNickname($('rankName').value);
+    if (!v.ok) { rankMsg(v.reason, 'bad'); $('rankName').focus(); return; }
+    $('rankName').value = v.value;
+    const record = rankRecordFromState(state, v.value), run = state;
+    rankBusy = true;
+    rankFormRefresh();
+    rankMsg('등록하는 중…', 'busy');
+    const r = await submitRanking(record);
+    if (state !== run) return; // the game was reset meanwhile
+    if (!r.ok) { rankBusy = false; rankFormRefresh(); rankMsg(r.error, 'bad'); return; }
+    state.rankSubmitted = true;
+    rankMine = record;
+    save();
+    rankMsg('등록됐어요! 순위 확인 중…', 'ok');
+    const p = await fetchRankPosition(record.clear_seconds);
+    if (state !== run) return;
+    rankBusy = false;
+    rankDoneMsg = !p.ok ? '등록됐어요! (순위는 랭킹 보기에서 확인하세요)'
+      : p.position ? `등록됐어요! 지금 ${p.position}위` : '등록됐어요! (TOP 20 밖)';
+    rankFormRefresh();
+  }
+  $('rankSubmit').addEventListener('click', rankSubmitRun);
+  $('rankName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rankSubmitRun(); } });
 
   function reset() {
     try { localStorage.removeItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
@@ -443,6 +543,7 @@ function main_boot() {
     gachaPending = false; gachaRun = null;
     newUids.clear(); selUid = null; disarmSell(); disarmBatch();
     notes.gachaMsg = null; notes.invMsg = null;
+    rankBusy = false; rankDoneMsg = null; $('rankName').value = '';
     hideEnding();
     save();
     setMsg('맨손으로 다시 시작!', 'c-dim');
@@ -817,6 +918,7 @@ function main_boot() {
     save,
     reset,
     setTab,
+    showEnding,
     fx, // for the smoke test (banner and gacha checks)
     // Test hook (smoke test only): kill the current normal monster with a forced
     // 행운의 주머니 jackpot (through the real kill logic), so the fx can be checked.
@@ -851,6 +953,7 @@ function main_boot() {
   setTab(!equipped(state) && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
   update();
   if (state.cleared) showEnding();
+  if (location.hash === '#ranking') rankOpen(); // landing page: 게임에서 전체 랭킹 보기
   if (document.visibilityState !== 'hidden') start();
 }
 

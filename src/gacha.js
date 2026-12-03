@@ -49,6 +49,7 @@ export function pull(state, n, rng) {
     const item = { uid: state.nextUid++, id: w.id, lv: 0 };
     state.inv.push(item);
     state.stats.pulls++;
+    if (!(state.stats.bestRarity >= rankOf(rid))) state.stats.bestRarity = rankOf(rid);
     if (rankOf(rid) >= rankOf('legend')) state.stats.legends++; // legend+
     return item;
   });

@@ -67,6 +67,9 @@ h1 { margin: 0; font-size: 19px; font-weight: 900; letter-spacing: -.02em; color
   text-shadow: 2px 2px 0 #6a2a0a, 0 0 12px rgba(255,138,42,.45); white-space: nowrap; }
 h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; color: var(--ember); text-shadow: none; margin-top: 1px; }
 .titleRow .sp { flex: 1; }
+/* header buttons: 랭킹 / 소리 / 설정 share the row with the title */
+.titleRow { gap: 5px; }
+.titleRow .btn.ghost { padding: 6px 7px; }
 .res { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
 .resBox { display: flex; align-items: center; gap: 8px; background: #120d14; padding: 6px 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; min-width: 0; }
 .resBox .num { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -268,7 +271,7 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #advBtn b { display: block; font: 800 13px var(--mono); }
 #stageSub.ready { color: #ff8a7a; font-weight: 800; }
 
-@media (max-width: 1500px) { .resBox .lbl { display: none; } }
+@media (max-width: 1500px) { .resBox .lbl { display: none; } h1 { font-size: 17px; } h1 small { letter-spacing: .2em; } }
 
 /* narrow screens: canvas above the panels, page scrolls vertically */
 body.narrow, html:has(body.narrow) { height: auto; overflow-x: hidden; overflow-y: auto; }
@@ -296,6 +299,44 @@ body.narrow .tabPanel { overflow: visible; }
 .endStats b { font: 700 20px var(--mono); color: var(--gold); }
 .endBtns { display: flex; gap: 10px; justify-content: center; }
 .endBtns .btn { font-size: 16px; padding: 10px 18px; }
+.endBtns .btn.ghost { font-size: 14px; padding: 10px 14px; }
+/* ranking: submit form on the ending card */
+.rankForm { margin: -4px 0 16px; padding: 10px 12px; background: #120d14; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rankRow { display: flex; gap: 8px; }
+.rankRow input { flex: 1; min-width: 0; font: 700 15px var(--ui); color: var(--text); background: #0b080c; border: 0; padding: 8px 10px;
+  box-shadow: inset 0 0 0 2px var(--edge-hi); outline: none; user-select: text; -webkit-user-select: text; }
+.rankRow input:focus { box-shadow: inset 0 0 0 2px var(--ember); }
+.rankRow input:disabled { color: var(--dim); box-shadow: inset 0 0 0 2px #2a2029; }
+.rankRow input::placeholder { color: var(--faint); }
+.rankRow .btn { flex: none; }
+.rankMsg { margin-top: 7px; min-height: 18px; font-size: 13px; font-weight: 700; color: var(--dim); word-break: keep-all; }
+.rankMsg.ok { color: var(--ok); } .rankMsg.bad { color: var(--bad); } .rankMsg.busy { color: var(--cyan); }
+/* ranking: TOP 20 modal */
+#rankModal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 30; padding: 16px;
+  background: rgba(5, 3, 6, .82); }
+#rankModal.show { display: flex; }
+.rankCard { width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px 18px 14px; }
+.rankCard .cardTitle { font-size: 14px; }
+.rankBody { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.rankTable { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.rankTable th { position: sticky; top: 0; background: var(--panel2); font-size: 11px; font-weight: 700; color: var(--dim); padding: 4px 8px 6px; text-align: right; }
+.rankTable td { padding: 0 8px; height: 26px; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; border-top: 2px solid #241c28; }
+.rankTable th.l, .rankTable td.nick { text-align: left; }
+.rankTable td.nick { font-family: var(--ui); font-weight: 800; color: #ffe6c0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.rankTable td.pos { color: var(--dim); font-weight: 800; }
+.rankTable tr.p1 td.pos { color: #ffd84a; } .rankTable tr.p2 td.pos { color: #d8e0f0; } .rankTable tr.p3 td.pos { color: #e09a5a; }
+.rankTable td.time { color: var(--gold); }
+.rankTable td.des { color: #ff8a7a; }
+.rankTable td.rar { font-family: var(--ui); font-weight: 800; }
+.rankTable tr.me td { background: rgba(255, 138, 42, .14); }
+.rankTable tbody tr:hover td { background: rgba(255, 255, 255, .04); }
+.rankTable.empty thead { visibility: hidden; }
+.rankState { display: none; padding: 28px 10px; text-align: center; font-size: 14px; font-weight: 700; color: var(--dim); word-break: keep-all; }
+.rankState.show { display: block; }
+.rankState.bad { color: var(--bad); }
+.rankBtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.rankBtns .btn { font-size: 14px; padding: 8px 16px; }
+.rankBtns .btn.ghost { padding: 8px 12px; }
 </style>
 </head>
 <body>
@@ -333,6 +374,7 @@ body.narrow .tabPanel { overflow: visible; }
       <div class="titleRow">
         <h1>검 강화 대장간<small>SWORD · FORGE</small></h1>
         <span class="sp"></span>
+        <button id="rankBtn" class="btn ghost" title="온라인 랭킹 TOP 20">랭킹</button>
         <button id="soundBtn" class="btn ghost" title="효과음">소리 OFF</button>
         <button id="settingsBtn" class="btn ghost" title="설정">설정</button>
       </div>
@@ -445,9 +487,34 @@ body.narrow .tabPanel { overflow: visible; }
       <div><span>뽑기 횟수</span><b id="endPulls">0</b></div>
       <div><span>레전드 이상</span><b id="endLegends">0</b></div>
     </div>
+    <div id="rankForm" class="rankForm">
+      <div class="rankRow">
+        <input id="rankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="랭킹에 올릴 닉네임">
+        <button id="rankSubmit" class="btn">랭킹 등록</button>
+      </div>
+      <div id="rankMsg" class="rankMsg" role="status" aria-live="polite">클리어 시간으로 순위를 겨뤄요</div>
+    </div>
     <div class="endBtns">
       <button id="restartBtn" class="btn">처음부터 다시</button>
+      <button id="endRank" class="btn ghost">랭킹 보기</button>
       <button id="endClose" class="btn ghost">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div id="rankModal" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
+  <div class="panel rankCard">
+    <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r">클리어 시간이 빠른 순</span></div>
+    <div id="rankBody" class="rankBody">
+      <table id="rankTable" class="rankTable">
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th>최고 등급</th><th>뽑기</th></tr></thead>
+        <tbody id="rankRows"></tbody>
+      </table>
+      <div id="rankState" class="rankState"></div>
+    </div>
+    <div class="rankBtns">
+      <button id="rankRetry" class="btn ghost">새로고침</button>
+      <button id="rankClose" class="btn">닫기</button>
     </div>
   </div>
 </div>
@@ -721,8 +788,9 @@ function newState() {
     goldShop: { hand: 0, pouch: 0, merchant: 0 },
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
     autoAdvance: true, playTime: 0,
-    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0 },
-    cleared: false, version: 2,
+    // bestRarity: highest rarity rank (0 common .. 6 mythic) ever pulled or held, -1 = none yet
+    stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0, bestRarity: -1 },
+    cleared: false, rankSubmitted: false, version: 2,
   };
 }
 
@@ -1040,6 +1108,7 @@ function pull(state, n, rng) {
     const item = { uid: state.nextUid++, id: w.id, lv: 0 };
     state.inv.push(item);
     state.stats.pulls++;
+    if (!(state.stats.bestRarity >= rankOf(rid))) state.stats.bestRarity = rankOf(rid);
     if (rankOf(rid) >= rankOf('legend')) state.stats.legends++; // legend+
     return item;
   });
@@ -1162,6 +1231,9 @@ function deserialize(str) {
   if (out.equip == null && out.inv.length) autoEquipBest(out);
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  // Best rarity ever pulled (rank -1..6). Older saves without the field start from the inventory.
+  if (isObj(d.stats) && isNum(d.stats.bestRarity)) out.stats.bestRarity = clampInt(out.stats.bestRarity, -1, RARITIES.length - 1);
+  else out.stats.bestRarity = Math.max(-1, ...out.inv.map((it) => RARITIES.findIndex((r) => r.id === weaponById(it.id).rarity)));
   // Gold shop levels: integers >= 0, at most the item's max (hand has none: SAVE_GS_HAND_MAX).
   for (const it of GOLD_SHOP) {
     const v = out.goldShop[it.id];
@@ -1182,6 +1254,164 @@ function loadFromStorage() {
     return raw == null ? newState() : deserialize(raw);
   } catch { return newState(); }
 }
+
+// ---- ranking.js ----
+// Online ranking (Supabase REST, table public.rankings): pure rules for the
+// record and the nickname (tested in node) plus fetch wrappers with a timeout.
+// The publishable key is public by design: the table only allows select/insert (RLS).
+// Top-level names are prefixed rank / RANK because the build concatenates every module.
+
+
+const RANK_URL = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co';
+const RANK_KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1';
+const RANK_TIMEOUT_MS = 8000;
+const RANK_TOP = 20;
+const RANK_MIN_SECONDS = 600;   // table check: clear_seconds 600..36000
+const RANK_MAX_SECONDS = 36000;
+const RANK_NICK_MAX = 12;
+const RANK_COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at';
+
+const rankClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
+
+// Highest rarity rank (0..6) ever pulled or held now; -1 if the player never had a weapon.
+function rankBestRarity(state) {
+  let best = state.stats && Number.isFinite(state.stats.bestRarity) ? state.stats.bestRarity : -1;
+  for (const it of state.inv || []) {
+    const w = weaponById(it.id);
+    if (w) best = Math.max(best, RARITIES.findIndex((r) => r.id === w.rarity));
+  }
+  return Math.min(best, RARITIES.length - 1);
+}
+
+// One row for public.rankings (no id / created_at). Counts are clamped to the table's
+// ranges; clear_seconds is not (see rankRecordProblem).
+function rankRecordFromState(state, nickname) {
+  const st = state.stats || {};
+  return {
+    nickname: String(nickname),
+    clear_seconds: Math.round(Number(state.playTime) || 0),
+    destroys: rankClamp(st.destroys, 0, 999),
+    best_level: rankClamp(state.bestLv, 0, MAX_LV),
+    best_rarity: RARITIES[Math.max(0, rankBestRarity(state))].id,
+    pulls: rankClamp(st.pulls, 0, 100000),
+  };
+}
+
+// Why this clear time cannot be submitted (null = fine).
+function rankTimeProblem(seconds) {
+  if (!(seconds >= RANK_MIN_SECONDS)) return '10분 미만 기록은 등록할 수 없어요';
+  if (seconds > RANK_MAX_SECONDS) return '10시간이 넘는 기록은 등록할 수 없어요';
+  return null;
+}
+
+// Control characters, plus zero-width / bidi marks that would make names look alike.
+const RANK_BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+function validateNickname(s) {
+  const value = String(s == null ? '' : s).trim();
+  if (!value) return { ok: false, reason: '닉네임을 입력하세요' };
+  if (RANK_BAD_CHARS.test(value)) return { ok: false, reason: '닉네임에 쓸 수 없는 문자가 있어요' };
+  if ([...value].length > RANK_NICK_MAX) return { ok: false, reason: `닉네임은 ${RANK_NICK_MAX}자까지예요` };
+  return { ok: true, value };
+}
+
+// fetch with a timeout; never throws: { res } or { error } (friendly Korean text).
+async function rankFetch(path, init, timeoutMs) {
+  const f = globalThis.fetch;
+  if (typeof f !== 'function') return { error: '오프라인 — 이 환경에서는 랭킹을 쓸 수 없어요' };
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false, timer = 0;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => { timedOut = true; if (ctl) ctl.abort(); resolve(null); }, timeoutMs);
+  });
+  try {
+    const req = f(RANK_URL + path, Object.assign({}, init, ctl ? { signal: ctl.signal } : {}));
+    const res = await Promise.race([req, timeout]);
+    if (timedOut || !res) return { error: '서버 응답이 없어요 (시간 초과) — 잠시 후 다시 시도하세요' };
+    return { res };
+  } catch {
+    if (timedOut) return { error: '서버 응답이 없어요 (시간 초과) — 잠시 후 다시 시도하세요' };
+    return { error: '오프라인이거나 서버에 연결할 수 없어요' };
+  } finally { clearTimeout(timer); }
+}
+
+// Friendly text for a non-2xx response (Supabase errors are JSON: { code, message, ... }).
+async function rankHttpError(res) {
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  const code = body && typeof body.code === 'string' ? body.code : '';
+  if (code === '23514' || code === '22001') return '기록이 허용 범위를 벗어나 등록할 수 없어요';
+  if (res.status === 401 || res.status === 403) return `서버 오류 (${res.status}) — 접근이 거부됐어요`;
+  if (res.status === 429) return '요청이 너무 많아요 — 잠시 후 다시 시도하세요';
+  return `서버 오류 (${res.status}) — 잠시 후 다시 시도하세요`;
+}
+
+const rankHeaders = (extra) => Object.assign({ apikey: RANK_KEY }, extra);
+
+async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const { res, error } = await rankFetch('/rest/v1/rankings', {
+    method: 'POST',
+    headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+    body: JSON.stringify(record),
+  }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
+  return { ok: true };
+}
+
+// Keep only well-formed rows (the server is trusted, but the UI never assumes shape).
+function rankCleanRow(r) {
+  if (!r || typeof r !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return {
+    nickname: String(r.nickname == null ? '' : r.nickname),
+    clear_seconds: n(r.clear_seconds), destroys: n(r.destroys), best_level: n(r.best_level),
+    best_rarity: String(r.best_rarity == null ? '' : r.best_rarity), pulls: n(r.pulls),
+    created_at: r.created_at == null ? '' : String(r.created_at),
+  };
+}
+
+async function fetchRankings({ limit = RANK_TOP, timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const q = `?select=${RANK_COLS}&order=clear_seconds.asc,created_at.asc&limit=${rankClamp(limit, 1, 100)}`;
+  const { res, error } = await rankFetch('/rest/v1/rankings' + q, { method: 'GET', headers: rankHeaders() }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
+  let data;
+  try { data = await res.json(); } catch { return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' }; }
+  if (!Array.isArray(data)) return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' };
+  return { ok: true, rows: data.map(rankCleanRow).filter(Boolean) };
+}
+
+// Position of a clear time: 1 + the number of strictly faster records. Uses the
+// exact count (Content-Range); if that header is unreadable, the TOP list (null =
+// outside it).
+async function fetchRankPosition(seconds, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const sec = Math.round(Number(seconds) || 0);
+  const { res, error } = await rankFetch(`/rest/v1/rankings?select=clear_seconds&clear_seconds=lt.${sec}&limit=1`,
+    { method: 'GET', headers: rankHeaders({ Prefer: 'count=exact' }) }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
+  const m = /\/(\d+)\s*$/.exec((res.headers && res.headers.get && res.headers.get('content-range')) || '');
+  if (m) return { ok: true, position: Number(m[1]) + 1 };
+  const top = await fetchRankings({ timeoutMs });
+  if (!top.ok) return top;
+  return { ok: true, position: rankPositionInRows(top.rows, sec, RANK_TOP) };
+}
+
+// 1 + rows strictly faster than `seconds`, or null when the list is full and all are faster.
+function rankPositionInRows(rows, seconds, top = RANK_TOP) {
+  const faster = rows.filter((r) => r.clear_seconds < seconds).length;
+  return faster < rows.length || rows.length < top ? faster + 1 : null;
+}
+
+// 3723 -> '1:02:03'
+function rankFormatTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// Rarity of a row ({ name, color, id } of RARITIES), or null if unknown.
+function rankRarity(id) { return RARITIES.find((r) => r.id === id) || null; }
 
 // ---- sprites.js ----
 // Pixel-art sprites. Every sprite is {w, h, rows: string[], pal: {[ch]: css}}
@@ -3959,6 +4189,7 @@ function uiSpriteSize(spriteId) { const s = SPRITES[spriteId] || SPRITES.fist; r
 
 
 
+
 // Tiny pixel icons as crisp SVG.
 const UI_ICONS = {
   coin: [['..kkkk..', '.kYYYYk.', 'kYWYYYyk', 'kYWYYYyk', 'kYYYYYyk', 'kYYYYyyk', '.kyyyyk.', '..kkkk..'],
@@ -4371,11 +4602,109 @@ function main_boot() {
     text($('endDes'), formatNum(state.stats.destroys));
     text($('endPulls'), formatNum(state.stats.pulls));
     text($('endLegends'), formatNum(state.stats.legends));
+    rankFormRefresh();
     $('ending').classList.add('show');
   }
   const hideEnding = () => $('ending').classList.remove('show');
   $('restartBtn').addEventListener('click', () => reset());
   $('endClose').addEventListener('click', hideEnding);
+  $('endRank').addEventListener('click', () => rankOpen());
+
+  // ---- online ranking: the TOP 20 modal (header 랭킹 button) and the ending's
+  // submit form. Text from the server is only ever set with textContent.
+  let rankReq = 0, rankMine = null, rankBusy = false, rankDoneMsg = null;
+  const rankShown = () => $('rankModal').classList.contains('show');
+  function rankState(msg, bad = false) {
+    const el = $('rankState');
+    el.textContent = msg;
+    el.classList.toggle('show', !!msg);
+    el.classList.toggle('bad', bad);
+    $('rankTable').classList.toggle('empty', !!msg);
+  }
+  function rankRender(rows) {
+    const tb = $('rankRows');
+    tb.replaceChildren();
+    rows.forEach((r, i) => {
+      const tr = document.createElement('tr');
+      if (i < 3) tr.className = 'p' + (i + 1);
+      if (rankMine && r.nickname === rankMine.nickname && r.clear_seconds === rankMine.clear_seconds) tr.classList.add('me');
+      const td = (c, t) => { const e = document.createElement('td'); e.className = c; e.textContent = t; tr.appendChild(e); return e; };
+      td('pos', String(i + 1));
+      td('nick', r.nickname).title = r.nickname;
+      td('time', rankFormatTime(r.clear_seconds));
+      td('des', formatNum(r.destroys));
+      td('lv', '+' + r.best_level);
+      const R = rankRarity(r.best_rarity), rar = document.createElement('span'); // span: the row tint must not hide the rainbow
+      rar.textContent = R ? R.name : r.best_rarity;
+      if (R && R.id === 'mythic') rar.className = 'rainbow';
+      else rar.style.color = R ? R.color : 'var(--dim)';
+      td('rar', '').appendChild(rar);
+      td('pulls', formatNum(r.pulls));
+      tb.appendChild(tr);
+    });
+  }
+  async function rankLoad() {
+    const id = ++rankReq;
+    $('rankRows').replaceChildren();
+    rankState('랭킹을 불러오는 중…');
+    $('rankRetry').disabled = true;
+    const r = await fetchRankings();
+    if (id !== rankReq || !rankShown()) return;
+    $('rankRetry').disabled = false;
+    if (!r.ok) rankState(r.error, true);
+    else if (!r.rows.length) rankState('아직 등록된 기록이 없어요 — 첫 번째 전설이 되어 보세요!');
+    else { rankState(''); rankRender(r.rows); }
+  }
+  function rankOpen() {
+    toggleMenu(false);
+    $('rankModal').classList.add('show');
+    $('rankClose').focus();
+    rankLoad();
+  }
+  function rankClose() { rankReq++; $('rankModal').classList.remove('show'); }
+  $('rankBtn').addEventListener('click', (e) => { e.stopPropagation(); rankOpen(); });
+  $('rankClose').addEventListener('click', rankClose);
+  $('rankRetry').addEventListener('click', rankLoad);
+  $('rankModal').addEventListener('click', (e) => { if (e.target === $('rankModal')) rankClose(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rankShown()) rankClose(); });
+
+  function rankMsg(msg, kind = '') { const el = $('rankMsg'); el.textContent = msg; el.className = 'rankMsg ' + kind; }
+  function rankFormRefresh() {
+    const sec = Math.round(state.playTime), problem = rankTimeProblem(sec), done = !!state.rankSubmitted;
+    $('rankName').disabled = done || !!problem || rankBusy;
+    $('rankSubmit').disabled = done || !!problem || rankBusy;
+    if (rankBusy) return;
+    if (done) rankMsg(rankDoneMsg || '이번 기록은 랭킹에 등록했어요', 'ok');
+    else if (problem) rankMsg(problem, 'bad');
+    else rankMsg(`클리어 시간 ${rankFormatTime(sec)} · 닉네임을 적고 랭킹에 등록하세요`);
+  }
+  async function rankSubmitRun() {
+    if (rankBusy || state.rankSubmitted || !state.cleared) return;
+    const problem = rankTimeProblem(Math.round(state.playTime));
+    if (problem) { rankMsg(problem, 'bad'); return; }
+    const v = validateNickname($('rankName').value);
+    if (!v.ok) { rankMsg(v.reason, 'bad'); $('rankName').focus(); return; }
+    $('rankName').value = v.value;
+    const record = rankRecordFromState(state, v.value), run = state;
+    rankBusy = true;
+    rankFormRefresh();
+    rankMsg('등록하는 중…', 'busy');
+    const r = await submitRanking(record);
+    if (state !== run) return; // the game was reset meanwhile
+    if (!r.ok) { rankBusy = false; rankFormRefresh(); rankMsg(r.error, 'bad'); return; }
+    state.rankSubmitted = true;
+    rankMine = record;
+    save();
+    rankMsg('등록됐어요! 순위 확인 중…', 'ok');
+    const p = await fetchRankPosition(record.clear_seconds);
+    if (state !== run) return;
+    rankBusy = false;
+    rankDoneMsg = !p.ok ? '등록됐어요! (순위는 랭킹 보기에서 확인하세요)'
+      : p.position ? `등록됐어요! 지금 ${p.position}위` : '등록됐어요! (TOP 20 밖)';
+    rankFormRefresh();
+  }
+  $('rankSubmit').addEventListener('click', rankSubmitRun);
+  $('rankName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rankSubmitRun(); } });
 
   function reset() {
     try { localStorage.removeItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
@@ -4389,6 +4718,7 @@ function main_boot() {
     gachaPending = false; gachaRun = null;
     newUids.clear(); selUid = null; disarmSell(); disarmBatch();
     notes.gachaMsg = null; notes.invMsg = null;
+    rankBusy = false; rankDoneMsg = null; $('rankName').value = '';
     hideEnding();
     save();
     setMsg('맨손으로 다시 시작!', 'c-dim');
@@ -4763,6 +5093,7 @@ function main_boot() {
     save,
     reset,
     setTab,
+    showEnding,
     fx, // for the smoke test (banner and gacha checks)
     // Test hook (smoke test only): kill the current normal monster with a forced
     // 행운의 주머니 jackpot (through the real kill logic), so the fx can be checked.
@@ -4797,6 +5128,7 @@ function main_boot() {
   setTab(!equipped(state) && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
   update();
   if (state.cleared) showEnding();
+  if (location.hash === '#ranking') rankOpen(); // landing page: 게임에서 전체 랭킹 보기
   if (document.visibilityState !== 'hidden') start();
 }
 
