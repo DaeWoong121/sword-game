@@ -3,7 +3,7 @@
 # Uses Playwright with the system Chrome, headless, file:// URL (no server).
 # Writes dist/shot-start.png, shot.png, shot-gacha.png, shot-inventory.png, shot-enhance.png,
 # shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png, shot-shop.png, shot-jackpot.png,
-# shot-1080-shop.png, shot-720-shop.png, shot-ranking*.png, shot-ending-rank.png
+# shot-1080-shop.png, shot-720-shop.png, shot-ranking*.png, shot-ending-rank.png, shot-landing-hall*.png
 # (+ a few readability shots). The ranking server is mocked with page.route.
 import os, sys, json
 from playwright.sync_api import sync_playwright
@@ -671,6 +671,36 @@ with sync_playwright() as p:
     pg2.screenshot(path=os.path.join(DIST, 'shot-nosave.png'))
     check(not errs2, f'storage blocked: no page errors ({errs2[:5]})')
     ctx2.close()
+
+    # ---- landing page: 명예의 전당 (mocked TOP 10, then offline)
+    LAND = 'file://' + os.path.join(ROOT, 'index.html')
+    for mode in ('rows', 'abort'):
+        ctx3 = br.new_context(viewport={'width': 1280, 'height': 800})
+        ctx3.route(lambda u: not u.startswith(('file:', 'data:', SUPA)), lambda r: r.abort())  # web fonts etc.
+        mock['get'] = mode; mock['rows'] = fake_rows(14)
+        ctx3.route(SUPA + '/**', supa_route)
+        pg3 = ctx3.new_page()
+        errs3 = []
+        pg3.on('pageerror', lambda e: errs3.append(str(e)))
+        pg3.goto(LAND)
+        pg3.locator('#hall').scroll_into_view_if_needed()
+        if mode == 'rows':
+            pg3.wait_for_selector('#hallRows tr', timeout=5000)
+            n = pg3.locator('#hallRows tr').count()
+            t = pg3.locator('#hallRows tr').first.inner_text()
+            check(n == 10 and '대장장이1' in t and '0:25:00' in t and pg3.is_hidden('#hallState'), f'landing: 명예의 전당 TOP 10 ({n}, {t!r})')
+            check(pg3.locator('#hallRows img').count() == 0 and '<img' in pg3.locator('#hallRows tr').nth(1).inner_text(), 'landing: names as text')
+            href = pg3.get_attribute('.hallMore', 'href')
+            check(href == 'play.html#ranking' and '게임에서 전체 랭킹 보기' in pg3.inner_text('.hallMore'), f'landing: link to the in-game ranking ({href})')
+            sw = pg3.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
+            check(sw, 'landing: no horizontal overflow')
+            pg3.locator('#hall').screenshot(path=os.path.join(DIST, 'shot-landing-hall.png'))
+        else:
+            pg3.wait_for_function("() => /랭킹을 불러오지 못했어요/.test(document.querySelector('#hallState').textContent)", timeout=5000)
+            check(pg3.is_hidden('#hallTable'), 'landing offline: message instead of the table')
+            pg3.locator('#hall').screenshot(path=os.path.join(DIST, 'shot-landing-hall-offline.png'))
+        check(not errs3, f'landing ({mode}): no page errors ({errs3[:3]})')
+        ctx3.close()
 
     # ---- play.html#ranking opens the ranking at once
     ctx4 = br.new_context(viewport={'width': 1280, 'height': 800})

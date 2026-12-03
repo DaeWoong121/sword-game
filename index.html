@@ -98,6 +98,26 @@ a{color:inherit}
 .end .frame{max-width:520px;margin:32px auto 36px}
 .end h2{margin-bottom:12px}
 .end .lead{margin:0 auto}
+/* hall of fame (live TOP 10 from the online ranking) */
+.hall{background:radial-gradient(800px 360px at 50% 0%,rgba(255,210,74,.10),transparent 70%)}
+.hallBox{margin-top:28px;background:var(--panel);border:2px solid var(--edge);border-radius:10px;padding:clamp(8px,2vw,20px);overflow-x:auto}
+.hallTable{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hallTable th{font-size:13px;font-weight:600;color:var(--dim);text-align:right;padding:6px 12px 10px;border-bottom:2px solid var(--edge)}
+.hallTable td{text-align:right;padding:9px 12px;border-top:1px solid #2a2027;font-size:15px}
+.hallTable th.l,.hallTable td.nick{text-align:left}
+.hallTable td.pos{font:24px "Do Hyeon",sans-serif;color:var(--dim);text-align:center;width:3em}
+.hallTable tr.p1 td.pos{color:#ffd84a;text-shadow:0 0 12px rgba(255,216,74,.6)}.hallTable tr.p2 td.pos{color:#dfe6f4}.hallTable tr.p3 td.pos{color:#e0a060}
+.hallTable td.nick{font:20px "Do Hyeon",sans-serif;color:#fff3e2;max-width:14em;overflow:hidden;text-overflow:ellipsis}
+.hallTable td.time{color:var(--ember2)}
+.hallTable td.rar{font-weight:700}
+.hallTable tbody tr:hover td{background:rgba(255,255,255,.03)}
+.hallTable[hidden]{display:none}
+.hallState{color:var(--dim);text-align:center;padding:28px 10px}
+.hallState.bad{color:#ff9a8a}
+.hallState[hidden]{display:none}
+.hallMore{display:inline-block;margin-top:18px;color:var(--ember2);font-size:16px;text-decoration:none;border-bottom:1px solid rgba(255,194,74,.4)}
+.hallMore:hover{border-bottom-color:var(--ember2)}
+.rainbow{background:linear-gradient(90deg,#ff5a6a,#ffa03a,#ffe84a,#5aff8a,#4ab8ff,#b46aff);-webkit-background-clip:text;background-clip:text;color:transparent}
 footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border-top:1px solid #1f171c}
 
 @media (max-width:860px){
@@ -107,7 +127,7 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
   .traits{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hint{display:block}
 }
-@media (max-width:520px){.rules{grid-template-columns:minmax(0,1fr)}.bars li{grid-template-columns:4.2em minmax(0,1fr) 4.2em;gap:8px}.odds strong{font-size:24px}.btn{font-size:20px;padding:11px 24px 9px}}
+@media (max-width:520px){.hallTable td,.hallTable th{padding-left:7px;padding-right:7px}.hallTable td.nick{font-size:17px;max-width:7.5em}.hallTable td.pos{font-size:20px;width:2em}.rules{grid-template-columns:minmax(0,1fr)}.bars li{grid-template-columns:4.2em minmax(0,1fr) 4.2em;gap:8px}.odds strong{font-size:24px}.btn{font-size:20px;padding:11px 24px 9px}}
 </style>
 </head>
 <body>
@@ -226,10 +246,25 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
   </div>
 </section>
 
+<section class="band hall" id="hall">
+  <div class="wrap">
+    <h2>명예의 전당</h2>
+    <p class="lead">마왕을 가장 빨리 쓰러뜨린 대장장이 TOP 10이에요. 엔딩 화면에서 닉네임을 적으면 내 기록도 여기에 올라가요.</p>
+    <div class="hallBox">
+      <table class="hallTable" id="hallTable" hidden>
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th>최고 등급</th><th>뽑기</th></tr></thead>
+        <tbody id="hallRows"></tbody>
+      </table>
+      <p class="hallState" id="hallState">랭킹을 불러오는 중…</p>
+    </div>
+    <a class="hallMore" href="play.html#ranking">게임에서 전체 랭킹 보기 →</a>
+  </div>
+</section>
+
 <section class="band end">
   <div class="wrap">
     <h2>전설의 대장장이가 되어 보세요</h2>
-    <p class="lead">마왕을 쓰러뜨리면 플레이 시간, 강화 시도, 파괴 횟수, 뽑기 횟수가 기록된 엔딩이 나와요. 엔딩까지는 약 90분이고, 진행은 브라우저에 자동으로 저장돼서 나눠서 해도 괜찮아요.</p>
+    <p class="lead">마왕을 쓰러뜨리면 플레이 시간, 강화 시도, 파괴 횟수, 뽑기 횟수가 기록된 엔딩이 나와요. 엔딩까지는 약 90분이고, 진행은 브라우저에 자동으로 저장돼서 나눠서 해도 괜찮아요. 엔딩에서 닉네임을 적으면 기록이 <a href="#hall">명예의 전당</a>에 올라가요.</p>
     <div class="frame"><img src="assets/shot-ending.png" width="524" height="362" alt="엔딩 화면: 전설의 대장장이. 플레이 시간, 최고 강화, 파괴 횟수, 뽑기 횟수가 보인다"></div>
     <a class="btn" href="play.html">▶ 지금 플레이</a>
   </div>
@@ -248,6 +283,46 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
       return `<i style="left:${l}%;width:${s}px;height:${s}px;animation-duration:${d}s;animation-delay:${delay}s;--dx:${dx}"></i>`;
     }).join('');
   }
+}
+</script>
+<script>
+// 명예의 전당: live TOP 10 (Supabase REST, public read-only key). Text is set with textContent only.
+{
+  const API = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co', KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1';
+  const RAR = { common: ['커먼', '#b8b8b8'], uncommon: ['언커먼', '#5fd35f'], rare: ['레어', '#4fa3ff'], epic: ['에픽', '#c070ff'],
+    unique: ['유니크', '#ffd84a'], legend: ['레전드', '#ff8a1c'], mythic: ['미스틱', '#ff3cc8'] };
+  const table = document.getElementById('hallTable'), rowsEl = document.getElementById('hallRows'), state = document.getElementById('hallState');
+  const say = (msg, bad) => { table.hidden = true; state.hidden = false; state.textContent = msg; state.classList.toggle('bad', !!bad); };
+  const time = (v) => { const s = Math.max(0, Math.floor(Number(v) || 0)); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+  const num = (v) => (Number(v) || 0).toLocaleString('ko-KR');
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  fetch(API + '/rest/v1/rankings?select=nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at&order=clear_seconds.asc,created_at.asc&limit=10',
+    { headers: { apikey: KEY }, signal: ctl.signal })
+    .then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+    .then((rows) => {
+      if (!Array.isArray(rows)) throw new Error('bad data');
+      if (!rows.length) { say('아직 등록된 기록이 없어요. 첫 번째 이름을 올려 보세요!'); return; }
+      rowsEl.replaceChildren();
+      rows.forEach((r, i) => {
+        const tr = document.createElement('tr');
+        if (i < 3) tr.className = 'p' + (i + 1);
+        const td = (cls, text) => { const e = document.createElement('td'); e.className = cls; e.textContent = text; tr.appendChild(e); return e; };
+        td('pos', String(i + 1));
+        td('nick', String(r.nickname == null ? '' : r.nickname)).title = String(r.nickname == null ? '' : r.nickname);
+        td('time', time(r.clear_seconds));
+        td('des', num(r.destroys));
+        td('lv', '+' + num(r.best_level));
+        const R = RAR[r.best_rarity], rar = document.createElement('span');
+        rar.textContent = R ? R[0] : String(r.best_rarity == null ? '' : r.best_rarity);
+        if (r.best_rarity === 'mythic') rar.className = 'rainbow'; else if (R) rar.style.color = R[1];
+        td('rar', '').appendChild(rar);
+        td('pulls', num(r.pulls));
+        rowsEl.appendChild(tr);
+      });
+      state.hidden = true; table.hidden = false;
+    })
+    .catch(() => say('랭킹을 불러오지 못했어요. 잠시 뒤에 다시 들러 주세요.', true))
+    .finally(() => clearTimeout(timer));
 }
 </script>
 </body>
