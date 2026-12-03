@@ -508,13 +508,13 @@ export function createRenderer(canvas) {
       fx.burst(SWORD_POS.x, SWORD_POS.y, ['#ffffff', '#6ad8ff', '#2f6fe0'], 24, 90);
       fx.floatText(SWORD_POS.x, RND_SLOT_Y, '방지권이 검을 지켰다!', { color: '#6ad8ff', size: 12, pop: true, rise: SLOT_RISE_MAX, life: 1.3, slot: 'sword', z: 1 });
     },
-    // Gacha opening overlay. results: [{id, rarity}] (1 or up to 11). The
+    // Gacha opening overlay. results: [{id, rarity, isNew}] (1 or up to 11); isNew marks a 도감 discovery. The
     // animation blocks input while gachaActive(); afterwards the result stays
     // on screen for a short hold (input free) unless gachaSkip() is called again.
     gacha(results, opts = {}) {
       const items = (results || []).map((r) => {
         const w = weaponById(r.id) || { name: r.id, spriteId: 'fist' };
-        return { id: r.id, name: w.name, spriteId: w.spriteId, rar: rnd_rarity(r.rarity || w.rarity) };
+        return { id: r.id, name: w.name, spriteId: w.spriteId, rar: rnd_rarity(r.rarity || w.rarity), isNew: !!r.isNew };
       });
       if (!items.length) { gacha = null; return; }
       gparts.length = 0; grings.length = 0; gbeams.length = 0;
@@ -719,6 +719,11 @@ export function createRenderer(canvas) {
     if (k === 1) c.drawImage(b.img, Math.round(x + w / 2 - sw / 2), Math.round(y + 16 + (h - 44) / 2 - shh / 2 + 4), sw, shh);
     else c.drawImage(b.img, Math.round(x + w / 2 - sw / 2), Math.round(y + h / 2 - shh / 2 - 6), sw, shh);
     rnd_text(c, it.name, x + w / 2, y + h - 10, R.rank >= 2 ? R.pale : '#ece4f0', 9);
+    if (it.isNew) { // 도감 discovery tag, top-left corner over the rarity band
+      c.fillStyle = RND_OUT; c.fillRect(x, y + 16, 24, 12);
+      c.fillStyle = Math.floor(now * 4) % 2 ? '#7cf08a' : '#b8ffc0'; c.fillRect(x + 2, y + 18, 20, 8);
+      c.font = `bold 8px ${RND_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#0a2a10'; c.fillText('NEW', x + 12, y + 22);
+    }
     if (myth) { // pulsing rainbow frame just outside the card
       c.globalAlpha = alpha * (0.75 + 0.25 * Math.sin(now * 8));
       for (const d of [4, 6]) {
@@ -808,6 +813,7 @@ export function createRenderer(canvas) {
         const myth = rnd_fx(R.rank).rainbow, tag = myth ? `★★ ${R.name} ★★` : R.rank >= 2 ? `★ ${R.name} ★` : R.name;
         rnd_text(c, tag, 240, 172, myth ? cycle(10) : R.rank >= 4 && Math.floor(now * 6) % 3 === 0 ? '#ffffff' : R.color, Math.round((myth ? 14 : 12) * big));
         rnd_text(c, it.name, 240, 194, myth ? (Math.floor(now * 8) % 4 === 0 ? '#ffffff' : R.pale) : R.rank >= 4 ? '#fff1b8' : R.light, Math.round(18 * big));
+        if (it.isNew) rnd_text(c, 'NEW · 도감 등록!', 240, 152, Math.floor(now * 4) % 2 ? '#7cf08a' : '#d8ffd8', 11);
         c.globalAlpha = 1;
       }
     } else {

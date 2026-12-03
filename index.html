@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>검 강화 대장간</title>
-<meta name="description" content="뽑고, 강화하고, 부서지면 다시 뽑기. 무기 28종 뽑기와 확률 강화로 약 90분 즐기는 도트 웹게임.">
+<meta name="description" content="뽑고, 강화하고, 부서지면 다시 뽑기. 무기 42종 뽑기와 도감, 최대 +30강 확률 강화로 약 90분 즐기는 도트 웹게임.">
 <meta property="og:title" content="검 강화 대장간">
 <meta property="og:description" content="뽑고, 강화하고, 부서지면 다시 뽑기. 약 90분짜리 도트 무기 뽑기 강화 웹게임.">
 <meta property="og:image" content="assets/shot-play.png">
@@ -109,7 +109,11 @@ a{color:inherit}
 .hallTable tr.p1 td.pos{color:#ffd84a;text-shadow:0 0 12px rgba(255,216,74,.6)}.hallTable tr.p2 td.pos{color:#dfe6f4}.hallTable tr.p3 td.pos{color:#e0a060}
 .hallTable td.nick{font:20px "Do Hyeon",sans-serif;color:#fff3e2;max-width:14em;overflow:hidden;text-overflow:ellipsis}
 .hallTable td.time{color:var(--ember2)}
-.hallTable td.rar{font-weight:700}
+.hallTable td.rar,.hallTable td.cw{font-weight:700}
+.hallTable th.cwh,.hallTable td.cw{text-align:left}
+.hallTable td.cw .cl{font-variant-numeric:tabular-nums;color:var(--text)}
+.hallTable td.cw .na{color:#6c5f62;font-weight:400}
+.hallTable td.cw .bare{color:#ffc0a0}
 .hallTable tbody tr:hover td{background:rgba(255,255,255,.03)}
 .hallTable[hidden]{display:none}
 .hallState{color:var(--dim);text-align:center;padding:28px 10px}
@@ -140,7 +144,7 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
       <h1>뽑고, 강화하고,<br><span style="white-space:nowrap">부서지면 다시 뽑기</span></h1>
       <p class="sub">맨손으로 시작해요. 공짜 뽑기권 한 장으로 첫 무기를 뽑고, 몬스터를 잡아 번 골드로 강화하세요. 무기가 부서지면 다시 뽑으면 돼요. 마왕을 쓰러뜨리면 끝이에요.</p>
       <a class="btn" href="play.html">▶ 지금 플레이</a>
-      <div class="meta"><span>플레이 시간 <b>약 90분</b></span><span>무기 <b>28종</b> · 7등급</span><span>보스 <b>5마리</b></span><span>진행 <b>자동 저장</b></span></div>
+      <div class="meta"><span>플레이 시간 <b>약 90분</b></span><span>무기 <b>42종</b> · 7등급 · 도감</span><span>최대 <b>+30강</b></span><span>보스 <b>5마리</b></span><span>진행 <b>자동 저장</b></span></div>
     </div>
     <div class="frame"><img src="assets/shot-play.png" width="1280" height="644" alt="게임 화면: 왼쪽 대장간에서 +9 구리 곡괭이 강화에 성공하고, 오른쪽 사냥터에서 슬라임과 싸우는 모습. 오른쪽 패널에 성공·하락·파괴 확률이 보인다"></div>
   </div>
@@ -153,13 +157,13 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
       <h2>무기는 뽑기로 얻어요</h2>
       <p class="lead">뽑기권으로 무기를 뽑아요. 등급이 높을수록 강하고, 확률은 늘 화면에 보여요.</p>
       <ul class="bars" aria-label="등급별 뽑기 확률">
-        <li style="--c:#b8b8b8"><span class="nm">커먼</span><span class="tr"><i style="width:100%"></i></span><span class="pc">52.25%</span></li>
-        <li style="--c:#5fd35f"><span class="nm">언커먼</span><span class="tr"><i style="width:47.8%"></i></span><span class="pc">25%</span></li>
-        <li style="--c:#4fa3ff"><span class="nm">레어</span><span class="tr"><i style="width:23%"></i></span><span class="pc">12%</span></li>
-        <li style="--c:#c070ff"><span class="nm">에픽</span><span class="tr"><i style="width:11.5%"></i></span><span class="pc">6%</span></li>
-        <li style="--c:#ffd84a"><span class="nm">유니크</span><span class="tr"><i style="width:6.3%"></i></span><span class="pc">3.3%</span></li>
-        <li style="--c:#ff8a1c"><span class="nm">레전드</span><span class="tr"><i style="width:2.3%"></i></span><span class="pc">1.2%</span></li>
-        <li style="--c:#ff3cc8"><span class="nm">미스틱</span><span class="tr"><i style="width:1%;min-width:3px"></i></span><span class="pc">0.25%</span></li>
+        <li style="--c:#b8b8b8"><span class="nm">커먼</span><span class="tr"><i style="width:100%"></i></span><span class="pc">62.065%</span></li>
+        <li style="--c:#5fd35f"><span class="nm">언커먼</span><span class="tr"><i style="width:40.3%"></i></span><span class="pc">25%</span></li>
+        <li style="--c:#4fa3ff"><span class="nm">레어</span><span class="tr"><i style="width:13.9%"></i></span><span class="pc">8.6%</span></li>
+        <li style="--c:#c070ff"><span class="nm">에픽</span><span class="tr"><i style="width:4.8%"></i></span><span class="pc">3%</span></li>
+        <li style="--c:#ffd84a"><span class="nm">유니크</span><span class="tr"><i style="width:1.6%;min-width:3px"></i></span><span class="pc">1%</span></li>
+        <li style="--c:#ff8a1c"><span class="nm">레전드</span><span class="tr"><i style="width:0.5%;min-width:3px"></i></span><span class="pc">0.3%</span></li>
+        <li style="--c:#ff3cc8"><span class="nm">미스틱</span><span class="tr"><i style="width:0.1%;min-width:3px"></i></span><span class="pc">0.035%</span></li>
       </ul>
       <div class="rules">
         <div><small>10연차 (무기 11개)</small><strong>11개 · 레어 이상 확정</strong></div>
@@ -175,13 +179,19 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
 
 <section class="band">
   <div class="wrap">
-    <h2>28종 무기 도감</h2>
-    <p class="lead">7개 등급에 무기가 4종씩 있어요. 모든 무기에는 특성이 붙어 있고, 미스틱 무기는 특성이 두 개예요. 같은 등급 안에서도 무기마다 특성이 달라서 어떤 무기를 쓸지 고르는 재미가 있어요.</p>
-    <div class="codex"><img class="px" src="assets/weapons.png" width="1766" height="1198" alt="무기 28종 도감: 커먼 녹슨 검부터 미스틱 황금룡의 이빨까지, 무기 이름 아래에 특성이 적혀 있다"></div>
+    <h2>42종 무기 도감</h2>
+    <p class="lead">7개 등급에 무기가 6종씩 있어요. 모든 무기에는 특성이 붙어 있고, 미스틱 무기는 특성이 두 개예요. 같은 등급 안에서도 무기마다 특성이 달라서 어떤 무기를 쓸지 고르는 재미가 있어요. 한 번이라도 뽑은 무기는 게임 속 <b>도감</b>에 영원히 기록돼요.</p>
+    <div class="codex"><img class="px" src="assets/weapons.png" width="1832" height="824" alt="무기 42종 도감: 커먼 녹슨 검부터 미스틱 시간의 바늘까지, 등급별 6종씩, 무기 이름 아래에 특성이 적혀 있다"></div>
     <p class="hint">좌우로 밀어서 전체를 볼 수 있어요.</p>
     <ol class="tiers">
-      <li style="--c:#b8b8b8">커먼<span>4종</span></li><li style="--c:#5fd35f">언커먼<span>4종</span></li><li style="--c:#4fa3ff">레어<span>4종</span></li><li style="--c:#c070ff">에픽<span>4종</span></li><li style="--c:#ffd84a">유니크<span>4종</span></li><li style="--c:#ff8a1c">레전드<span>4종</span></li><li style="--c:#ff3cc8">미스틱<span>4종</span></li>
+      <li style="--c:#b8b8b8">커먼<span>6종</span></li><li style="--c:#5fd35f">언커먼<span>6종</span></li><li style="--c:#4fa3ff">레어<span>6종</span></li><li style="--c:#c070ff">에픽<span>6종</span></li><li style="--c:#ffd84a">유니크<span>6종</span></li><li style="--c:#ff8a1c">레전드<span>6종</span></li><li style="--c:#ff3cc8">미스틱<span>6종</span></li>
     </ol>
+    <div class="rules" aria-label="도감 보상">
+      <div><small>새 무기를 처음 뽑을 때마다</small><strong>공격력 +1%</strong></div>
+      <div><small>한 등급 6종을 모두 모으면 (세트 완성)</small><strong>공격력 +5% ~ +50%</strong></div>
+      <div><small>무기마다 +10 · +20 · +30 첫 달성</small><strong>파괴 방지권 +1</strong></div>
+      <div><small>세트 완성 보상</small><strong>파괴 방지권 1 ~ 5장</strong></div>
+    </div>
     <ul class="traits" aria-label="특성 8종">
       <li><b>공격력</b><small>커먼 +10% ~ 미스틱 +50%</small></li>
       <li><b>치명타 확률</b><small>+4% ~ +15%</small></li>
@@ -211,15 +221,16 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
     <div class="frame"><img src="assets/shot-destroy.png" width="1280" height="644" alt="강화에 실패해 +12 은빛 검이 파괴되고 파편 139개를 얻는 장면"></div>
     <div>
       <h2>망치질은 도박이에요</h2>
-      <p class="lead">높이 올라갈수록 성공률은 떨어지고, 무기가 부서질 수도 있어요. 부서지면 그 무기는 사라져요.</p>
+      <p class="lead">강화는 최대 <b>+30</b>까지. 높이 올라갈수록 성공률은 떨어지고, 파괴 확률은 +5에서 5%로 시작해 +29에서는 29%까지 올라가요. 부서지면 그 무기는 사라져요.</p>
       <div class="odds" aria-label="+16 강화 확률 예시">
-        <div><small>성공</small><strong class="ok">74.5%</strong></div>
-        <div><small>하락</small><strong class="down">13.8%</strong></div>
-        <div><small>파괴</small><strong class="bad">11.7%</strong></div>
+        <div><small>성공</small><strong class="ok">48%</strong></div>
+        <div><small>하락</small><strong class="down">36%</strong></div>
+        <div><small>파괴</small><strong class="bad">16%</strong></div>
       </div>
       <p class="note">+16 무기를 강화할 때의 확률 예시 (특성·상점 효과 제외)</p>
       <ul class="facts">
         <li><b>부서져도 남는 게 있어요.</b> 높은 단계에서 부서질수록 파편을 많이 줘요.</li>
+        <li><b>파괴 방지권</b>이 있으면 파괴를 한 번 막아 줘요. 파편 상점, 보스 첫 처치, 도감 보상으로 넉넉히 모이니 아끼지 말고 쓰세요.</li>
         <li><b>파편 상점</b>에서 파괴 방지권, 공격력, 골드, 행운을 사요. 이건 무기가 부서져도 사라지지 않아요.</li>
         <li><b>쓰지 않는 무기는 판매</b>해서 골드로 바꿔요. 강화해 둔 무기일수록 더 비싸게 팔려요.</li>
         <li><b>추천 버튼</b>을 누르면 지금 무기로 사냥하기 좋은 스테이지로 바로 내려가요.</li>
@@ -249,10 +260,10 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
 <section class="band hall" id="hall">
   <div class="wrap">
     <h2>명예의 전당</h2>
-    <p class="lead">마왕을 가장 빨리 쓰러뜨린 대장장이 TOP 10이에요. 엔딩 화면에서 닉네임을 적으면 내 기록도 여기에 올라가요.</p>
+    <p class="lead">마왕을 가장 빨리 쓰러뜨린 대장장이 TOP 10이에요. 지금까지 뽑은 가장 높은 등급과, 마왕을 쓰러뜨린 무기도 함께 남아요. 엔딩 화면에서 닉네임을 적으면 내 기록도 여기에 올라가요.</p>
     <div class="hallBox">
       <table class="hallTable" id="hallTable" hidden>
-        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th>최고 등급</th><th>뽑기</th></tr></thead>
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th>최고 뽑기</th><th class="cwh">클리어 무기</th><th>뽑기</th></tr></thead>
         <tbody id="hallRows"></tbody>
       </table>
       <p class="hallState" id="hallState">랭킹을 불러오는 중…</p>
@@ -295,9 +306,14 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
   const say = (msg, bad) => { table.hidden = true; state.hidden = false; state.textContent = msg; state.classList.toggle('bad', !!bad); };
   const time = (v) => { const s = Math.max(0, Math.floor(Number(v) || 0)); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   const num = (v) => (Number(v) || 0).toLocaleString('ko-KR');
+  // weapon id -> [name, rarity] (kept equal to src/balance.js WEAPONS by tests/landing.test.mjs)
+  const WPN = {"rusty_sword":["녹슨 검","common"],"old_dagger":["낡은 단검","common"],"wood_club":["나무 몽둥이","common"],"copper_pick":["구리 곡괭이","common"],"iron_sword":["철검","uncommon"],"steel_sword":["강철 검","uncommon"],"hunter_axe":["사냥꾼의 도끼","uncommon"],"wind_knife":["바람 단도","uncommon"],"silver_sword":["은빛 검","rare"],"knight_spear":["기사의 창","rare"],"flame_sword":["불꽃의 검","rare"],"needle_rapier":["바늘 레이피어","rare"],"frost_sword":["서리의 검","epic"],"thunder_sword":["번개의 검","epic"],"gold_hammer":["황금 망치","epic"],"dice_blade":["주사위 칼날","epic"],"dragon_slayer":["용살검","unique"],"fortune_staff":["행운의 지팡이","unique"],"crusher_greatsword":["파쇄의 대검","unique"],"crystal_scythe":["수정 낫","unique"],"sky_blade":["천공의 검","legend"],"dawn_holy":["여명의 성검","legend"],"midas_blade":["미다스의 검","legend"],"shadow_fang":["그림자 송곳니","legend"],"starfall_blade":["별똥별 대검","mythic"],"void_reaper":["공허의 낫","mythic"],"eternity_lance":["영겁의 성창","mythic"],"golddragon_fang":["황금룡의 이빨","mythic"],"kitchen_knife":["부엌칼","common"],"stone_hammer":["돌망치","common"],"bronze_mace":["청동 철퇴","uncommon"],"thorn_whip":["가시 채찍","uncommon"],"twin_daggers":["쌍둥이 단검","rare"],"clover_saber":["네잎 세이버","rare"],"aegis_blade":["수호자의 검","epic"],"jewel_axe":["보석 도끼","epic"],"blood_katana":["핏빛 카타나","unique"],"bastion_blade":["철벽의 검","unique"],"titan_maul":["거인의 철퇴","legend"],"demon_bane":["마왕 토벌창","legend"],"genesis_blade":["창세의 검","mythic"],"chrono_needle":["시간의 바늘","mythic"]};
+  const COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at', NEW_COLS = ',clear_weapon,clear_rarity,clear_level';
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
-  fetch(API + '/rest/v1/rankings?select=nickname,clear_seconds,destroys,best_level,best_rarity,pulls,created_at&order=clear_seconds.asc,created_at.asc&limit=10',
-    { headers: { apikey: KEY }, signal: ctl.signal })
+  const get = (cols) => fetch(API + '/rest/v1/rankings?select=' + cols + '&order=clear_seconds.asc,created_at.asc&limit=10', { headers: { apikey: KEY }, signal: ctl.signal });
+  // the table before the clear_* columns were added answers 400 (PGRST204 / 42703): ask again without them
+  get(COLS + NEW_COLS)
+    .then((res) => res.ok ? res : res.clone().json().catch(() => ({})).then((b) => (b && (b.code === 'PGRST204' || b.code === '42703') ? get(COLS) : res)))
     .then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
     .then((rows) => {
       if (!Array.isArray(rows)) throw new Error('bad data');
@@ -316,6 +332,14 @@ footer{padding:28px 0 40px;color:#6c5f62;font-size:13px;text-align:center;border
         rar.textContent = R ? R[0] : String(r.best_rarity == null ? '' : r.best_rarity);
         if (r.best_rarity === 'mythic') rar.className = 'rainbow'; else if (R) rar.style.color = R[1];
         td('rar', '').appendChild(rar);
+        const cw = td('cw', ''), w = WPN[r.clear_weapon], sp = document.createElement('span');
+        if (w) {
+          if (r.clear_level != null && Number.isFinite(Number(r.clear_level))) { const l = document.createElement('span'); l.className = 'cl'; l.textContent = '+' + Number(r.clear_level); cw.append(l, ' '); }
+          sp.textContent = w[0];
+          if (w[1] === 'mythic') sp.className = 'rainbow'; else sp.style.color = RAR[w[1]][1];
+        } else if (r.clear_weapon === 'fist') { sp.textContent = '맨손'; sp.className = 'bare'; }
+        else { sp.textContent = '—'; sp.className = 'na'; cw.title = '클리어 무기가 기록되기 전의 기록이에요'; }
+        cw.appendChild(sp);
         td('pulls', num(r.pulls));
         rowsEl.appendChild(tr);
       });

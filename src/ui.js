@@ -1,7 +1,8 @@
 // UI helpers shared by the screen (main.js): pure rules for the inventory and
 // gacha panels (tested in node) plus small DOM-only helpers (pixel icons).
 // Top-level names are prefixed ui because the build concatenates every module.
-import { RARITIES, TRAIT_LABELS, weaponById } from './balance.js';
+import { RARITIES, TRAIT_LABELS, weaponById, CODEX_ORDER, CODEX_MILESTONES, CODEX_SET, CODEX_FIND_ATK } from './balance.js';
+import { codexProgress, codexBonus } from './logic.js';
 import { gachaTimeline } from './render.js';
 import { SPRITES } from './sprites.js';
 
@@ -43,6 +44,54 @@ export const UI_TRAIT_MARK = {
   safe: ['안', '#7cf08a'], boss: ['보', '#ff5a7a'], luck: ['운', '#8affd8'], shard: ['편', '#c08aff'],
 };
 
+// Short trait text for the 도감 cards: '공속 +60%', '파괴 −4%p'.
+const UI_TRAIT_SHORT = { power: '공격', crit: '치명', gold: '골드', rapid: '공속', safe: '파괴', boss: '보스', luck: '성공', shard: '파편' };
+export function uiTraitShort(t) {
+  const v = Math.round(t.value * 1000) / 10;
+  return `${UI_TRAIT_SHORT[t.type]} ${t.type === 'safe' ? '−' : '+'}${v}%${t.type === 'crit' || t.type === 'safe' || t.type === 'luck' ? 'p' : ''}`;
+}
+
+// 도감 screen model: per rarity (common first) its 6 weapons, found or not, and the set bonus.
+// { found, total, atk (fraction), sets: n complete, next: weapons missing in the closest
+//   incomplete set (null if all done), groups: [{ rarity, found, total, complete, set: {atk, protect},
+//   items: [{ id, name, spriteId, found, best, pips: [bool x3] }] }] }
+export function uiCodexModel(state) {
+  const p = codexProgress(state), c = state.codex || {};
+  const groups = RARITIES.map((r) => {
+    const b = p.byRarity[r.id];
+    const items = CODEX_ORDER.filter((id) => weaponById(id).rarity === r.id).map((id) => {
+      const w = weaponById(id), e = c[id], found = !!(e && e.found);
+      const best = found ? e.best || 0 : 0;
+      return { id, name: w.name, spriteId: w.spriteId, found, best, pips: CODEX_MILESTONES.map((m) => found && best >= m) };
+    });
+    return { rarity: r, found: b.found, total: b.total, complete: b.complete, set: CODEX_SET[r.id], items };
+  });
+  const open = groups.filter((g) => !g.complete).map((g) => g.total - g.found);
+  return { found: p.found, total: p.total, atk: codexBonus(state).atk, findAtk: CODEX_FIND_ATK,
+    sets: groups.filter((g) => g.complete).length, next: open.length ? Math.min(...open) : null, groups };
+}
+// Percent text of a fraction: 0.34 -> '34%', 0.015 -> '1.5%'.
+export function uiPct(x) { return `${Math.round(x * 1000) / 10}%`; }
+
+// Celebration lines for 도감 events (see codexRecord), merged: several discoveries in one pull
+// make one line. [{ text, sub, kind: 'new' | 'set' | 'milestone' }]
+export function uiCodexLines(events) {
+  const out = [], news = (events || []).filter((e) => e.type === 'codexNew');
+  if (news.length) {
+    const atk = news.reduce((a, e) => a + e.atk, 0);
+    out.push({ kind: 'new', text: news.length > 1 ? `도감 등록 ×${news.length}!` : '도감 등록!', sub: `공격력 +${uiPct(atk)}` });
+  }
+  for (const e of events || []) {
+    if (e.type === 'codexSet') {
+      const R = RARITIES.find((r) => r.id === e.rarity);
+      out.push({ kind: 'set', text: `${R.name} 세트 완성!`, sub: `공격력 +${uiPct(e.atk)} · 방지권 +${e.protect}`, color: R.color });
+    } else if (e.type === 'codexMilestone') {
+      out.push({ kind: 'milestone', text: `+${e.lv} 달성 보상`, sub: `방지권 +${e.protect}`, name: (weaponById(e.id) || {}).name });
+    }
+  }
+  return out;
+}
+
 // Probability as text: 0.5225 -> '52.25%', 0.012 -> '1.2%'.
 // Two decimals; rates under 0.01% keep two significant digits (0.003%).
 export function uiRatePct(rate) {
@@ -73,6 +122,20 @@ export function uiSpriteURL(spriteId) {
   s.rows.forEach((row, y) => { for (let i = 0; i < s.w; i++) { const ch = row[i]; if (ch !== '.') { x.fillStyle = s.pal[ch]; x.fillRect(i, y, 1, 1); } } });
   u = c.toDataURL();
   UI_ICON_URLS.set(spriteId, u);
+  return u;
+}
+// Dark silhouette of a sprite (undiscovered 도감 entries).
+export function uiSilhouetteURL(spriteId) {
+  const key = '#sil:' + spriteId;
+  let u = UI_ICON_URLS.get(key);
+  if (u) return u;
+  const s = SPRITES[spriteId] || SPRITES.fist;
+  const c = document.createElement('canvas');
+  c.width = s.w; c.height = s.h;
+  const x = c.getContext('2d');
+  s.rows.forEach((row, y) => { for (let i = 0; i < s.w; i++) { const ch = row[i]; if (ch !== '.') { x.fillStyle = ch === 'o' ? '#0a070c' : '#2c2432'; x.fillRect(i, y, 1, 1); } } });
+  u = c.toDataURL();
+  UI_ICON_URLS.set(key, u);
   return u;
 }
 export function uiSpriteSize(spriteId) { const s = SPRITES[spriteId] || SPRITES.fist; return [s.w, s.h]; }

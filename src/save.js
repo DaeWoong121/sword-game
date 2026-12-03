@@ -80,7 +80,8 @@ export function deserialize(str) {
   }
   // Weapon the run was cleared with: a known weapon id and a level, else null.
   const cw = d.clearWeapon;
-  out.clearWeapon = isObj(cw) && weaponById(cw.id) && isNum(cw.lv) ? { id: cw.id, lv: clampInt(cw.lv, 0, MAX_LV) } : null;
+  out.clearWeapon = isObj(cw) && weaponById(cw.id) && isNum(cw.lv) ? { id: cw.id, lv: clampInt(cw.lv, 0, MAX_LV) }
+    : isObj(cw) && cw.id === 'fist' ? { id: 'fist', lv: 0 } : null; // 'fist': cleared bare-handed
   out.stats.protects = clampInt(out.stats.protects, 0, Number.MAX_SAFE_INTEGER);
   out.protect = clampInt(out.protect, 0, Number.MAX_SAFE_INTEGER);
   // Best rarity ever pulled (rank -1..6). Older saves without the field start from the inventory.

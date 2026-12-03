@@ -20,7 +20,8 @@ export function newState() {
     stats: { enhances: 0, destroys: 0, bosses: 0, pulls: 0, legends: 0, bestRarity: -1, protects: 0 },
     // 도감: { [weaponId]: { found: true, best: highest level it ever reached } }
     codex: {},
-    // clearWeapon: the equipped weapon { id, lv } when the stage 50 boss fell (null before / bare hands)
+    // clearWeapon: the equipped weapon { id, lv } when the stage 50 boss fell ({ id: 'fist', lv: 0 }
+    // when bare-handed; null before the clear, or for a save from before content2)
     cleared: false, clearWeapon: null, rankSubmitted: false, version: 2,
   };
 }
@@ -226,7 +227,7 @@ function kill(state, events, rng) {
     if (state.stage >= STAGES) {
       state.cleared = true;
       const it = equipped(state);
-      state.clearWeapon = it ? { id: it.id, lv: it.lv } : null;
+      state.clearWeapon = it ? { id: it.id, lv: it.lv } : { id: 'fist', lv: 0 };
       events.push({ type: 'ending' });
     } else {
       advanceStage(state, events);

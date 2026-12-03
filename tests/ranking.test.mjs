@@ -275,3 +275,25 @@ test('fetchRankings: missing column -> retry with the legacy columns', async () 
     assert.match(f.calls[0].url, /clear_weapon/); assert.doesNotMatch(f.calls[1].url, /clear_weapon/);
   } finally { f.restore(); }
 });
+
+test('bare-handed clear: clearWeapon fist -> clear_weapon "fist", level 0; rows read back as 맨손 / — / +lv name', async () => {
+  const { rankClearWeapon, rankClearText, RANK_FIST } = await import('../src/ranking.js');
+  const s = newState(); s.playTime = 4000; s.cleared = true; s.clearWeapon = { id: 'fist', lv: 0 };
+  const r = rankRecordFromState(s, 'a');
+  assert.equal(r.clear_weapon, RANK_FIST); assert.equal(r.clear_rarity, null); assert.equal(r.clear_level, 0);
+  assert.deepEqual(deserialize(serialize(s)).clearWeapon, { id: 'fist', lv: 0 });
+  assert.equal(rankClearText({ clear_weapon: 'fist', clear_rarity: null, clear_level: 0 }), '맨손');
+  assert.equal(rankClearText({ clear_weapon: null, clear_rarity: null, clear_level: null }), '—');
+  assert.equal(rankClearText({}), '—');
+  assert.equal(rankClearText({ clear_weapon: 'nope', clear_level: 3 }), '—');
+  assert.equal(rankClearText({ clear_weapon: 'dawn_holy', clear_rarity: 'legend', clear_level: 27 }), '+27 여명의 성검');
+  const c = rankClearWeapon({ clear_weapon: 'genesis_blade', clear_level: 99 });
+  assert.equal(c.kind, 'weapon'); assert.equal(c.lv, 30); assert.equal(c.rarity.id, 'mythic');
+});
+test('the stage 50 boss falling bare-handed records the fist', () => {
+  const s = newState(); s.stage = 50; s.maxStage = 50; s.kills = 10;
+  spawnMonster(s, true); s.monster.hp = 1e-9;
+  click(s, () => 0.99);
+  assert.equal(s.cleared, true);
+  assert.deepEqual(s.clearWeapon, { id: 'fist', lv: 0 });
+});

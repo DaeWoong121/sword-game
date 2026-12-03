@@ -72,3 +72,35 @@ test('build order has ui before main and gacha after logic', () => {
   assert.ok(ORDER.indexOf('ui') > ORDER.indexOf('render') && ORDER.indexOf('ui') < ORDER.indexOf('main'));
   assert.ok(ORDER.indexOf('gacha') > ORDER.indexOf('logic'));
 });
+
+// ---- 도감 screen model and celebration lines
+import { uiCodexModel, uiCodexLines, uiTraitShort, uiPct } from '../src/ui.js';
+import { codexRecord } from '../src/logic.js';
+import { WEAPONS as UI_W, RARITIES as UI_R } from '../src/balance.js';
+
+test('uiCodexModel: 7 groups of 6, found/best/pips, set progress and the attack bonus', () => {
+  const s = newState();
+  let m = uiCodexModel(s);
+  assert.equal(m.groups.length, 7); assert.equal(m.found, 0); assert.equal(m.total, 42); assert.equal(m.atk, 0); assert.equal(m.next, 6);
+  for (const g of m.groups) { assert.equal(g.items.length, 6); assert.ok(g.items.every((it) => !it.found && it.pips.every((p) => !p))); }
+  for (const w of UI_W.filter((q) => q.rarity === 'common')) codexRecord(s, w.id, 0);
+  codexRecord(s, 'starfall_blade', 0); codexRecord(s, 'starfall_blade', 21);
+  m = uiCodexModel(s);
+  assert.equal(m.found, 7); assert.equal(m.sets, 1); assert.equal(m.next, 5);
+  assert.ok(Math.abs(m.atk - (0.07 + 0.05)) < 1e-9);
+  const sf = m.groups[6].items.find((it) => it.id === 'starfall_blade');
+  assert.equal(sf.best, 21); assert.deepEqual(sf.pips, [true, true, false]);
+  assert.equal(m.groups[0].complete, true); assert.equal(m.groups[0].rarity.id, 'common');
+});
+test('uiCodexLines merges discoveries; sets and milestones get their own lines', () => {
+  const ev = [{ type: 'codexNew', id: 'rusty_sword', rarity: 'common', atk: 0.01 }, { type: 'codexNew', id: 'old_dagger', rarity: 'common', atk: 0.01 },
+    { type: 'codexSet', rarity: 'common', atk: 0.05, protect: 1 }, { type: 'codexMilestone', id: 'rusty_sword', lv: 20, protect: 1 }];
+  assert.deepEqual(uiCodexLines(ev).map((l) => l.text + ' / ' + l.sub),
+    ['도감 등록 ×2! / 공격력 +2%', '커먼 세트 완성! / 공격력 +5% · 방지권 +1', '+20 달성 보상 / 방지권 +1']);
+  assert.deepEqual(uiCodexLines([ev[0]]).map((l) => l.text + ' / ' + l.sub), ['도감 등록! / 공격력 +1%']);
+  assert.deepEqual(uiCodexLines([]), []);
+  assert.equal(uiTraitShort({ type: 'safe', value: 0.04 }), '파괴 −4%p');
+  assert.equal(uiTraitShort({ type: 'rapid', value: 0.6 }), '공속 +60%');
+  assert.equal(uiPct(0.345), '34.5%');
+  assert.equal(UI_R.length, 7);
+});

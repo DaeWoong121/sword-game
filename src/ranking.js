@@ -36,7 +36,9 @@ export function rankBestRarity(state) {
 
 // One row for public.rankings (no id / created_at). Counts are clamped to the table's
 // ranges; clear_seconds is not (see rankRecordProblem). clear_*: the weapon equipped when
-// the stage 50 boss fell (state.clearWeapon), all null if unknown.
+// the stage 50 boss fell (state.clearWeapon); bare hands send clear_weapon 'fist' (rarity null,
+// level 0) so the table can tell them from rows without the information (all null).
+export const RANK_FIST = 'fist';
 export function rankRecordFromState(state, nickname) {
   const st = state.stats || {};
   const cw = state.clearWeapon, w = cw && weaponById(cw.id);
@@ -47,9 +49,9 @@ export function rankRecordFromState(state, nickname) {
     best_level: rankClamp(state.bestLv, 0, MAX_LV),
     best_rarity: RARITIES[Math.max(0, rankBestRarity(state))].id,
     pulls: rankClamp(st.pulls, 0, 100000),
-    clear_weapon: w ? w.id : null,
+    clear_weapon: w ? w.id : cw && cw.id === RANK_FIST ? RANK_FIST : null,
     clear_rarity: w ? w.rarity : null,
-    clear_level: w ? rankClamp(cw.lv, 0, MAX_LV) : null,
+    clear_level: w ? rankClamp(cw.lv, 0, MAX_LV) : cw && cw.id === RANK_FIST ? 0 : null,
   };
 }
 // The record for the table before the content2 script (see RANK_LEGACY_BEST_LEVEL_MAX).
@@ -190,6 +192,22 @@ export function rankFormatTime(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// What a row says about the clear weapon: { kind: 'none' } (row from before the clear_* columns,
+// or unknown id), { kind: 'fist' }, or { kind: 'weapon', name, lv, rarity: RARITIES entry }.
+export function rankClearWeapon(row) {
+  const id = row && row.clear_weapon;
+  if (id === RANK_FIST) return { kind: 'fist' };
+  const w = id ? weaponById(id) : null;
+  if (!w) return { kind: 'none' };
+  const lv = Number.isFinite(Number(row.clear_level)) && row.clear_level != null ? rankClamp(row.clear_level, 0, MAX_LV) : null;
+  return { kind: 'weapon', id: w.id, name: w.name, lv, rarity: rankRarity(w.rarity) };
+}
+// Short text of rankClearWeapon: '+27 여명의 성검', '맨손', '—'.
+export function rankClearText(row) {
+  const c = rankClearWeapon(row);
+  return c.kind === 'fist' ? '맨손' : c.kind === 'none' ? '—' : (c.lv != null ? `+${c.lv} ` : '') + c.name;
 }
 
 // Rarity of a row ({ name, color, id } of RARITIES), or null if unknown.

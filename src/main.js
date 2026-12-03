@@ -1,19 +1,19 @@
-// Screen wiring: DOM panels (tabs: 강화 / 뽑기 / 보관함 / 상점), input, the rAF
+// Screen wiring: DOM panels (tabs: 강화 / 뽑기 / 보관함 / 도감 / 상점), input, the rAF
 // loop, saving, sound, the gacha opening and the ending.
 import { MAX_LV, SHOP, KILLS_PER_STAGE, INV_MAX, PITY, RARITIES, enhanceCost, autoCost, autoRate,
   shardsOnDestroy, weaponById, weaponTrait, sellPrice, GOLD_SHOP, JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv } from './balance.js';
 import { formatNum } from './format.js';
 import { newState, equipped, weaponPower, autoEquipBest, tryEnhance, effectiveOdds, click, tick, buyAuto, buyShop,
   setStage, retreat, clickDamage, autoDps, recommendedStage, hitsToKill, bossReady, challengeBoss, setAutoAdvance,
-  buyGoldShop, spawnMonster } from './logic.js';
+  buyGoldShop, spawnMonster, codexRecord } from './logic.js';
 import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm } from './gacha.js';
 import { SAVE_KEY, saveToStorage, loadFromStorage } from './save.js';
 import { rankRecordFromState, validateNickname, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
-  rankFormatTime, rankRarity } from './ranking.js';
+  rankFormatTime, rankRarity, rankClearWeapon, rankBestRarity } from './ranking.js';
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
 import { createAudio } from './audio.js';
 import { uiSpriteSize, uiSortInv, uiBatchList, uiJosa, uiTraitLines, uiRatePct, uiRevealSchedule, uiSpriteURL, uiRankOf, uiRarityOf,
-  UI_TRAIT_MARK, UI_BATCH_MAX_LV } from './ui.js';
+  UI_TRAIT_MARK, UI_BATCH_MAX_LV, uiCodexModel, uiCodexLines, uiTraitShort, uiSilhouetteURL, uiPct } from './ui.js';
 
 // Tiny pixel icons as crisp SVG.
 const UI_ICONS = {
@@ -61,6 +61,15 @@ function ui_cellImgStyle(spriteId) { // fits a 46 px cell: integer zoom, or a sm
 const ui_esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function ui_traitChips(id) {
   return uiTraitLines(id).map((l) => `<span class="trait" style="--tc:${UI_TRAIT_MARK[l.type][1]}">${ui_esc(l.text)}</span>`).join('');
+}
+// 38 px 도감 icon: integer zoom, or a smooth shrink for big sprites.
+function ui_cxImgStyle(spriteId) {
+  const [w, h] = uiSpriteSize(spriteId), m = Math.max(w, h);
+  return m > 38 ? `width:${Math.round(w * 38 / m)}px;image-rendering:auto` : `width:${w * Math.max(1, Math.floor(38 / m))}px`;
+}
+// Rarity name as a coloured span (mythic: rainbow).
+function ui_rarSpan(R) {
+  return R ? `<span${R.id === 'mythic' ? ' class="rainbow"' : ''} style="color:${R.color}">${ui_esc(R.name)}</span>` : '—';
 }
 function ui_nameHtml(item) {
   const w = weaponById(item.id);
@@ -123,12 +132,14 @@ function main_boot() {
     + `<span class="rp">${uiRatePct(r.rate)}</span>`).join('');
 
   // ---- tabs
-  const TABS = ['enhance', 'gacha', 'inv', 'shop'];
+  const TABS = ['enhance', 'gacha', 'inv', 'codex', 'shop'];
   let tab = '';
   const newUids = new Set(); // pulled since the inventory was last looked at
+  const newCodex = new Set(); // weapon ids discovered since the 도감 was last looked at
   function setTab(t) {
     if (!TABS.includes(t) || t === tab) return;
     if (tab === 'inv') newUids.clear(); // NEW marks were seen
+    if (tab === 'codex') newCodex.clear();
     tab = t;
     for (const k of TABS) { $(k).classList.toggle('on', k === t); $('tab_' + k).classList.toggle('on', k === t); }
     disarmSell(); disarmBatch();
@@ -215,11 +226,11 @@ function main_boot() {
     for (const f of sc.freezes) at(f.at, () => audio.sfx('riser', f.dur, f.rank >= RARITIES.length - 1));
     for (const r of sc.reveals) at(r.at, () => audio.sfx('reveal', r.rank, r.i));
   }
-  function startGacha(items, first) {
+  function startGacha(items, first, codex = []) {
     if (!items.length) return;
     gachaPending = true;
     for (const it of items) newUids.add(it.uid);
-    queue.push({ type: 'gacha', items, first });
+    queue.push({ type: 'gacha', items, first, codex });
     notes.gachaMsg = null;
     disarmSell(); disarmBatch();
     update();
@@ -233,9 +244,23 @@ function main_boot() {
       else note('gachaMsg', '뽑기권이 부족해요 — 골드로 구매하세요', 'var(--bad)');
       return;
     }
-    startGacha(r.items, first);
+    startGacha(r.items, first, r.codex || []);
+  }
+  // 도감 events (see codexRecord): canvas banners, in order; milestones also under the weapon.
+  function celebrateCodex(events) {
+    const lines = uiCodexLines(events);
+    if (!lines.length) return;
+    for (const e of events) if (e.type === 'codexNew') newCodex.add(e.id);
+    for (const l of lines) {
+      const col = l.kind === 'set' ? l.color : l.kind === 'milestone' ? '#6ad8ff' : '#7cf08a';
+      banner(56, l.text, { color: col, size: l.kind === 'set' ? 18 : 15, pop: true, rise: 8, life: 1.7 }, 1.1,
+        { text: l.sub, color: l.kind === 'new' ? '#ffd0b0' : '#bff4ff', size: 12, pop: true });
+      if (l.kind === 'milestone') fx.floatText(SWORD_POS.x, SWORD_POS.y + 112, `${l.text}: ${l.sub}`, { color: '#6ad8ff', size: 12, pop: true, rise: 10, life: 2.2, slot: 'swordSub', z: 1 });
+    }
+    setTimeout(() => audio.sfx('ticket'), 250);
   }
   function gachaDone(run) { // the reveal finished (or was skipped): tell what came out
+    celebrateCodex(run.codex || []);
     const best = run.items.reduce((b, it) => (uiRankOf(it.id) > uiRankOf(b.id) ? it : b), run.items[0]);
     const R = uiRarityOf(best.id), w = weaponById(best.id);
     const eq = equipped(state), ep = eq ? weaponPower(eq) : 0;
@@ -360,6 +385,7 @@ function main_boot() {
     if (!it) { setMsg('무기가 없어요', 'c-bad', '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요'); return; }
     const oldLv = it.lv, w = weaponById(it.id), shards0 = state.shards;
     const r = tryEnhance(state, rng);
+    if (r.codex && r.codex.length) celebrateCodex(r.codex);
     if (r.result === 'max') { setMsg('이미 최대 강화입니다', 'c-dim'); return; }
     if (r.result === 'nogold') { setMsg('골드가 부족합니다', 'c-bad'); return; }
     const gained = state.shards - shards0;
@@ -427,6 +453,11 @@ function main_boot() {
     text($('endDes'), formatNum(state.stats.destroys));
     text($('endPulls'), formatNum(state.stats.pulls));
     text($('endLegends'), formatNum(state.stats.legends));
+    const cwi = state.clearWeapon, cww = cwi && weaponById(cwi.id), cwr = cww ? uiRarityOf(cww.id) : null;
+    html($('endWeapon'), cww ? `<span style="color:${cwr.color}"${cwr.id === 'mythic' ? ' class="rainbow"' : ''}>+${cwi.lv} ${ui_esc(cww.name)}</span> (${ui_esc(cwr.name)})`
+      : cwi && cwi.id === 'fist' ? '맨손' : '—');
+    const br = rankBestRarity(state);
+    html($('endRarity'), br >= 0 ? ui_rarSpan(RARITIES[br]) : '—');
     rankFormRefresh();
     $('ending').classList.add('show');
   }
@@ -464,6 +495,15 @@ function main_boot() {
       if (R && R.id === 'mythic') rar.className = 'rainbow';
       else rar.style.color = R ? R.color : 'var(--dim)';
       td('rar', '').appendChild(rar);
+      const cw = rankClearWeapon(r), cell = td('cw', ''), sp = document.createElement('span');
+      if (cw.kind === 'weapon') {
+        if (cw.lv != null) { const l = document.createElement('span'); l.className = 'cl'; l.textContent = '+' + cw.lv; cell.append(l, ' '); }
+        sp.textContent = cw.name;
+        if (cw.rarity.id === 'mythic') sp.className = 'rainbow'; else sp.style.color = cw.rarity.color;
+        cell.title = `${cw.rarity.name} ${cw.name}` + (cw.lv != null ? ` +${cw.lv}` : '');
+      } else if (cw.kind === 'fist') { sp.textContent = '맨손'; sp.className = 'bare'; }
+      else { sp.textContent = '—'; sp.className = 'na'; cell.title = '클리어 무기가 기록되기 전의 기록이에요'; }
+      cell.appendChild(sp);
       td('pulls', formatNum(r.pulls));
       tb.appendChild(tr);
     });
@@ -585,7 +625,8 @@ function main_boot() {
             audio.sfx('jackpot');
           }
           if (ev.isBoss) {
-            const sub = ev.tickets ? { text: `뽑기권 +${ev.tickets}`, color: '#ff9ad0', size: 15, pop: true, dy: 4 } : null;
+            const gift = [ev.tickets ? `뽑기권 +${ev.tickets}` : '', ev.protect ? `방지권 +${ev.protect}` : ''].filter(Boolean).join(' · ');
+            const sub = gift ? { text: gift, color: '#ff9ad0', size: 15, pop: true, dy: 4 } : null;
             banner(92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 }, 1.0, sub);
             if (ev.tickets) setTimeout(() => audio.sfx('ticket'), 450);
           }
@@ -609,10 +650,11 @@ function main_boot() {
           endTimer = setTimeout(() => { endTimer = 0; showEnding(); }, 900);
           break;
         case 'gacha': {
-          const results = ev.items.map((it) => ({ id: it.id, rarity: weaponById(it.id).rarity }));
+          const fresh = new Set(ev.codex.filter((e) => e.type === 'codexNew').map((e) => e.id)); // first copy of each is NEW
+          const results = ev.items.map((it) => ({ id: it.id, rarity: weaponById(it.id).rarity, isNew: fresh.delete(it.id) }));
           fx.gacha(results);
           gachaPending = false;
-          gachaRun = { items: ev.items, first: ev.first };
+          gachaRun = { items: ev.items, first: ev.first, codex: ev.codex };
           scheduleGachaSounds(results);
           break;
         }
@@ -684,9 +726,8 @@ function main_boot() {
     put($('barX'), ':w', o.destroy, (v) => { $('barX').style.width = v * 100 + '%'; });
     const sod = eq ? Math.floor(shardsOnDestroy(lv) * (1 + weaponTrait(eq.id, 'shard'))) : 0;
     text($('destroyHint'), !eq ? '' : atMax ? '최대 강화 달성' : o.destroy > 0 ? (sod ? `파괴 시 파편 +${sod}` : '파괴 주의') : lv < 3 ? '안전 구간 (+0~+2)' : '파괴 없음');
-    let icons = '<span style="margin-right:4px">방지권</span>';
-    for (let i = 0; i < 3; i++) icons += ui_icon('shield', 16, i < s.protect ? '' : 'empty');
-    html($('protectIcons'), icons + `<span class="num">&nbsp;${s.protect}장</span>`);
+    html($('protectIcons'), `<span style="margin-right:4px">방지권</span>${ui_icon('shield', 18, s.protect ? '' : 'empty')}`
+      + `<span class="pn${s.protect ? '' : ' zero'}">×${formatNum(s.protect)}</span>`);
     const up = $('useProtect');
     if (up.checked !== s.useProtect) up.checked = s.useProtect;
     text($('useProtectLbl'), `파괴 방지권 사용 (보유 ${s.protect}장)`);
@@ -775,7 +816,44 @@ function main_boot() {
         : `커먼·언커먼 +0~${UI_BATCH_MAX_LV} 일괄 판매 (${batch.length}개 · ${formatNum(batchGold)}G)`);
     drawNote('invMsg', busy ? '뽑기 연출 중에는 판매할 수 없어요' : '', 'var(--dim)');
 
+    // ---- 도감 tab
+    if (tab === 'codex') {
+      const m = uiCodexModel(s);
+      text($('cxFound'), String(m.found));
+      text($('cxTotal'), String(m.total));
+      text($('cxAtk'), '+' + uiPct(m.atk));
+      put($('cxBar'), ':w', m.found, (v) => { $('cxBar').style.width = (v / m.total) * 100 + '%'; });
+      html($('cxSets'), m.groups.map((g) => `<span class="cxSet${g.complete ? ' done' : ''}${g.rarity.id === 'mythic' ? ' myth' : ''}" style="--rc:${g.rarity.color}"`
+        + ` title="${ui_esc(`${g.rarity.name} ${g.found}/${g.total}`)}">${g.found}/${g.total}</span>`).join(''));
+      html($('cxNote'), `새 무기 발견마다 공격력 +${uiPct(m.findAtk)} · 무기마다 +10/+20/+30 첫 달성 시 방지권 +1<br>`
+        + `세트 완성 <b>${m.sets}/7</b>` + (m.next != null ? ` · 가장 가까운 세트까지 <b>${m.next}개</b>` : ' · 모든 세트 완성!'));
+      let list = '';
+      for (const g of m.groups) {
+        const R = g.rarity, bonus = `공격력 +${uiPct(g.set.atk)} · 방지권 ${g.set.protect}`;
+        list += `<div class="cxGrp" style="--rc:${R.color}"><div class="cxGh"><span>${ui_esc(R.name)}</span><span class="n">${g.found}/${g.total}</span>`
+          + `<span class="bonus${g.complete ? ' done' : ''}">${g.complete ? '✓ 세트 ' + bonus : '세트: ' + bonus}</span></div><div class="cxGrid">`;
+        for (const it of g.items) {
+          const w = weaponById(it.id);
+          const pips = it.pips.map((on, i) => `<i class="pip${on ? ' on' : ''}" title="+${(i + 1) * 10} 달성 보상${on ? ' 받음' : ''}"></i>`).join('');
+          list += it.found
+            ? `<div class="cx r${uiRankOf(it.id)}" data-cx="${it.id}" title="${ui_esc(`${R.name} ${it.name} · 최고 +${it.best}\n${uiTraitLines(it.id).map((l) => l.text).join('\n')}`)}">`
+              + `<span class="ic"><img src="${uiSpriteURL(it.spriteId)}" alt="" style="${ui_cxImgStyle(it.spriteId)}"></span>`
+              + `<span class="nm">${ui_esc(it.name)}</span><span class="tr">${w.traits.map((t) => ui_esc(uiTraitShort(t))).join(' · ')}</span>`
+              + `<span class="lvRow"><span class="b">+${it.best}</span>${pips}</span>${newCodex.has(it.id) ? '<span class="nw">NEW</span>' : ''}</div>`
+            : `<div class="cx off" data-cx="${it.id}" title="아직 발견하지 못한 ${ui_esc(R.name)} 무기">`
+              + `<span class="ic"><img src="${uiSilhouetteURL(it.spriteId)}" alt="" style="${ui_cxImgStyle(it.spriteId)}"></span>`
+              + `<span class="nm">???</span><span class="tr">미발견</span><span class="lvRow"><span class="b">—</span>${pips}</span></div>`;
+        }
+        list += '</div></div>';
+      }
+      html($('cxList'), list);
+    }
+
     // ---- tab badges
+    const bc = $('badge_codex');
+    text(bc, newCodex.size ? '+' + newCodex.size : '');
+    show(bc, newCodex.size > 0 && tab !== 'codex');
+    cls(bc, 'new', true);
     const bg = $('badge_gacha');
     text(bg, s.tickets > 0 ? String(s.tickets) : '');
     show(bg, s.tickets > 0 && tab !== 'gacha');
@@ -938,14 +1016,15 @@ function main_boot() {
     // the reveal, so legend/mythic openings can be checked without luck.
     forcePull(ids) {
       if (gachaBusy()) return null;
-      const items = [];
+      const items = [], codex = [];
       for (const id of ids) {
         if (!weaponById(id) || state.inv.length >= INV_MAX) break;
         const it = { uid: state.nextUid++, id, lv: 0 };
         state.inv.push(it); items.push(it);
+        codex.push(...codexRecord(state, id, 0));
       }
       if (!equipped(state) && items.length) autoEquipBest(state);
-      startGacha(items, false);
+      startGacha(items, false, codex);
       return items.map((it) => it.uid);
     },
   };

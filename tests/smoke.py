@@ -3,7 +3,8 @@
 # Uses Playwright with the system Chrome, headless, file:// URL (no server).
 # Writes dist/shot-start.png, shot.png, shot-gacha.png, shot-inventory.png, shot-enhance.png,
 # shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png, shot-shop.png, shot-jackpot.png,
-# shot-1080-shop.png, shot-720-shop.png, shot-ranking*.png, shot-ending-rank.png, shot-landing-hall*.png
+# shot-1080-shop.png, shot-720-shop.png, shot-ranking*.png, shot-ending-rank.png, shot-landing-hall*.png,
+# shot-codex.png, shot-enhance30.png, shot-gacha-new.png
 # (+ a few readability shots). The ranking server is mocked with page.route.
 import os, sys, json
 from playwright.sync_api import sync_playwright
@@ -54,9 +55,17 @@ SUPA_KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1'
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Expose-Headers': 'Content-Range'}
 RARS = ['common', 'uncommon', 'rare', 'epic', 'unique', 'legend', 'mythic']
+CLEAR = [('genesis_blade', 'mythic', 30), ('dawn_holy', 'legend', 27), ('dragon_slayer', 'unique', 24), None, ('fist', None, 0),
+         ('aegis_blade', 'epic', 22), ('clover_saber', 'rare', 21)]
 def fake_rows(n=12):
-    rows = [{'nickname': f'대장장이{i + 1}', 'clear_seconds': 1500 + i * 400, 'destroys': i * 3, 'best_level': 25 - i % 7,
-             'best_rarity': RARS[6 - i % 7], 'pulls': 40 + i * 9, 'created_at': '2026-12-03T00:00:00Z'} for i in range(n)]
+    rows = []
+    for i in range(n):
+        r = {'nickname': f'대장장이{i + 1}', 'clear_seconds': 1500 + i * 400, 'destroys': i * 3, 'best_level': 30 - i % 7,
+             'best_rarity': RARS[6 - i % 7], 'pulls': 40 + i * 9, 'created_at': '2026-12-03T00:00:00Z'}
+        c = CLEAR[i % len(CLEAR)]
+        if c is not None:  # row 3 (and every 7th after it) is a legacy row from before the clear_* columns
+            r.update({'clear_weapon': c[0], 'clear_rarity': c[1], 'clear_level': c[2]})
+        rows.append(r)
     rows[1]['nickname'] = '<img src=x onerror="window.__xss=1">'
     return rows
 mock = {'get': 'rows', 'post': 201, 'rows': fake_rows(20)}
@@ -78,6 +87,12 @@ def supa_route(route):
         sec = int(req.url.split('clear_seconds=lt.')[1].split('&')[0])
         n = sum(1 for r in mock['rows'] if r['clear_seconds'] < sec)
         return route.fulfill(status=200, headers=dict(CORS, **{'Content-Range': f'0-0/{n}'}), content_type='application/json', body='[]')
+    if mock['get'] == 'legacy':  # the table before the content2 SQL: no clear_* columns
+        if 'clear_weapon' in req.url:
+            return route.fulfill(status=400, headers=CORS, content_type='application/json',
+                body=json.dumps({'code': '42703', 'message': 'column rankings.clear_weapon does not exist'}))
+        rows = [{k: v for k, v in r.items() if not k.startswith('clear_') or k == 'clear_seconds'} for r in mock['rows']]
+        return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows[:10]))
     rows = [] if mock['get'] == 'empty' else mock['rows']
     lim = int(req.url.split('limit=')[1].split('&')[0]) if 'limit=' in req.url else len(rows)
     return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows[:lim]))
@@ -259,7 +274,41 @@ with sync_playwright() as p:
     pg.screenshot(path=os.path.join(DIST, 'shot-inventory.png'))
     ok, d = no_scroll(pg, 1280, 800)
     check(ok, f'no scroll at 1280x800 on the inventory tab ({d})')
+
+    # ---- 도감 tab: progress, sets, found / unknown cards, NEW marks
+    tabs_fit = pg.evaluate("() => [...document.querySelectorAll('#tabs .tab')].every((t) => t.scrollWidth <= t.clientWidth + 1) && document.querySelector('#tabs').scrollWidth <= document.querySelector('#tabs').clientWidth")
+    check(tabs_fit and pg.locator('#tabs .tab').count() == 5, '1280x800: 5 tabs fit (강화/뽑기/보관함/도감/상점)')
+    pg.evaluate('''() => { const s = window.__game.state;
+        for (const id of ['kitchen_knife', 'stone_hammer', 'bronze_mace', 'twin_daggers', 'clover_saber', 'aegis_blade', 'blood_katana', 'titan_maul'])
+          if (!s.codex[id]) s.codex[id] = { found: true, best: 0 };
+        s.codex.titan_maul.best = 27; s.codex.blood_katana.best = 12; }''')
+    found0 = G(pg, 'return Object.keys(s.codex).length;')
+    pg.click('#tab_codex'); pg.click('#tab_inv')  # earlier pulls' NEW marks are seen
+    pg.evaluate("() => window.__game.forcePull(['genesis_blade'])")
+    pg.wait_for_timeout(500)
+    canvas_click(pg); pg.wait_for_timeout(150); canvas_click(pg); wait_gacha_closed(pg)
+    pg.wait_for_timeout(150)
+    bn = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner' || t.slot === 'bannerSub').map(t => t.text)")
+    check('도감 등록!' in bn and '공격력 +1%' in bn, f'codex discovery banner after the reveal ({bn})')
+    check(pg.inner_text('#badge_codex') == '+1' and pg.is_visible('#badge_codex'), f'도감 tab badge counts the new entry ({pg.inner_text("#badge_codex")!r})')
+    pg.click('#tab_codex')
+    pg.wait_for_timeout(150)
+    nfound = G(pg, 'return Object.keys(s.codex).length;')
+    check(pg.inner_text('#cxFound') == str(nfound) and nfound == found0 + 1 and pg.inner_text('#cxTotal') == '42', f'codex header: found {pg.inner_text("#cxFound")}/42')
+    check(pg.locator('#cxList .cxGrp').count() == 7 and pg.locator('#cxList .cx').count() == 42, 'codex lists 42 weapons in 7 rarity groups')
+    check(pg.locator('#cxList .cx.off').count() == 42 - nfound and pg.locator('#cxList .cx.off .nm').first.inner_text() == '???', 'undiscovered weapons: silhouette + ???')
+    tm = pg.locator('#cxList .cx[data-cx="titan_maul"]')
+    check('+27' in tm.inner_text() and '거인의 철퇴' in tm.inner_text() and '공격 +40%' in tm.inner_text() and tm.locator('.pip.on').count() == 2,
+          f'found card: name, trait, best +lv, 2 of 3 milestone pips ({tm.inner_text()!r})')
+    check(pg.locator('#cxList .cx[data-cx="genesis_blade"] .nw').count() == 1, 'just-found weapon marked NEW in the codex')
+    atk = pg.inner_text('#cxAtk')
+    check(atk.startswith('+') and atk.endswith('%'), f'codex attack bonus shown ({atk})')
+    check('세트 완성' in pg.inner_text('#cxNote') and pg.locator('#cxSets .cxSet').count() == 7, f'set progress shown ({pg.inner_text("#cxNote")!r})')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'no page scroll at 1280x800 on the codex tab ({d})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-codex.png'))
     pg.click('#tab_enhance')
+    check(not pg.is_visible('#badge_codex'), 'leaving the codex clears its badge')
 
     # ---- persistence across reload (inventory kept)
     snap = G(pg, 'return JSON.stringify({ inv: s.inv, equip: s.equip, n: s.stats.enhances, auto: s.autoLv });')
@@ -336,7 +385,7 @@ with sync_playwright() as p:
     b1 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner' || t.slot === 'bannerSub').map(t => t.text)")
     pg.wait_for_timeout(1000)
     b2 = pg.evaluate("() => window.__game.fx.textsSnapshot().filter(t => t.slot === 'banner').map(t => t.text)")
-    check(b1 == ['보스 격파!', '뽑기권 +1'] and b2 == ['스테이지 11'], f'banner order boss kill (+ticket) -> stage ({b1} then {b2})')
+    check(b1 == ['보스 격파!', '뽑기권 +1 · 방지권 +2'] and b2 == ['스테이지 11'], f'banner order boss kill (+ticket, +protect) -> stage ({b1} then {b2})')
     check(S(pg, 'tickets') == 1, 'first clear gives a ticket')
 
     # boss kill advances even with auto-advance OFF (R6)
@@ -433,6 +482,27 @@ with sync_playwright() as p:
     pg.wait_for_timeout(180)
     pg.screenshot(path=os.path.join(DIST, 'shot-enhance.png'))
 
+    # ---- +30: maximal aura, protect tickets shown as a count, milestone reward banner
+    pg.evaluate('''() => { const s = window.__game.state; s.protect = 12; s.gold = 1e30; s.bestLv = 29;
+        const it = s.inv.find((x) => x.uid === s.equip); it.lv = 29; s.codex[it.id] = { found: true, best: 25 }; }''')
+    ok = False
+    for _ in range(60):
+        pg.evaluate('() => { const s = window.__game.state; s.inv.find((x) => x.uid === s.equip).lv = 29; s.protect = Math.max(s.protect, 12); }')
+        pg.click('#enhanceBtn')
+        if G(pg, 'return s.inv.find((x) => x.uid === s.equip).lv;') == 30:
+            ok = True; break
+        pg.wait_for_timeout(1300)
+    check(ok, 'reached +30')
+    pg.wait_for_timeout(250)
+    pt = pg.inner_text('#protectIcons')
+    check(f"×{S(pg, 'protect')}" in pt and pg.locator('#protectIcons svg').count() == 1, f'protect tickets: one icon and the count ({pt!r})')
+    tx = pg.evaluate("() => window.__game.fx.textsSnapshot().map(t => t.text)")
+    check(any('+30 달성 보상' in t for t in tx) and S(pg, 'codex.golddragon_fang.best') == 30, f'+30 codex milestone celebrated ({[t for t in tx if "달성" in t]})')
+    check('최대 강화' in pg.inner_text('#enhanceBtn'), '+30 is the max: button says 최대 강화')
+    pg.wait_for_timeout(1500)
+    pg.screenshot(path=os.path.join(DIST, 'shot-enhance30.png'))
+    pg.evaluate('() => { const s = window.__game.state; s.inv.find((x) => x.uid === s.equip).lv = 16; s.protect = 3; }')
+
     # ---- protect toggle: visible, unchecking persists after reload
     check(pg.is_visible('#useProtect') and '파괴 방지권 사용' in pg.inner_text('#useProtectLbl'), 'protect toggle visible')
     check(pg.is_checked('#useProtect'), 'protect toggle default checked')
@@ -489,9 +559,15 @@ with sync_playwright() as p:
     nrows = pg.locator('#rankRows tr').count()
     check(nrows == 20, f'ranking modal lists the server rows ({nrows})')
     first = pg.locator('#rankRows tr').first.inner_text()
-    check('대장장이1' in first and '0:25:00' in first and '+25' in first and '미스틱' in first, f'ranking row: name, h:mm:ss, +N, rarity ({first!r})')
+    check('대장장이1' in first and '0:25:00' in first and '+30' in first and '미스틱' in first and '창세의 검' in first, f'ranking row: name, h:mm:ss, +N, rarity, clear weapon ({first!r})')
     hdr = pg.inner_text('#rankTable thead')
-    check(all(h in hdr for h in ['순위', '닉네임', '클리어 시간', '파괴', '최고 강화', '최고 등급', '뽑기']), f'ranking columns ({hdr!r})')
+    check(all(h in hdr for h in ['순위', '닉네임', '클리어 시간', '파괴', '최고 강화', '최고 뽑기', '클리어 무기', '뽑기']), f'ranking columns ({hdr!r})')
+    cws = [pg.locator('#rankRows tr').nth(i).locator('td.cw').inner_text() for i in range(5)]
+    check(cws == ['+30 창세의 검', '+27 여명의 성검', '+24 용살검', '—', '맨손'], f'clear weapon cells: +lv name / legacy — / 맨손 ({cws})')
+    cwc = pg.locator('#rankRows tr').nth(1).locator('td.cw span').last.evaluate('e => getComputedStyle(e).color')
+    check(cwc == 'rgb(255, 138, 28)', f'clear weapon in its rarity colour (레전드 {cwc})')
+    ov = pg.evaluate("() => { const b = document.querySelector('#rankBody'); return b.scrollWidth <= b.clientWidth; }")
+    check(ov, '1280x800: ranking table fits without a horizontal scroll')
     second = pg.locator('#rankRows tr').nth(1).locator('td.nick')
     check(second.inner_text() == '<img src=x onerror="window.__xss=1">' and pg.locator('#rankRows img').count() == 0
           and not pg.evaluate('() => window.__xss'), 'ranking: nickname shown as text, never as HTML')
@@ -550,6 +626,9 @@ with sync_playwright() as p:
     pg.mouse.click(x, y)
     pg.wait_for_timeout(1700)
     check(S(pg, 'cleared') is True and pg.is_visible('#ending'), 'ending overlay after final boss')
+    cwt, brt = pg.inner_text('#endWeapon'), pg.inner_text('#endRarity')
+    exp = G(pg, "const w = s.clearWeapon; return w && w.id !== 'fist' ? '+' + w.lv : '맨손';")
+    check(cwt.startswith(exp) and '(' in cwt and brt == '미스틱', f'ending: shows the clear weapon and best pulled rarity ({cwt!r}, {brt!r})')
     pg.screenshot(path=os.path.join(DIST, 'shot-ending.png'))
 
     # ---- ending: ranking submit (mocked server)
@@ -572,12 +651,14 @@ with sync_playwright() as p:
     pg.screenshot(path=os.path.join(DIST, 'shot-ending-error.png'))
     mock['post'] = 201
     pg.click('#rankSubmit')
-    pg.wait_for_function("() => /위/.test(document.querySelector('#rankMsg').textContent) && !document.querySelector('#rankMsg').classList.contains('busy')", timeout=5000)
+    pg.wait_for_function("() => /지금 \\d+위|TOP 20 밖|확인하세요\\)/.test(document.querySelector('#rankMsg').textContent)", timeout=5000)
     msg = pg.inner_text('#rankMsg')
     check(msg == '등록됐어요! 지금 7위', f'submit: shows the position ({msg!r})')
     body, hd = posts[-1]['body'], posts[-1]['headers']
     # stats.bestRarity was set to legend, but a mythic from the forced pulls is still held
-    check(body == {'nickname': '강화왕', 'clear_seconds': 3723, 'destroys': 7, 'best_level': 19, 'best_rarity': 'mythic', 'pulls': 64},
+    cw = G(pg, 'return s.clearWeapon;')
+    check(body == {'nickname': '강화왕', 'clear_seconds': 3723, 'destroys': 7, 'best_level': 19, 'best_rarity': 'mythic', 'pulls': 64,
+                   'clear_weapon': 'golddragon_fang', 'clear_rarity': 'mythic', 'clear_level': cw['lv']} and cw['id'] == 'golddragon_fang',
           f'submit: record sent ({body})')
     check(hd.get('apikey') == SUPA_KEY and 'authorization' not in hd and hd.get('prefer') == 'return=minimal', f'submit: apikey header only ({hd})')
     check(S(pg, 'rankSubmitted') is True and pg.is_disabled('#rankSubmit') and pg.is_disabled('#rankName'), 'submit: no second submit for this run')
@@ -674,7 +755,7 @@ with sync_playwright() as p:
 
     # ---- landing page: 명예의 전당 (mocked TOP 10, then offline)
     LAND = 'file://' + os.path.join(ROOT, 'index.html')
-    for mode in ('rows', 'abort'):
+    for mode in ('rows', 'legacy', 'abort'):
         ctx3 = br.new_context(viewport={'width': 1280, 'height': 800})
         ctx3.route(lambda u: not u.startswith(('file:', 'data:', SUPA)), lambda r: r.abort())  # web fonts etc.
         mock['get'] = mode; mock['rows'] = fake_rows(14)
@@ -689,12 +770,20 @@ with sync_playwright() as p:
             n = pg3.locator('#hallRows tr').count()
             t = pg3.locator('#hallRows tr').first.inner_text()
             check(n == 10 and '대장장이1' in t and '0:25:00' in t and pg3.is_hidden('#hallState'), f'landing: 명예의 전당 TOP 10 ({n}, {t!r})')
+            hh = pg3.inner_text('#hallTable thead')
+            cws = [pg3.locator('#hallRows tr').nth(i).locator('td.cw').inner_text() for i in range(5)]
+            check('최고 뽑기' in hh and '클리어 무기' in hh and cws == ['+30 창세의 검', '+27 여명의 성검', '+24 용살검', '—', '맨손'],
+                  f'landing: 최고 뽑기 / 클리어 무기 columns ({hh!r}, {cws})')
             check(pg3.locator('#hallRows img').count() == 0 and '<img' in pg3.locator('#hallRows tr').nth(1).inner_text(), 'landing: names as text')
             href = pg3.get_attribute('.hallMore', 'href')
             check(href == 'play.html#ranking' and '게임에서 전체 랭킹 보기' in pg3.inner_text('.hallMore'), f'landing: link to the in-game ranking ({href})')
             sw = pg3.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
             check(sw, 'landing: no horizontal overflow')
             pg3.locator('#hall').screenshot(path=os.path.join(DIST, 'shot-landing-hall.png'))
+        elif mode == 'legacy':
+            pg3.wait_for_selector('#hallRows tr', timeout=5000)
+            cws = set(pg3.locator('#hallRows td.cw').all_inner_texts())
+            check(pg3.locator('#hallRows tr').count() == 10 and cws == {'—'}, f'landing: table without the clear_* columns still loads, weapon shown as — ({cws})')
         else:
             pg3.wait_for_function("() => /랭킹을 불러오지 못했어요/.test(document.querySelector('#hallState').textContent)", timeout=5000)
             check(pg3.is_hidden('#hallTable'), 'landing offline: message instead of the table')

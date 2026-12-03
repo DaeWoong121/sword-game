@@ -109,7 +109,9 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .protectWarn { display: none; }
 .protectWarn.show { display: block; }
 .kv .v { color: var(--text); display: flex; align-items: center; gap: 3px; }
-#protectIcons svg.empty { opacity: .22; filter: grayscale(1); }
+#protectIcons svg.empty { opacity: .3; filter: grayscale(1); }
+#protectIcons .pn { font: 800 15px var(--mono); color: var(--cyan); }
+#protectIcons .pn.zero { color: var(--faint); }
 #enhanceBtn { width: 100%; margin-top: 10px; padding: 11px 12px 13px; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 18px; }
 #enhanceBtn .cost { font: 700 15px var(--mono); display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; background: rgba(60,20,0,.18); }
 #enhanceBtn:disabled .cost { background: rgba(0,0,0,.2); }
@@ -168,11 +170,11 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 
 /* tabs */
 #tabs { display: flex; gap: 4px; flex: none; }
-.tab { flex: 1; position: relative; font: 800 13px var(--ui); color: var(--dim); cursor: pointer; border: 0; padding: 8px 2px 9px; clip-path: var(--notch);
+.tab { flex: 1; min-width: 0; position: relative; font: 800 13px var(--ui); color: var(--dim); cursor: pointer; border: 0; padding: 8px 1px 9px; clip-path: var(--notch);
   background: #1a141d; box-shadow: inset 0 0 0 2px #2a2029, inset 0 -3px 0 #120d14; white-space: nowrap; }
 .tab:hover { color: var(--text); }
 .tab.on { color: #ffe6c0; background: linear-gradient(var(--panel2), var(--panel)); box-shadow: inset 0 0 0 2px var(--edge), inset 0 -3px 0 var(--ember); }
-.tab .badge { display: none; vertical-align: 1px; margin-left: 3px; font: 800 9px var(--mono); line-height: 12px; padding: 0 3px; color: #2a0a1a; background: #ff9ad0; }
+.tab .badge { display: none; position: absolute; top: 3px; right: 4px; font: 800 8px var(--mono); line-height: 10px; padding: 0 2px; color: #2a0a1a; background: #ff9ad0; box-shadow: 0 0 0 1px #120d14; }
 .tab .badge.show { display: inline-block; }
 .tab .badge.warn { background: var(--bad); color: #fff; }
 .tab .badge.new { background: var(--ok); color: #0a2a10; }
@@ -233,6 +235,43 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 .rateNote { margin-top: 6px; font-size: 11px; color: var(--dim); }
 .priceNote { margin-top: 4px; font-size: 11px; color: var(--dim); text-align: center; }
 .priceNote b { color: #ff9ad0; font-weight: 700; }
+
+/* 도감 tab */
+.cxHead { background: #120d14; padding: 8px 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.cxTop { display: flex; align-items: baseline; gap: 8px; }
+.cxTop b { font: 800 22px var(--mono); color: #ffe6c0; }
+.cxTop .tot { font: 700 13px var(--mono); color: var(--dim); }
+.cxTop .atk { margin-left: auto; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.cxTop .atk b { font-size: 16px; color: #ff9a6a; }
+.cxBar { height: 8px; margin: 6px 0 7px; background: #0b080c; box-shadow: 0 0 0 2px #0b080c; }
+.cxBar i { display: block; height: 100%; background: repeating-linear-gradient(90deg, #7cf08a 0 6px, #4ac45a 6px 8px); }
+.cxSets { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cxSet { font: 800 10px var(--mono); text-align: center; padding: 2px 0; color: var(--rc); background: #1a141d; box-shadow: inset 0 0 0 1px #2a2029; white-space: nowrap; }
+.cxSet.done { color: #120d14; background: var(--rc); box-shadow: none; }
+.cxSet.myth.done { animation: mythBg 3s steps(1) infinite; }
+.cxNote { margin-top: 6px; font-size: 11px; color: var(--dim); word-break: keep-all; }
+.cxNote b { color: var(--ok); }
+.cxGrp { margin-top: 10px; }
+.cxGh { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 800; color: var(--rc); padding-bottom: 3px; border-bottom: 2px solid #2e2430; margin-bottom: 4px; }
+.cxGh .n { font-family: var(--mono); color: var(--text); }
+.cxGh .bonus { margin-left: auto; font-size: 10px; font-weight: 700; color: var(--dim); white-space: nowrap; }
+.cxGh .bonus.done { color: var(--ok); }
+.cxGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 3px; }
+.cx { display: grid; grid-template-columns: 38px 1fr; gap: 0 6px; align-items: center; padding: 4px 5px; min-height: 48px; position: relative;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 16%, #120d14), #120d14 60%); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rc) 70%, #120d14); }
+.cx.off { background: #0f0b11; box-shadow: inset 0 0 0 2px #241c26; }
+.cx .ic { width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; grid-row: 1 / span 3; }
+.cx .ic img { image-rendering: pixelated; max-width: 38px; max-height: 38px; }
+.cx .nm { font-size: 11px; font-weight: 800; color: #ece4f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.cx.off .nm { color: var(--faint); letter-spacing: .1em; }
+.cx .tr { font-size: 10px; font-weight: 700; color: var(--rc); line-height: 1.25; word-break: keep-all; }
+.cx.off .tr { color: #4a3e4c; }
+.cx .lvRow { display: flex; align-items: center; gap: 3px; font: 800 11px var(--mono); color: #fff; line-height: 1.2; }
+.cx .lvRow .b { margin-right: 2px; min-width: 22px; }
+.cx .pip { width: 12px; height: 6px; background: #241c26; box-shadow: inset 0 0 0 1px #3a2e3a; }
+.cx .pip.on { background: var(--gold); box-shadow: inset 0 -2px 0 #b8801a; }
+.cx .nw { position: absolute; right: 2px; top: 2px; font: 800 8px var(--mono); line-height: 11px; padding: 0 2px; color: #0a2a10; background: var(--ok); }
+.cx.r6:not(.off) { animation: mythEdge 3s steps(1) infinite; }
 
 /* inventory tab */
 .seg { display: inline-flex; gap: 2px; }
@@ -309,13 +348,15 @@ body.narrow .tabPanel { overflow: visible; }
 .rankRow input:disabled { color: var(--dim); box-shadow: inset 0 0 0 2px #2a2029; }
 .rankRow input::placeholder { color: var(--faint); }
 .rankRow .btn { flex: none; }
+.rankWhat { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; margin-bottom: 8px; font-size: 12px; color: var(--dim); }
+.rankWhat b { font-weight: 800; color: var(--text); }
 .rankMsg { margin-top: 7px; min-height: 18px; font-size: 13px; font-weight: 700; color: var(--dim); word-break: keep-all; }
 .rankMsg.ok { color: var(--ok); } .rankMsg.bad { color: var(--bad); } .rankMsg.busy { color: var(--cyan); }
 /* ranking: TOP 20 modal */
 #rankModal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 30; padding: 16px;
   background: rgba(5, 3, 6, .82); }
 #rankModal.show { display: flex; }
-.rankCard { width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px 18px 14px; }
+.rankCard { width: min(820px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px 18px 14px; }
 .rankCard .cardTitle { font-size: 14px; }
 .rankBody { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .rankTable { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
@@ -327,7 +368,13 @@ body.narrow .tabPanel { overflow: visible; }
 .rankTable tr.p1 td.pos { color: #ffd84a; } .rankTable tr.p2 td.pos { color: #d8e0f0; } .rankTable tr.p3 td.pos { color: #e09a5a; }
 .rankTable td.time { color: var(--gold); }
 .rankTable td.des { color: #ff8a7a; }
-.rankTable td.rar { font-family: var(--ui); font-weight: 800; }
+.rankTable td.rar, .rankTable td.cw { font-family: var(--ui); font-weight: 800; }
+.rankTable th.cwh, .rankTable td.cw { text-align: left; }
+.rankTable td.cw { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.rankTable td.cw .na { color: var(--faint); font-weight: 400; }
+.rankTable td.cw .bare { color: #ffc0a0; }
+.rankTable td.cw .cl { font-family: var(--mono); }
+@media (max-width: 860px) { .rankTable .pulls { display: none; } .rankTable td, .rankTable th { padding-left: 5px; padding-right: 5px; } }
 .rankTable tr.me td { background: rgba(255, 138, 42, .14); }
 .rankTable tbody tr:hover td { background: rgba(255, 255, 255, .04); }
 .rankTable.empty thead { visibility: hidden; }
@@ -394,6 +441,7 @@ body.narrow .tabPanel { overflow: visible; }
       <button class="tab" data-tab="enhance" id="tab_enhance">강화</button>
       <button class="tab" data-tab="gacha" id="tab_gacha">뽑기<span class="badge" id="badge_gacha"></span></button>
       <button class="tab" data-tab="inv" id="tab_inv">보관함<span class="badge" id="badge_inv"></span></button>
+      <button class="tab" data-tab="codex" id="tab_codex">도감<span class="badge" id="badge_codex"></span></button>
       <button class="tab" data-tab="shop" id="tab_shop">상점<span class="badge" id="badge_shop"></span></button>
     </nav>
 
@@ -465,6 +513,17 @@ body.narrow .tabPanel { overflow: visible; }
       <div id="invMsg" class="gNote"></div>
     </section>
 
+    <section id="codex" class="panel tabPanel">
+      <div class="cardTitle">무기 도감<span class="r">모든 무기를 모아 보세요</span></div>
+      <div class="cxHead">
+        <div class="cxTop"><span>발견</span><b id="cxFound" class="num">0</b><span class="tot">/ <span id="cxTotal">42</span></span><span class="atk">도감 공격력 <b id="cxAtk" class="num">+0%</b></span></div>
+        <div class="cxBar"><i id="cxBar"></i></div>
+        <div id="cxSets" class="cxSets"></div>
+        <div id="cxNote" class="cxNote"></div>
+      </div>
+      <div id="cxList"></div>
+    </section>
+
     <section id="shop" class="panel tabPanel">
       <div class="cardTitle">골드 강화<span class="r">골드로 사는 영구 강화</span></div>
       <div id="goldShopList"></div>
@@ -488,6 +547,7 @@ body.narrow .tabPanel { overflow: visible; }
       <div><span>레전드 이상</span><b id="endLegends">0</b></div>
     </div>
     <div id="rankForm" class="rankForm">
+      <div class="rankWhat"><span>클리어 무기 <b id="endWeapon">—</b></span><span>최고 뽑기 등급 <b id="endRarity">—</b></span></div>
       <div class="rankRow">
         <input id="rankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="랭킹에 올릴 닉네임">
         <button id="rankSubmit" class="btn">랭킹 등록</button>
@@ -507,7 +567,7 @@ body.narrow .tabPanel { overflow: visible; }
     <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r">클리어 시간이 빠른 순</span></div>
     <div id="rankBody" class="rankBody">
       <table id="rankTable" class="rankTable">
-        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th>최고 등급</th><th>뽑기</th></tr></thead>
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th title="지금까지 뽑은 가장 높은 등급">최고 뽑기</th><th class="cwh" title="마왕을 쓰러뜨릴 때 장착한 무기">클리어 무기</th><th class="pulls">뽑기</th></tr></thead>
         <tbody id="rankRows"></tbody>
       </table>
       <div id="rankState" class="rankState"></div>
