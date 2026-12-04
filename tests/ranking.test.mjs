@@ -34,10 +34,11 @@ test('rankRecordFromState: held weapons count for best rarity, counts clamp to t
   assert.equal(Object.keys(rankLegacyRecord(bare)).sort().join(), 'best_level,best_rarity,clear_seconds,destroys,nickname,pulls');
 });
 test('rankTimeProblem: 10 min .. 10 h', () => {
-  assert.equal(rankTimeProblem(599), '10분 미만 기록은 등록할 수 없어요');
-  assert.equal(rankTimeProblem(600), null);
-  assert.equal(rankTimeProblem(36000), null);
-  assert.match(rankTimeProblem(36001), /10시간/);
+  assert.equal(rankTimeProblem(480), null);   // 8-minute clears are allowed
+  assert.equal(rankTimeProblem(1), null);
+  assert.equal(rankTimeProblem(36001), null);
+  assert.match(rankTimeProblem(0), /올바르지/);
+  assert.match(rankTimeProblem(NaN), /올바르지/);
 });
 
 // ---- nickname

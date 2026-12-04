@@ -8,8 +8,8 @@ export const RANK_URL = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co';
 export const RANK_KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1';
 export const RANK_TIMEOUT_MS = 8000;
 export const RANK_TOP = 20;
-export const RANK_MIN_SECONDS = 600;   // table check: clear_seconds 600..36000
-export const RANK_MAX_SECONDS = 36000;
+export const RANK_MIN_SECONDS = 1;     // no time limit: any finished run can be submitted
+export const RANK_MAX_SECONDS = 2147483647; // Postgres int max
 export const RANK_NICK_MAX = 12;
 const RANK_COLS = 'nickname,clear_seconds,destroys,best_level,best_rarity,pulls,clear_weapon,clear_rarity,clear_level,created_at';
 // Columns of the table before the content2 SQL script (see .superpowers/content2-a-report.md).
@@ -69,8 +69,7 @@ async function rankErrorCode(res) {
 
 // Why this clear time cannot be submitted (null = fine).
 export function rankTimeProblem(seconds) {
-  if (!(seconds >= RANK_MIN_SECONDS)) return '10분 미만 기록은 등록할 수 없어요';
-  if (seconds > RANK_MAX_SECONDS) return '10시간이 넘는 기록은 등록할 수 없어요';
+  if (!(seconds >= RANK_MIN_SECONDS) || !(seconds <= RANK_MAX_SECONDS)) return '기록 시간이 올바르지 않아요';
   return null;
 }
 

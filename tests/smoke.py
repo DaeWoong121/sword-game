@@ -632,8 +632,8 @@ with sync_playwright() as p:
     pg.screenshot(path=os.path.join(DIST, 'shot-ending.png'))
 
     # ---- ending: ranking submit (mocked server)
-    check(S(pg, 'playTime') < 600 and '10분 미만 기록은 등록할 수 없어요' in pg.inner_text('#rankMsg') and pg.is_disabled('#rankSubmit'),
-          f'under 10 min: cannot submit ({pg.inner_text("#rankMsg")!r})')
+    check(S(pg, 'playTime') < 600 and not pg.is_disabled('#rankSubmit') and '10분' not in pg.inner_text('#rankMsg'),
+          f'under 10 min: can still submit ({pg.inner_text("#rankMsg")!r})')
     pg.evaluate('() => { const s = window.__game.state; s.playTime = 3723.4; s.stats.destroys = 7; s.stats.pulls = 64; s.bestLv = 19; s.stats.bestRarity = 5; window.__game.showEnding(); }')
     check(not pg.is_disabled('#rankSubmit') and '1:02:03' in pg.inner_text('#rankMsg'), f'10 min+: form enabled ({pg.inner_text("#rankMsg")!r})')
     pg.click('#rankSubmit')
