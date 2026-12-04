@@ -30,15 +30,15 @@ test('odds sum to 1 for every level 0..30, all non-negative', () => {
   for (let lv = 0; lv <= MAX_LV; lv++) {
     const o = enhanceOdds(lv);
     assert.ok(Math.abs(o.success + o.down + o.destroy - 1) < 1e-9, `lv ${lv}`);
-    assert.ok(o.success > o.down, `lv ${lv}: success beats down`);
+    if (lv < MAX_LV) assert.ok(o.success > o.down, `lv ${lv}: success beats down`);
     for (const k of ['success', 'down', 'destroy']) assert.ok(o[k] >= 0, `${k} ${lv}`);
   }
 });
 
-test('destroy curve: none below +5, 5% at +5, rising to 30% at +30', () => {
+test('destroy curve: none below +5, 5% at +5, rising toward 30% by +29, 50% from +30', () => {
   for (let lv = 0; lv < DESTROY_FROM; lv++) assert.equal(enhanceOdds(lv).destroy, 0);
   assert.ok(Math.abs(enhanceOdds(5).destroy - 0.05) < 1e-12);
-  assert.ok(Math.abs(enhanceOdds(30).destroy - 0.30) < 1e-12);
+  assert.equal(enhanceOdds(30).destroy, 0.5); // +30 -> +31 uses the over-cap odds (rebirth only)
   for (let lv = 6; lv <= MAX_LV; lv++) assert.ok(enhanceOdds(lv).destroy > enhanceOdds(lv - 1).destroy);
   assert.ok(enhanceOdds(29).destroy > 0.28);
   assert.ok(enhanceOdds(20).destroy >= 0.15);

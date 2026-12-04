@@ -19,7 +19,7 @@ test('enhance cap: speedrun stops at +30, rebirth goes on', () => {
 });
 
 test('above +30: 25% success, 25% down, 50% destroy; the destroy floor (half of base) holds', () => {
-  for (const lv of [31, 40, 100, 999]) assert.deepEqual(enhanceOdds(lv), OVER_CAP_ODDS);
+  for (const lv of [30, 31, 40, 100, 999]) assert.deepEqual(enhanceOdds(lv), OVER_CAP_ODDS);
   assert.deepEqual(OVER_CAP_ODDS, { success: 0.25, down: 0.25, destroy: 0.5 });
   const s = arm(newRebirthGame(), 45, 'eternity_lance'); // safe + luck traits
   s.perm.luck = 5; s.rb.shop.craft = 100000;
