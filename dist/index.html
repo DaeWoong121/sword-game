@@ -389,7 +389,7 @@ body.narrow .tabPanel { overflow: visible; }
 .rbOnly { display: none !important; }
 body.mode-rebirth .rbOnly { display: revert !important; }
 body.mode-rebirth .tab.rbOnly { display: block !important; }
-.rbBar { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 4px 10px; font-size: 12px; color: var(--dim); background: #0f1420;
+.rbBar { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 10px; font-size: 12px; color: var(--dim); background: #0f1420;
   clip-path: var(--notch); box-shadow: inset 0 0 0 2px #22304a; white-space: nowrap; overflow: hidden; }
 body.mode-rebirth .rbBar.rbOnly { display: flex !important; }
 .rbBar b { font: 800 14px var(--mono); color: #8ae8ff; }
@@ -514,7 +514,7 @@ body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
         <div class="resBox"><span id="shardIcon"></span><span id="shards" class="num" title="파편">0</span><span class="lbl">파편</span></div>
         <div class="resBox" id="ticketBox"><span id="ticketIcon"></span><span id="tickets" class="num" title="뽑기권">0</span><span class="lbl">뽑기권</span></div>
       </div>
-      <div id="rbBar" class="rbBar rbOnly" title="환생모드 기록"><span id="rbStoneIcon"></span><span>환생석 <b id="rbStones" class="num">0</b></span><span class="sep">|</span><span>환생 <b id="rbCount" class="num">0</b>회</span><span class="sep">|</span><span>최고 스테이지 <b id="rbBest" class="num">1</b></span></div>
+      <div id="rbBar" class="rbBar rbOnly" title="환생모드 기록"><span id="rbStoneIcon"></span><span>환생석 <b id="rbStones" class="num">0</b></span><span class="sep">|</span><span>환생 <b id="rbCount" class="num">0</b>회</span><span class="sep">|</span><span title="역대 최고 스테이지">최고 <b id="rbBest" class="num">1</b></span></div>
       <div id="saveWarn" class="saveWarn" hidden>이 환경에서는 저장되지 않아요 — 창을 닫으면 처음부터 시작해요</div>
       <div id="settingsMenu">
         <div>모드 <span id="modeName" class="modeTag sp">스피드런 모드</span></div>
@@ -855,7 +855,14 @@ const PITY = 50;
 // is about the power the old +25 cap had and the late game is a longer, finer ladder.
 // lvPow(lv) = lv - LV_C x max(0, lv - LV_K)^2, increasing on 0..MAX_LV.
 const LV_K = 10, LV_C = 0.014;
-function lvPow(lv) { const x = Math.max(0, lv - LV_K); return lv - LV_C * x * x; }
+// Past +MAX_LV (only the rebirth mode goes there) the curve continues as a straight line with
+// its slope at +MAX_LV (0.44 power levels, x1.41 attack per level), so attack and cost keep
+// growing smoothly and stay finite (tested to +999).
+const LV_TOP = MAX_LV - LV_C * (MAX_LV - LV_K) * (MAX_LV - LV_K), LV_SLOPE = 1 - 2 * LV_C * (MAX_LV - LV_K);
+function lvPow(lv) {
+  if (lv > MAX_LV) return LV_TOP + LV_SLOPE * (lv - MAX_LV);
+  const x = Math.max(0, lv - LV_K); return lv - LV_C * x * x;
+}
 // Inverse of lvPow (for p >= 0): the level whose lvPow is p.
 function lvForPow(p) {
   if (p <= LV_K) return p;
@@ -870,7 +877,11 @@ function lvForPow(p) {
 // and a protected climb from +0 to +27 takes ~125 attempts with ~19 destroy rolls.
 const DESTROY_FROM = 5, DESTROY_LO = 0.05, DESTROY_HI = 0.30, DESTROY_SHAPE = 1;
 const DRIFT_MIN = 0.12, DRIFT_STEP = 0.07;
+// Above +MAX_LV (rebirth mode only: the speedrun stops at +MAX_LV) the odds are fixed at
+// OVER_CAP_ODDS: 25% success, 25% down, 50% destroy. (+30 -> +31 is the curve's last step.)
+const OVER_CAP_ODDS = { success: 0.25, down: 0.25, destroy: 0.5 };
 function enhanceOdds(lv) {
+  if (lv > MAX_LV) return { ...OVER_CAP_ODDS };
   if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
   const destroy = lv < DESTROY_FROM ? 0
     : DESTROY_LO + (DESTROY_HI - DESTROY_LO) * Math.pow((lv - DESTROY_FROM) / (MAX_LV - DESTROY_FROM), DESTROY_SHAPE);
@@ -942,7 +953,7 @@ const ZONE_HITS = 2, ZONE_END = 3, ZONE_CURVE = 1;
 // a boss ENDLESS_BOSS x the normal hp of its stage, and gold grows ENDLESS_GOLD_G per stage
 // from stage 50's gold. Weapons stop at +MAX_LV, so the hp outgrows a run: the wall that
 // makes a rebirth worth it (tuned by the rebirth sim, sim/RESULT.md).
-const ENDLESS_HP_G = 1.08, ENDLESS_BOSS = 60, ENDLESS_GOLD_G = 1.1;
+const ENDLESS_HP_G = 1.10, ENDLESS_BOSS = 60, ENDLESS_GOLD_G = 1.1;
 function endlessHp(stage, isBoss) {
   const hp = monsterHp(STAGES, false) * Math.pow(ENDLESS_HP_G, stage - STAGES);
   return Math.round(isBoss ? hp * ENDLESS_BOSS : hp);
@@ -1076,6 +1087,19 @@ const REBIRTH_FROM = STAGES;
 const REBIRTH_MAX_STAGE = 999;
 // Highest stage a state can reach: STAGES (speedrun) or REBIRTH_MAX_STAGE (rebirth).
 function stageCap(state) { return isRebirth(state) ? REBIRTH_MAX_STAGE : STAGES; }
+// Highest enhance level: MAX_LV (speedrun) or REBIRTH_MAX_LV (rebirth: no practical cap).
+const REBIRTH_MAX_LV = 999;
+function maxLvOf(state) { return isRebirth(state) ? REBIRTH_MAX_LV : MAX_LV; }
+// 도감 milestone levels reached by `lv`: +10/+20/+30, and in the rebirth mode every +10 above.
+function codexMilestonesFor(state, lv) {
+  const out = CODEX_MILESTONES.filter((m) => lv >= m);
+  if (isRebirth(state)) for (let m = MAX_LV + 10; m <= lv; m += 10) out.push(m);
+  return out;
+}
+// ★ per full +10 above +MAX_LV: +42 -> '★', +55 -> '★★' ('' up to +39).
+function lvStars(lv) { const n = Math.floor(((lv || 0) - MAX_LV) / 10); return n > 0 ? '★'.repeat(Math.min(n, 99)) : ''; }
+// '+42 ★' / '+27'
+function lvLabel(lv) { const s = lvStars(lv); return `+${lv}${s ? ' ' + s : ''}`; }
 
 // ---- 환생 상점 (bought with 환생석, permanent, no level cap) ----
 // cost(lv) = round(base x growth^lv) + lv (lv = levels bought so far). Effects are small per level and
@@ -1090,13 +1114,13 @@ function stageCap(state) { return isRebirth(state) ? REBIRTH_MAX_STAGE : STAGES;
 //  inherit: share of each gold-shop level kept into a new life: 1 - 0.97^lv (-> 100%)
 // next: when the effect applies ('now' at once, 'life' from the next life on).
 const REBIRTH_SHOP = [
-  { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.1, next: 'now' },
-  { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.1, next: 'now' },
-  { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.12, next: 'now' },
-  { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.14, next: 'now' },
-  { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.14, next: 'life' },
-  { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.18, next: 'life' },
-  { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.15, next: 'life' },
+  { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.13, next: 'now' },
+  { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.13, next: 'now' },
+  { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.15, next: 'now' },
+  { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.17, next: 'now' },
+  { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.17, next: 'life' },
+  { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.21, next: 'life' },
+  { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.18, next: 'life' },
 ];
 const REBIRTH_SHOP_IDS = REBIRTH_SHOP.map((x) => x.id);
 function rbShopItem(id) { return REBIRTH_SHOP.find((x) => x.id === id); }
@@ -1121,6 +1145,11 @@ function rbEffect(id, lv) {
     default: return 0;
   }
 }
+
+// 장인의 손 only turns 'down' into 'success', so it stops mattering once it covers the largest
+// down chance of any level (36.5%p at +15): from there it is at its full effect and not sold.
+const RB_CRAFT_USEFUL = Math.max(...Array.from({ length: MAX_LV + 2 }, (_, lv) => enhanceOdds(lv).down));
+function rbShopMaxed(id, lv) { return id === 'craft' && rbEffect('craft', lv) >= RB_CRAFT_USEFUL - 1e-9; }
 
 // The rebirth-only part of a state (state.rb): kept across lives.
 //  count: rebirths done · stones: 환생석 held · bestStage: highest stage ever reached
@@ -1265,8 +1294,8 @@ function codexRecord(state, id, lv = 0) {
       ev.push({ type: 'codexSet', rarity: w.rarity, atk: set.atk, protect: set.protect });
     }
   }
-  for (const m of CODEX_MILESTONES) {
-    if (lv >= m && !(e.best >= m)) {
+  for (const m of codexMilestonesFor(state, lv)) { // rebirth mode: +40, +50, ... too
+    if (!(e.best >= m)) {
       state.protect += CODEX_MILESTONE_PROTECT;
       ev.push({ type: 'codexMilestone', id, lv: m, protect: CODEX_MILESTONE_PROTECT });
     }
@@ -1324,7 +1353,7 @@ function effectiveOdds(state) {
 function tryEnhance(state, rng) {
   const item = equipped(state);
   if (!item) return { result: 'noweapon', lv: 0 };
-  if (item.lv >= MAX_LV) return { result: 'max', lv: item.lv };
+  if (item.lv >= maxLvOf(state)) return { result: 'max', lv: item.lv };
   const cost = enhanceCost(item.lv);
   if (state.gold < cost) return { result: 'nogold', lv: item.lv };
   state.gold -= cost;
@@ -1760,10 +1789,12 @@ function doRebirth(state) {
   return n;
 }
 
-// 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown or too few stones.
+// 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown, too few stones, or
+// 장인의 손 already at its full effect (rbShopMaxed); every other item has no cap.
 function buyRebirthShop(state, id) {
   if (!isRebirth(state) || !state.rb || !rbShopItem(id)) return false;
   const lv = state.rb.shop[id] || 0, cost = rbCost(id, lv);
+  if (rbShopMaxed(id, lv)) return false;
   if (!(state.rb.stones >= cost)) return false;
   state.rb.stones -= cost;
   state.rb.shop[id] = lv + 1;
@@ -1778,7 +1809,7 @@ function rebirthShopLine(id, lv, fmt = String) {
     case 'train': return `공격력 +${pct(v)}`;
     case 'blood': return `골드 +${pct(v)}`;
     case 'gale': return `자동 공격 +${pct(v)}`;
-    case 'craft': return `성공 +${Math.round(v * 1000) / 10}%p`;
+    case 'craft': return `성공 +${Math.round(Math.min(v, RB_CRAFT_USEFUL) * 1000) / 10}%p`; // shown up to its full effect
     case 'legacy': return `시작 골드 ${fmt(v)}`;
     case 'bless': return `시작 뽑기권 +${fmt(v)}장`;
     case 'inherit': return `골드 강화 ${pct(v)} 유지`;
@@ -1856,12 +1887,12 @@ function deserialize(str, mode = 'speedrun') {
       if (out.inv.length >= INV_MAX) break;
       if (!isObj(it) || it.uid < 1 || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
       uids.add(it.uid);
-      out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, MAX_LV) });
+      out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, maxLvOf(out)) }); // rebirth: past +30
     }
   }
   out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null; // null stays null (no auto-equip)
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
-  out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  out.bestLv = clampInt(out.bestLv, 0, maxLvOf(out));
   // Saves without a codex predate the content update's attack curve: remap levels so the
   // attack power is kept (otherwise old +20 would be 3x weaker, +25 12x).
   const preCodex = !isObj(d.codex);
@@ -1876,7 +1907,7 @@ function deserialize(str, mode = 'speedrun') {
     for (const id of Object.keys(d.codex)) {
       const e = d.codex[id];
       if (!weaponById(id) || !isObj(e) || e.found !== true) continue;
-      out.codex[id] = { found: true, best: isNum(e.best) ? clampInt(e.best, 0, MAX_LV) : 0 };
+      out.codex[id] = { found: true, best: isNum(e.best) ? clampInt(e.best, 0, maxLvOf(out)) : 0 };
     }
   } else {
     for (const it of out.inv) {
@@ -5108,7 +5139,7 @@ function createRenderer(canvas) {
     if (R && R.rank >= 4) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : R.light;
     if (R && rnd_fx(R.rank).rainbow) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : RND_RAINBOW[Math.floor(now * 3) % 6];
     else if (R && auraStep(look.lv) >= AURA_MAX) nameCol = ['#ffffff', '#ffe08a', R.pale, '#ffe08a'][Math.floor(now * 6) % 4];
-    rnd_text(c, R ? `+${look.lv} ${look.name}` : look.name, 120, 16, nameCol, 14);
+    rnd_text(c, R ? `${lvLabel(look.lv)} ${look.name}` : look.name, 120, 16, nameCol, 14); // '+42 ★' past +30
     if (R) rnd_text(c, R.name, 120, 31, R.color, 10);
     // stage label + boss timer
     const kills = Math.min(state.kills, KILLS_PER_STAGE);
@@ -5654,7 +5685,7 @@ function ui_rarSpan(R) {
 }
 function ui_nameHtml(item) {
   const w = weaponById(item.id);
-  return `<span class="plus">+${item.lv}</span><span class="nm">${ui_esc(w.name)}</span>`;
+  return `<span class="plus">${lvLabel(item.lv)}</span><span class="nm">${ui_esc(w.name)}</span>`; // '+42 ★' past +30 (rebirth)
 }
 
 function main_boot() {
@@ -5815,11 +5846,11 @@ function main_boot() {
     for (const f of sc.freezes) at(f.at, () => audio.sfx('riser', f.dur, f.rank >= RARITIES.length - 1));
     for (const r of sc.reveals) at(r.at, () => audio.sfx('reveal', r.rank, r.i));
   }
-  function startGacha(items, first, codex = []) {
+  function startGacha(items, first, codex = [], autoEq = false) {
     if (!items.length) return;
     gachaPending = true;
     for (const it of items) newUids.add(it.uid);
-    queue.push({ type: 'gacha', items, first, codex });
+    queue.push({ type: 'gacha', items, first, codex, autoEq });
     notes.gachaMsg = null;
     disarmSell(); disarmBatch();
     update();
@@ -5827,13 +5858,14 @@ function main_boot() {
   function doPull(n) {
     if (gachaBusy()) return;
     const first = state.stats.pulls === 0 && !equipped(state);
+    const autoEq = !equipped(state) && state.inv.length === 0; // pull() equips on an empty 보관함 only
     const r = pull(state, n, rng);
     if (!r.ok) {
       if (r.reason === 'full') note('gachaMsg', `보관함 빈칸이 부족해요 (${pullCount(n)}칸 필요) — 보관함에서 판매하세요`, 'var(--bad)');
       else note('gachaMsg', '뽑기권이 부족해요 — 골드로 구매하세요', 'var(--bad)');
       return;
     }
-    startGacha(r.items, first, r.codex || []);
+    startGacha(r.items, first, r.codex || [], autoEq);
   }
   // 도감 events (see codexRecord): canvas banners, in order; milestones also under the weapon.
   function celebrateCodex(events) {
@@ -5855,11 +5887,12 @@ function main_boot() {
     const eq = equipped(state), ep = eq ? weaponPower(eq) : 0;
     const stronger = run.items.some((it) => (!eq || it.uid !== eq.uid) && weaponPower(it) > ep);
     const head = run.items.length > 1 ? `${run.items.length}개 획득! 최고 ${R.name} ${w.name}` : `${R.name} ${w.name} 획득!`;
-    note('gachaMsg', head + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
+    const eqw = run.autoEq && eq ? weaponById(eq.id) : null; // the 보관함 was empty: the best pulled weapon was equipped
+    note('gachaMsg', head + (eqw ? ` · ${eqw.name} 장착` : '') + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
     if (run.first) {
       setTab('enhance');
       setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 클릭하거나 스페이스바로 사냥해 골드를 모으고 강화하세요');
-    }
+    } else if (eqw) setMsg(`${eqw.name} 장착!`, 'c-ok', '보관함이 비어 있어서 뽑은 무기를 바로 장착했어요');
   }
   function skipGacha() {
     if (!fx.gachaShown()) return;
@@ -6290,6 +6323,7 @@ function main_boot() {
   const hideModeSelect = () => $('modeSelect').classList.remove('show');
   function switchMode(m) {
     m = m === 'rebirth' ? 'rebirth' : 'speedrun';
+    if (rankBusy || rbRankBusy) return; // a ranking submit must finish on its own save first
     hideModeSelect();
     if (!choosing && m === modeOfState()) return; // same mode: nothing to do
     save(); // the mode we leave
@@ -6309,7 +6343,10 @@ function main_boot() {
   $('modeRebirth').addEventListener('click', () => switchMode('rebirth'));
   $('modeSpeedrun').addEventListener('click', () => switchMode('speedrun'));
   $('modeClose').addEventListener('click', () => { if (!choosing) hideModeSelect(); });
-  $('modeBtn').addEventListener('click', () => showModeSelect(true));
+  $('modeBtn').addEventListener('click', () => {
+    if (rankBusy || rbRankBusy) { toggleMenu(false); setMsg('랭킹 등록 중이에요 — 끝나면 모드를 바꿀 수 있어요', 'c-bad'); return; }
+    showModeSelect(true);
+  });
 
   // ---- 환생 tab: 환생 button + confirm, 환생 상점, 환생 ranking submit
   const rbShopEls = {};
@@ -6348,14 +6385,18 @@ function main_boot() {
     $('rbConfirm').classList.add('show');
     $('rbcCancel').focus();
   }
-  function rbDo() {
+  let rbArmedAt = 0;
+  function rbDo(e) {
     if (!canRebirth(state)) { rbConfirmClose(); return; }
+    if (e && e.repeat) return;
     if (!rbArm) { // two clicks: the first only asks
+      rbArmedAt = performance.now();
       rbArm = setTimeout(rbDisarm, 3000);
       $('rbcGo').textContent = '정말 환생할까요? 한 번 더 클릭';
       $('rbcGo').classList.add('danger');
       return;
     }
+    if (performance.now() - rbArmedAt < 300) return; // a double click is not a confirmation
     const gain = rebirthGain(state).total, next = doRebirth(state);
     rbConfirmClose();
     if (!next) return;
@@ -6373,6 +6414,7 @@ function main_boot() {
   }
   $('rebirthBtn').addEventListener('click', rbConfirmOpen);
   $('rbcGo').addEventListener('click', rbDo);
+  $('rbcGo').addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
   $('rbcCancel').addEventListener('click', rbConfirmClose);
   $('rbConfirm').addEventListener('click', (e) => { if (e.target === $('rbConfirm')) rbConfirmClose(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rbConfirmShown()) rbConfirmClose(); });
@@ -6480,7 +6522,7 @@ function main_boot() {
           const results = ev.items.map((it) => ({ id: it.id, rarity: weaponById(it.id).rarity, isNew: fresh.delete(it.id) }));
           fx.gacha(results);
           gachaPending = false;
-          gachaRun = { items: ev.items, first: ev.first, codex: ev.codex };
+          gachaRun = { items: ev.items, first: ev.first, codex: ev.codex, autoEq: ev.autoEq };
           scheduleGachaSounds(results);
           break;
         }
@@ -6536,14 +6578,14 @@ function main_boot() {
     html($('swordName'), eq ? ui_nameHtml(eq) : '<span class="nm">맨손</span>');
     rarityName($('swordName'), eq);
     rarityTag($('eqRarity'), eq);
-    html($('eqTraits'), eq ? ui_traitChips(eq.id) : '<span class="trait" style="--tc:var(--dim)">무기를 뽑으면 강화할 수 있어요</span>');
+    html($('eqTraits'), eq ? ui_traitChips(eq.id) : `<span class="trait" style="--tc:var(--dim)">${s.inv.length ? '보관함에서 무기를 장착하세요' : '무기를 뽑으면 강화할 수 있어요'}</span>`);
     show($('bareNote'), !eq);
     // nothing equipped: pick from the 보관함 if it has weapons (no auto-equip), else pull one
     text($('bareText'), s.inv.length ? '장착한 무기가 없어요 — 보관함에서 무기를 장착하세요' : '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요');
     text($('goGacha'), s.inv.length ? '보관함 ▶' : '뽑기 ▶');
     text($('best'), '+' + s.bestLv);
     text($('atk'), formatNum(clickDamage(s)));
-    const lv = eq ? eq.lv : 0, atMax = lv >= MAX_LV, none = !eq || atMax;
+    const lv = eq ? eq.lv : 0, atMax = lv >= maxLvOf(s), none = !eq || atMax;
     const o = none ? { success: 0, down: 0, destroy: 0 } : effectiveOdds(s);
     text($('oddsSuccess'), none ? '-' : ui_pct(o.success));
     text($('oddsDown'), none ? '-' : ui_pct(o.down));
@@ -6583,8 +6625,8 @@ function main_boot() {
     text($('pull10').querySelector('small'), free < pullCount(10) ? `빈칸 부족 (${pullCount(10)}칸 필요)` : `(10장 → ${pullCount(10)}개)`);
     const onboard = !eq && s.stats.pulls === 0 && s.tickets > 0;
     show($('onboard'), onboard);
-    cls($('pull1'), 'glow', !eq && s.tickets > 0);
-    cls($('buy1'), 'glow', !eq && s.tickets === 0);
+    cls($('pull1'), 'glow', !eq && !s.inv.length && s.tickets > 0); // with weapons in the 보관함: equip, not pull
+    cls($('buy1'), 'glow', !eq && !s.inv.length && s.tickets === 0);
     const left = PITY - s.pity;
     text($('pityLeft'), `${left}회`);
     text($('pityShort'), `천장까지 ${left}회`);
@@ -6764,18 +6806,20 @@ function main_boot() {
       for (const item of REBIRTH_SHOP) {
         const e = rbShopEls[item.id], n = rb.shop[item.id], c = rbCost(item.id, n);
         text(e.lv, `Lv ${formatNum(n)}`);
+        const maxed = rbShopMaxed(item.id, n); // 장인의 손 covering every level's down chance
         let k = n + 1; // the next level that changes the effect (축복 adds a ticket every 2 levels)
         while (rbEffect(item.id, k) === rbEffect(item.id, n) && k < n + 10) k++;
-        html(e.eff, `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${k > n + 1 ? `Lv ${k}: ` : ''}${ui_esc(rebirthShopLine(item.id, k, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
-        text(e.cost, formatNum(c));
-        dis(e.btn, rb.stones < c);
+        html(e.eff, maxed ? `${ui_esc(rebirthShopLine(item.id, n, formatNum))} · <b>최대 효과</b>`
+          : `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${k > n + 1 ? `Lv ${k}: ` : ''}${ui_esc(rebirthShopLine(item.id, k, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
+        text(e.cost, maxed ? '최대' : formatNum(c));
+        dis(e.btn, maxed || rb.stones < c);
       }
       const rec = rbRankRecord(s, 'x');
       text($('rbRankMine'), `최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회 · 도감 ${rec.codex}/42`);
       dis($('rbRankSubmit'), rbRankBusy || !rbRankIsBetter(rec, rb.rankStage, rb.rankRebirths));
       dis($('rbRankName'), rbRankBusy);
       if (!rbRankBusy && !$('rbRankMsg').textContent) rbRankMsg(rb.rankStage ? `등록한 기록: 스테이지 ${rb.rankStage} · 환생 ${rb.rankRebirths}회` : '닉네임을 적고 언제든 기록을 올리세요');
-      const shopBuy = REBIRTH_SHOP.some((it) => rb.stones >= rbCost(it.id, rb.shop[it.id]));
+      const shopBuy = REBIRTH_SHOP.some((it) => !rbShopMaxed(it.id, rb.shop[it.id]) && rb.stones >= rbCost(it.id, rb.shop[it.id]));
       const br = $('badge_rebirth');
       text(br, can ? '!' : shopBuy ? '+' : '');
       show(br, (can || shopBuy) && tab !== 'rebirth');

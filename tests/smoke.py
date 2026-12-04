@@ -942,6 +942,9 @@ with sync_playwright() as p:
     pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-confirm.png'))
     pg5.click('#rbcGo')
     check(S(pg5, 'rb.count') == 0 and '한 번 더' in pg5.inner_text('#rbcGo'), 'first click only asks')
+    pg5.click('#rbcGo')  # at once: a double click is not a confirmation (300 ms rule)
+    check(S(pg5, 'rb.count') == 0 and pg5.is_visible('#rbConfirm'), 'double click does not confirm the 환생')
+    pg5.wait_for_timeout(350)
     pg5.click('#rbcGo')
     pg5.wait_for_timeout(300)
     check(S(pg5, 'rb.count') == 1 and S(pg5, 'rb.stones') == shown_gain and S(pg5, 'stage') == 1 and S(pg5, 'inv.length') == 0
@@ -951,6 +954,29 @@ with sync_playwright() as p:
     pg5.click('#tab_rebirth')
     pg5.click('#rbshop_train')
     check(S(pg5, 'rb.shop.train') == 1 and S(pg5, 'rb.stones') < st0 and 'Lv 1' in pg5.inner_text('#rbShopList'), f'환생 상점: 단련 bought ({st0} -> {S(pg5, "rb.stones")})')
+    # 장인의 손 at its full effect: '최대 효과', not sold
+    pg5.evaluate('() => { window.__game.state.rb.shop.craft = 183; window.__game.state.rb.stones += 1e6; }')
+    pg5.wait_for_timeout(150)
+    crow = pg5.locator('#rbshop_craft').locator('xpath=..').inner_text()
+    check('최대 효과' in crow and '36.5%p' in crow and pg5.is_disabled('#rbshop_craft'), f'장인의 손: 최대 효과 ({crow!r})')
+    pg5.evaluate('() => { const s = window.__game.state; s.rb.shop.craft = 0; s.rb.stones -= 1e6; }')
+    # past +30 in 환생모드: +42 ★, 25/25/50 odds, an attempt is allowed
+    pg5.evaluate('''() => { const g = window.__game, s = g.state; s.inv.push({ uid: s.nextUid, id: 'genesis_blade', lv: 42 }); s.equip = s.nextUid++;
+        s.protect = 3; s.gold = 1e20; g.setTab('enhance'); }''')
+    pg5.wait_for_timeout(400)
+    nm = pg5.inner_text('#swordName')
+    check('+42 ★' in nm and '창세의 검' in nm, f'+42 shows a star ({nm!r})')
+    check(pg5.inner_text('#oddsSuccess') == '25.0%' and pg5.inner_text('#oddsDown') == '25.0%' and pg5.inner_text('#oddsDestroy') == '50.0%',
+          f'odds past +30: 25/25/50 ({pg5.inner_text("#oddsSuccess")}, {pg5.inner_text("#oddsDestroy")})')
+    check(not pg5.is_disabled('#enhanceBtn') and '강화하기' in pg5.inner_text('#enhanceBtn'), 'enhance past +30 allowed')
+    ok5, d5 = no_scroll(pg5, 1280, 800)
+    check(ok5, f'+42: no scroll at 1280x800 ({d5})')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-42.png'))
+    n42 = S(pg5, 'stats.enhances')
+    pg5.click('#enhanceBtn')
+    check(S(pg5, 'stats.enhances') == n42 + 1, 'an attempt at +42 runs')
+    pg5.evaluate('() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.id !== "genesis_blade"); s.equip = null; s.protect = 0; s.gold = 0; }')
+    pg5.click('#tab_rebirth')
     # Space inside the nickname field types a space and does not attack
     k0 = pg5.evaluate('window.__game.attackClicks')
     pg5.click('#rbRankName')

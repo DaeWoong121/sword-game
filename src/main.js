@@ -11,7 +11,7 @@ import { SAVE_KEY, saveToStorage, loadFromStorage, loadMode, saveMode, clearSave
 import { rankRecordFromState, validateNickname, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
   rankFormatTime, rankRarity, rankClearWeapon, rankBestRarity,
   rbRankRecord, rbRankIsBetter, submitRebirthRanking, fetchRebirthRankings, RB_RANK_NOT_READY } from './ranking.js';
-import { isRebirth, MODE_NAMES, REBIRTH_SHOP, REBIRTH_FROM, rbCost, rbEffect, rbLapLook } from './mode.js';
+import { isRebirth, MODE_NAMES, REBIRTH_SHOP, REBIRTH_FROM, rbCost, rbEffect, rbLapLook, maxLvOf, lvLabel, rbShopMaxed } from './mode.js';
 import { canRebirth, rebirthGain, rebirthStonesAt, doRebirth, buyRebirthShop, rebirthShopLine, REBIRTH_RESETS, REBIRTH_KEEPS,
   REBIRTH_DEMON_BONUS, REBIRTH_DEMON_FIRST } from './rebirth.js';
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
@@ -79,7 +79,7 @@ function ui_rarSpan(R) {
 }
 function ui_nameHtml(item) {
   const w = weaponById(item.id);
-  return `<span class="plus">+${item.lv}</span><span class="nm">${ui_esc(w.name)}</span>`;
+  return `<span class="plus">${lvLabel(item.lv)}</span><span class="nm">${ui_esc(w.name)}</span>`; // '+42 ★' past +30 (rebirth)
 }
 
 function main_boot() {
@@ -240,11 +240,11 @@ function main_boot() {
     for (const f of sc.freezes) at(f.at, () => audio.sfx('riser', f.dur, f.rank >= RARITIES.length - 1));
     for (const r of sc.reveals) at(r.at, () => audio.sfx('reveal', r.rank, r.i));
   }
-  function startGacha(items, first, codex = []) {
+  function startGacha(items, first, codex = [], autoEq = false) {
     if (!items.length) return;
     gachaPending = true;
     for (const it of items) newUids.add(it.uid);
-    queue.push({ type: 'gacha', items, first, codex });
+    queue.push({ type: 'gacha', items, first, codex, autoEq });
     notes.gachaMsg = null;
     disarmSell(); disarmBatch();
     update();
@@ -252,13 +252,14 @@ function main_boot() {
   function doPull(n) {
     if (gachaBusy()) return;
     const first = state.stats.pulls === 0 && !equipped(state);
+    const autoEq = !equipped(state) && state.inv.length === 0; // pull() equips on an empty 보관함 only
     const r = pull(state, n, rng);
     if (!r.ok) {
       if (r.reason === 'full') note('gachaMsg', `보관함 빈칸이 부족해요 (${pullCount(n)}칸 필요) — 보관함에서 판매하세요`, 'var(--bad)');
       else note('gachaMsg', '뽑기권이 부족해요 — 골드로 구매하세요', 'var(--bad)');
       return;
     }
-    startGacha(r.items, first, r.codex || []);
+    startGacha(r.items, first, r.codex || [], autoEq);
   }
   // 도감 events (see codexRecord): canvas banners, in order; milestones also under the weapon.
   function celebrateCodex(events) {
@@ -280,11 +281,12 @@ function main_boot() {
     const eq = equipped(state), ep = eq ? weaponPower(eq) : 0;
     const stronger = run.items.some((it) => (!eq || it.uid !== eq.uid) && weaponPower(it) > ep);
     const head = run.items.length > 1 ? `${run.items.length}개 획득! 최고 ${R.name} ${w.name}` : `${R.name} ${w.name} 획득!`;
-    note('gachaMsg', head + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
+    const eqw = run.autoEq && eq ? weaponById(eq.id) : null; // the 보관함 was empty: the best pulled weapon was equipped
+    note('gachaMsg', head + (eqw ? ` · ${eqw.name} 장착` : '') + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
     if (run.first) {
       setTab('enhance');
       setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 클릭하거나 스페이스바로 사냥해 골드를 모으고 강화하세요');
-    }
+    } else if (eqw) setMsg(`${eqw.name} 장착!`, 'c-ok', '보관함이 비어 있어서 뽑은 무기를 바로 장착했어요');
   }
   function skipGacha() {
     if (!fx.gachaShown()) return;
@@ -715,6 +717,7 @@ function main_boot() {
   const hideModeSelect = () => $('modeSelect').classList.remove('show');
   function switchMode(m) {
     m = m === 'rebirth' ? 'rebirth' : 'speedrun';
+    if (rankBusy || rbRankBusy) return; // a ranking submit must finish on its own save first
     hideModeSelect();
     if (!choosing && m === modeOfState()) return; // same mode: nothing to do
     save(); // the mode we leave
@@ -734,7 +737,10 @@ function main_boot() {
   $('modeRebirth').addEventListener('click', () => switchMode('rebirth'));
   $('modeSpeedrun').addEventListener('click', () => switchMode('speedrun'));
   $('modeClose').addEventListener('click', () => { if (!choosing) hideModeSelect(); });
-  $('modeBtn').addEventListener('click', () => showModeSelect(true));
+  $('modeBtn').addEventListener('click', () => {
+    if (rankBusy || rbRankBusy) { toggleMenu(false); setMsg('랭킹 등록 중이에요 — 끝나면 모드를 바꿀 수 있어요', 'c-bad'); return; }
+    showModeSelect(true);
+  });
 
   // ---- 환생 tab: 환생 button + confirm, 환생 상점, 환생 ranking submit
   const rbShopEls = {};
@@ -773,14 +779,18 @@ function main_boot() {
     $('rbConfirm').classList.add('show');
     $('rbcCancel').focus();
   }
-  function rbDo() {
+  let rbArmedAt = 0;
+  function rbDo(e) {
     if (!canRebirth(state)) { rbConfirmClose(); return; }
+    if (e && e.repeat) return;
     if (!rbArm) { // two clicks: the first only asks
+      rbArmedAt = performance.now();
       rbArm = setTimeout(rbDisarm, 3000);
       $('rbcGo').textContent = '정말 환생할까요? 한 번 더 클릭';
       $('rbcGo').classList.add('danger');
       return;
     }
+    if (performance.now() - rbArmedAt < 300) return; // a double click is not a confirmation
     const gain = rebirthGain(state).total, next = doRebirth(state);
     rbConfirmClose();
     if (!next) return;
@@ -798,6 +808,7 @@ function main_boot() {
   }
   $('rebirthBtn').addEventListener('click', rbConfirmOpen);
   $('rbcGo').addEventListener('click', rbDo);
+  $('rbcGo').addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
   $('rbcCancel').addEventListener('click', rbConfirmClose);
   $('rbConfirm').addEventListener('click', (e) => { if (e.target === $('rbConfirm')) rbConfirmClose(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rbConfirmShown()) rbConfirmClose(); });
@@ -905,7 +916,7 @@ function main_boot() {
           const results = ev.items.map((it) => ({ id: it.id, rarity: weaponById(it.id).rarity, isNew: fresh.delete(it.id) }));
           fx.gacha(results);
           gachaPending = false;
-          gachaRun = { items: ev.items, first: ev.first, codex: ev.codex };
+          gachaRun = { items: ev.items, first: ev.first, codex: ev.codex, autoEq: ev.autoEq };
           scheduleGachaSounds(results);
           break;
         }
@@ -961,14 +972,14 @@ function main_boot() {
     html($('swordName'), eq ? ui_nameHtml(eq) : '<span class="nm">맨손</span>');
     rarityName($('swordName'), eq);
     rarityTag($('eqRarity'), eq);
-    html($('eqTraits'), eq ? ui_traitChips(eq.id) : '<span class="trait" style="--tc:var(--dim)">무기를 뽑으면 강화할 수 있어요</span>');
+    html($('eqTraits'), eq ? ui_traitChips(eq.id) : `<span class="trait" style="--tc:var(--dim)">${s.inv.length ? '보관함에서 무기를 장착하세요' : '무기를 뽑으면 강화할 수 있어요'}</span>`);
     show($('bareNote'), !eq);
     // nothing equipped: pick from the 보관함 if it has weapons (no auto-equip), else pull one
     text($('bareText'), s.inv.length ? '장착한 무기가 없어요 — 보관함에서 무기를 장착하세요' : '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요');
     text($('goGacha'), s.inv.length ? '보관함 ▶' : '뽑기 ▶');
     text($('best'), '+' + s.bestLv);
     text($('atk'), formatNum(clickDamage(s)));
-    const lv = eq ? eq.lv : 0, atMax = lv >= MAX_LV, none = !eq || atMax;
+    const lv = eq ? eq.lv : 0, atMax = lv >= maxLvOf(s), none = !eq || atMax;
     const o = none ? { success: 0, down: 0, destroy: 0 } : effectiveOdds(s);
     text($('oddsSuccess'), none ? '-' : ui_pct(o.success));
     text($('oddsDown'), none ? '-' : ui_pct(o.down));
@@ -1008,8 +1019,8 @@ function main_boot() {
     text($('pull10').querySelector('small'), free < pullCount(10) ? `빈칸 부족 (${pullCount(10)}칸 필요)` : `(10장 → ${pullCount(10)}개)`);
     const onboard = !eq && s.stats.pulls === 0 && s.tickets > 0;
     show($('onboard'), onboard);
-    cls($('pull1'), 'glow', !eq && s.tickets > 0);
-    cls($('buy1'), 'glow', !eq && s.tickets === 0);
+    cls($('pull1'), 'glow', !eq && !s.inv.length && s.tickets > 0); // with weapons in the 보관함: equip, not pull
+    cls($('buy1'), 'glow', !eq && !s.inv.length && s.tickets === 0);
     const left = PITY - s.pity;
     text($('pityLeft'), `${left}회`);
     text($('pityShort'), `천장까지 ${left}회`);
@@ -1189,18 +1200,20 @@ function main_boot() {
       for (const item of REBIRTH_SHOP) {
         const e = rbShopEls[item.id], n = rb.shop[item.id], c = rbCost(item.id, n);
         text(e.lv, `Lv ${formatNum(n)}`);
+        const maxed = rbShopMaxed(item.id, n); // 장인의 손 covering every level's down chance
         let k = n + 1; // the next level that changes the effect (축복 adds a ticket every 2 levels)
         while (rbEffect(item.id, k) === rbEffect(item.id, n) && k < n + 10) k++;
-        html(e.eff, `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${k > n + 1 ? `Lv ${k}: ` : ''}${ui_esc(rebirthShopLine(item.id, k, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
-        text(e.cost, formatNum(c));
-        dis(e.btn, rb.stones < c);
+        html(e.eff, maxed ? `${ui_esc(rebirthShopLine(item.id, n, formatNum))} · <b>최대 효과</b>`
+          : `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${k > n + 1 ? `Lv ${k}: ` : ''}${ui_esc(rebirthShopLine(item.id, k, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
+        text(e.cost, maxed ? '최대' : formatNum(c));
+        dis(e.btn, maxed || rb.stones < c);
       }
       const rec = rbRankRecord(s, 'x');
       text($('rbRankMine'), `최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회 · 도감 ${rec.codex}/42`);
       dis($('rbRankSubmit'), rbRankBusy || !rbRankIsBetter(rec, rb.rankStage, rb.rankRebirths));
       dis($('rbRankName'), rbRankBusy);
       if (!rbRankBusy && !$('rbRankMsg').textContent) rbRankMsg(rb.rankStage ? `등록한 기록: 스테이지 ${rb.rankStage} · 환생 ${rb.rankRebirths}회` : '닉네임을 적고 언제든 기록을 올리세요');
-      const shopBuy = REBIRTH_SHOP.some((it) => rb.stones >= rbCost(it.id, rb.shop[it.id]));
+      const shopBuy = REBIRTH_SHOP.some((it) => !rbShopMaxed(it.id, rb.shop[it.id]) && rb.stones >= rbCost(it.id, rb.shop[it.id]));
       const br = $('badge_rebirth');
       text(br, can ? '!' : shopBuy ? '+' : '');
       show(br, (can || shopBuy) && tab !== 'rebirth');
