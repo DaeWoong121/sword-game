@@ -5598,7 +5598,7 @@ function uiSpriteSize(spriteId) { const s = SPRITES[spriteId] || SPRITES.fist; r
 // Returns true and records the click if it counts, false if it must be ignored (no damage,
 // no gold, no sound). Ignored clicks are not recorded, so holding a fast clicker still
 // lands exactly UI_CLICK_MAX hits per second.
-const UI_CLICK_MAX = 10, UI_CLICK_WINDOW_MS = 1000;
+const UI_CLICK_MAX = 18, UI_CLICK_WINDOW_MS = 1000;
 function uiClickGate(times, now, max = UI_CLICK_MAX, windowMs = UI_CLICK_WINDOW_MS) {
   if (!Number.isFinite(now)) return false;
   while (times.length && !(now - times[0] < windowMs)) times.shift();
@@ -6004,7 +6004,7 @@ function main_boot() {
     if (!uiClickGate(clickTimes, now)) {
       if (uiClickHintDue(clickHintAt, now)) {
         clickHintAt = now;
-        fx.floatText(MONSTER_POS.x, 250, '클릭이 너무 빨라요 (초당 10회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
+        fx.floatText(MONSTER_POS.x, 250, '클릭이 너무 빨라요 (초당 ' + UI_CLICK_MAX + '회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
       }
       return false;
     }

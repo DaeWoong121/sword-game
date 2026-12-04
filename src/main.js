@@ -17,7 +17,7 @@ import { canRebirth, rebirthGain, rebirthStonesAt, doRebirth, buyRebirthShop, re
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
 import { createAudio } from './audio.js';
 import { uiSpriteSize, uiSortInv, uiBatchList, uiJosa, uiTraitLines, uiRatePct, uiRevealSchedule, uiSpriteURL, uiRankOf, uiRarityOf,
-  UI_TRAIT_MARK, UI_BATCH_MAX_LV, uiCodexModel, uiCodexLines, uiTraitShort, uiSilhouetteURL, uiPct, uiClickGate, uiClickHintDue } from './ui.js';
+  UI_TRAIT_MARK, UI_BATCH_MAX_LV, uiCodexModel, uiCodexLines, uiTraitShort, uiSilhouetteURL, uiPct, uiClickGate, UI_CLICK_MAX, uiClickHintDue } from './ui.js';
 
 // Tiny pixel icons as crisp SVG.
 const UI_ICONS = {
@@ -398,7 +398,7 @@ function main_boot() {
     if (!uiClickGate(clickTimes, now)) {
       if (uiClickHintDue(clickHintAt, now)) {
         clickHintAt = now;
-        fx.floatText(MONSTER_POS.x, 250, '클릭이 너무 빨라요 (초당 10회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
+        fx.floatText(MONSTER_POS.x, 250, '클릭이 너무 빨라요 (초당 ' + UI_CLICK_MAX + '회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
       }
       return false;
     }

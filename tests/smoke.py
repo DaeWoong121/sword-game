@@ -191,16 +191,16 @@ with sync_playwright() as p:
     gold = S(pg, 'gold')
     check(gold > 0, f'30 monster clicks give gold ({gold})')
 
-    # ---- anti-autoclicker: at most 10 attack clicks per second; script clicks never attack
+    # ---- anti-autoclicker: at most 18 attack clicks per second; script clicks never attack
     pg.evaluate('() => { const s = window.__game.state; s.autoLv = 0; s.monster = { hp: 1e300, maxHp: 1e300, isBoss: false, timer: 0 }; }')
     pg.wait_for_timeout(4100)  # past the hint throttle of the clicks above
     c0 = pg.evaluate('window.__game.attackClicks'); hp0 = S(pg, 'monster.hp')
     t0 = pg.evaluate('performance.now()')
-    for _ in range(30):
+    for _ in range(40):
         pg.mouse.click(x, y)
     dt = pg.evaluate('performance.now()') - t0
     hits = pg.evaluate('window.__game.attackClicks') - c0
-    check(dt < 1000 and 1 <= hits <= 10, f'30 rapid clicks in {dt:.0f} ms: {hits} hits (<= 10)')
+    check(dt < 1000 and 1 <= hits <= 18, f'40 rapid clicks in {dt:.0f} ms: {hits} hits (<= 18)')
     tx = pg.evaluate("() => window.__game.fx.textsSnapshot().map(t => t.text)")
     check(any('클릭이 너무 빨라요' in t for t in tx), 'too-fast clicks: hint shown')
     pg.wait_for_timeout(1100)
@@ -220,9 +220,9 @@ with sync_playwright() as p:
     check(pg.evaluate('window.__game.attackClicks') == c2 + 2, f'held Space (key repeat) attacks once ({pg.evaluate("window.__game.attackClicks") - c2 - 1})')
     pg.wait_for_timeout(1100)
     c3 = pg.evaluate('window.__game.attackClicks')
-    for _ in range(8): pg.mouse.click(x, y)
-    for _ in range(8): pg.keyboard.press('Space')
-    check(pg.evaluate('window.__game.attackClicks') - c3 == 10, f'clicks + Space share 10 per second ({pg.evaluate("window.__game.attackClicks") - c3})')
+    for _ in range(12): pg.mouse.click(x, y)
+    for _ in range(12): pg.keyboard.press('Space')
+    check(pg.evaluate('window.__game.attackClicks') - c3 == 18, f'clicks + Space share 18 per second ({pg.evaluate("window.__game.attackClicks") - c3})')
     pg.focus('#enhanceBtn')
     e0 = S(pg, 'stats.enhances')
     pg.wait_for_timeout(1100)

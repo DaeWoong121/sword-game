@@ -145,7 +145,7 @@ export function uiSpriteSize(spriteId) { const s = SPRITES[spriteId] || SPRITES.
 // Returns true and records the click if it counts, false if it must be ignored (no damage,
 // no gold, no sound). Ignored clicks are not recorded, so holding a fast clicker still
 // lands exactly UI_CLICK_MAX hits per second.
-export const UI_CLICK_MAX = 10, UI_CLICK_WINDOW_MS = 1000;
+export const UI_CLICK_MAX = 18, UI_CLICK_WINDOW_MS = 1000;
 export function uiClickGate(times, now, max = UI_CLICK_MAX, windowMs = UI_CLICK_WINDOW_MS) {
   if (!Number.isFinite(now)) return false;
   while (times.length && !(now - times[0] < windowMs)) times.shift();
