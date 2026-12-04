@@ -53,6 +53,7 @@
 //    the price catches up, then about one ticket per minute or two. Held tickets (free / boss)
 //    are pulled at once, bare hands buy at once. Every opening blocks clicks and actions for
 //    its reveal (single 1.5 s, 10-pull 3 s) plus 1 s when spares are sold.
+import { pathToFileURL } from 'node:url';
 import { makeRng } from '../src/rng.js';
 import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat, buyGoldShop, codexProgress, codexBonus,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
@@ -229,11 +230,13 @@ function act(s, rng, p, t) {
   return false;
 }
 
-function runSeed(seed, CPS) {
+// opts (rebirth sim, sim/rebirth.mjs): state: the life to play (default a new speedrun game);
+// stop(s, t): end the life early (checked every 10 s of play); capMin: play-time cap in minutes.
+export function runSeed(seed, CPS, opts = {}) {
   CPS_NOW = CPS;
   const CLICK_EVERY = 1 / CPS;
   const rng = makeRng(seed);
-  const s = newState();
+  const s = opts.state || newState();
   const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0, bossSwaps: 0, reEquip: false, farmUid: null,
     singles: 0, tens: 0, protShop: 0, protMile: 0, protSet: 0, protBoss: 0, sets: [], busyUntil: 0, snap: [], incAt: {}, priceAt: {}, priceT: [], gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
@@ -249,7 +252,7 @@ function runSeed(seed, CPS) {
     }
     earn(evs);
   };
-  const capT = CAP_MIN * 60;
+  const capT = (opts.capMin || CAP_MIN) * 60, stop = opts.stop;
   while (!s.cleared && s.playTime < capT) {
     const t = s.playTime;
     // boss: the player sees the boss hp bar once fighting; give up a hopeless fight
@@ -279,6 +282,7 @@ function runSeed(seed, CPS) {
     }
     if (s.cleared) break;
     if (Math.round(s.playTime * 10) % 100 === 0) {
+      if (stop && stop(s, s.playTime)) break;
       p.snap.push(p.killGold);
       // the next single's price in minutes of kill income (last 60 s), every 10 s of play
       const n = p.snap.length;
@@ -295,7 +299,7 @@ function runSeed(seed, CPS) {
     sold: p.sold, soldGold: p.soldGold, rebuilds: p.rebuilds, endRarity: s.equip == null ? 'none' : rarityOf(equipped(s)),
     tens: p.tens, tpMin: p.tpMin, priceT: p.priceT, bought: s.ticketsBought, priceAt: p.priceAt, logM: p.logM, legends: s.stats.legends, pulls30: p.pulls30, pulls60: p.pulls60, killGold: p.killGold, ticketGold: p.ticketGold, bossTk: p.bossTk, incAt: p.incAt, gsBuys: p.gsBuys, gsBy: p.gsBy, endT: s.playTime,
     protUsed: s.stats.protects, protShop: p.protShop, protMile: p.protMile, protSet: p.protSet, protBoss: p.protBoss, protLeft: s.protect,
-    codexFound: codexProgress(s).found, codexAtk: codexBonus(s).atk, sets: p.sets };
+    codexFound: codexProgress(s).found, codexAtk: codexBonus(s).atk, sets: p.sets, state: s };
 }
 
 const q = (arr, f) => { if (!arr.length) return NaN; const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(f * (a.length - 1) + 0.5))]; };
@@ -409,4 +413,6 @@ function summary([cps, seeds]) {
   return out.join('\n');
 }
 
-console.log(`# Sword Forge balance sim (v2)\n\n${RUNS.map(summary).join('\n\n')}`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log(`# Sword Forge balance sim (v2)\n\n${RUNS.map(summary).join('\n\n')}`);
+}

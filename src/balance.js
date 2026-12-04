@@ -195,7 +195,18 @@ const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 // Power a zone is entered with: bare-hands-ish for zone 0, else the previous wall.
 const zoneFrom = (z) => (z === 0 ? 1.5 * swordAtk(0) : wall(z - 1));
 export const ZONE_HITS = 2, ZONE_END = 3, ZONE_CURVE = 1;
+// Endless stages (rebirth mode only; the speedrun ends at STAGES): past STAGES a normal
+// monster has ENDLESS_HP_G x the hp of the one before (stage 50's normal hp at stage 50),
+// a boss ENDLESS_BOSS x the normal hp of its stage, and gold grows ENDLESS_GOLD_G per stage
+// from stage 50's gold. Weapons stop at +MAX_LV, so the hp outgrows a run: the wall that
+// makes a rebirth worth it (tuned by the rebirth sim, sim/RESULT.md).
+export const ENDLESS_HP_G = 1.08, ENDLESS_BOSS = 60, ENDLESS_GOLD_G = 1.1;
+function endlessHp(stage, isBoss) {
+  const hp = monsterHp(STAGES, false) * Math.pow(ENDLESS_HP_G, stage - STAGES);
+  return Math.round(isBoss ? hp * ENDLESS_BOSS : hp);
+}
 export function monsterHp(stage, isBoss) {
+  if (stage > STAGES) return endlessHp(stage, isBoss);
   const z = Math.min(4, Math.floor((stage - 1) / 10)); // stages 1-10 -> zone 0, 11-20 -> 1, ...
   const i = (stage - 1) % 10, h0 = ZONE_HITS * zoneFrom(z), h9 = ZONE_END * wall(z);
   const hp = h0 + (h9 - h0) * Math.pow(i / 9, ZONE_CURVE);
@@ -214,6 +225,10 @@ export const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
 // less, zone 5 more for its higher wall.
 export const GOLD_ZONE = [13, 9.2, 7.5, 6.2, 7.2];
 export function monsterGold(stage, isBoss) {
+  if (stage > STAGES) {
+    const g = monsterGold(STAGES, false) * Math.pow(ENDLESS_GOLD_G, stage - STAGES);
+    return Math.round(isBoss ? g * 20 : g);
+  }
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
   return Math.round(isBoss ? g * 20 : g);

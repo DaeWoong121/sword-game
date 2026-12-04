@@ -1,7 +1,12 @@
 import { newState, autoEquipBest } from './logic.js';
+import { stageCap, rbNew, REBIRTH_SHOP_IDS, REBIRTH_MAX_STAGE, MODE_IDS } from './mode.js';
 import { STAGES, MAX_LV, swordAtk, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv, RARITIES } from './balance.js';
 
+// One save per mode: the speedrun keeps the original key (old saves continue there).
 export const SAVE_KEY = 'swordforge.v2';
+export const REBIRTH_SAVE_KEY = 'swordforge.rebirth.v1';
+export const MODE_KEY = 'swordforge.mode'; // the last mode played ('speedrun' | 'rebirth')
+export function saveKeyFor(mode) { return mode === 'rebirth' ? REBIRTH_SAVE_KEY : SAVE_KEY; }
 const SAVE_GS_HAND_MAX = 1000;
 
 // Pre-content2 attack curve (1000 x 2.2^lv), kept only for migrating old saves.
@@ -27,13 +32,14 @@ function merge(def, src) {
   return def;
 }
 
-export function deserialize(str) {
-  const out = newState();
+// mode: which game the save belongs to (the key it was read from); the state gets that mode.
+export function deserialize(str, mode = 'speedrun') {
+  const out = newState(mode === 'rebirth' ? 'rebirth' : 'speedrun');
   let d;
   try { d = JSON.parse(str); } catch { return out; }
   if (!isObj(d) || d.version !== 2) return out; // v1 saves start a new game
   for (const k of Object.keys(out)) {
-    if (k === 'version' || !(k in d)) continue;
+    if (k === 'version' || k === 'mode' || k === 'rb' || !(k in d)) continue;
     const v = d[k], def = out[k];
     if (k === 'monster') {
       if (v === null) out.monster = null;
@@ -51,8 +57,8 @@ export function deserialize(str) {
     }
   }
   const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(v)));
-  out.stage = clampInt(out.stage, 1, STAGES);
-  out.maxStage = clampInt(out.maxStage, 1, STAGES);
+  out.stage = clampInt(out.stage, 1, stageCap(out));
+  out.maxStage = clampInt(out.maxStage, 1, stageCap(out));
   out.tickets = clampInt(out.tickets, 0, Number.MAX_SAFE_INTEGER);
   out.pity = clampInt(out.pity, 0, PITY - 1);
   out.ticketsBought = clampInt(out.ticketsBought, 0, Number.MAX_SAFE_INTEGER); // missing in older saves: 0
@@ -112,17 +118,55 @@ export function deserialize(str) {
     out.goldShop[it.id] = isNum(v) && v > 0 ? clampInt(v, 0, Math.min(goldShopMaxLv(it.id), SAVE_GS_HAND_MAX)) : 0;
   }
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
+  if (out.mode === 'rebirth') out.rb = svRebirth(d.rb, out.maxStage);
   return out;
 }
 
+// The rebirth record (state.rb, see rbNew) from a save: counts are integers >= 0, shop levels
+// of known items only, booleans as booleans; bestStage at least the life's maxStage.
+function svRebirth(v, maxStage) {
+  const rb = rbNew();
+  if (!isObj(v)) { rb.bestStage = maxStage; return rb; }
+  const int = (x, hi = Number.MAX_SAFE_INTEGER) => (isNum(x) && x > 0 ? Math.min(hi, Math.floor(x)) : 0);
+  rb.count = int(v.count);
+  rb.stones = isNum(v.stones) && v.stones > 0 ? Math.min(Number.MAX_VALUE, Math.floor(v.stones)) : 0;
+  rb.bestStage = Math.max(maxStage, Math.min(REBIRTH_MAX_STAGE, int(v.bestStage) || 1));
+  if (isObj(v.shop)) for (const id of REBIRTH_SHOP_IDS) rb.shop[id] = int(v.shop[id], 100000);
+  rb.demonRun = v.demonRun === true;
+  rb.demonPaid = v.demonPaid === true;
+  rb.totalTime = isNum(v.totalTime) && v.totalTime > 0 ? v.totalTime : 0;
+  rb.stonesEarned = isNum(v.stonesEarned) && v.stonesEarned > 0 ? Math.floor(v.stonesEarned) : 0;
+  rb.lastStones = int(v.lastStones);
+  rb.lastStage = int(v.lastStage, REBIRTH_MAX_STAGE);
+  rb.rankStage = int(v.rankStage, REBIRTH_MAX_STAGE);
+  rb.rankRebirths = int(v.rankRebirths);
+  return rb;
+}
+
+// Writes the state under its own mode's key (a rebirth state never touches the speedrun save).
 export function saveToStorage(state) {
-  try { globalThis.localStorage.setItem(SAVE_KEY, serialize(state)); return true; }
+  try { globalThis.localStorage.setItem(saveKeyFor(state && state.mode), serialize(state)); return true; }
   catch { return false; }
 }
 
-export function loadFromStorage() {
+export function loadFromStorage(mode = 'speedrun') {
+  const m = mode === 'rebirth' ? 'rebirth' : 'speedrun';
   try {
-    const raw = globalThis.localStorage.getItem(SAVE_KEY);
-    return raw == null ? newState() : deserialize(raw);
-  } catch { return newState(); }
+    const raw = globalThis.localStorage.getItem(saveKeyFor(m));
+    return raw == null ? newState(m) : deserialize(raw, m);
+  } catch { return newState(m); }
+}
+
+// The last mode played, or null on the very first visit (the mode-select screen shows then).
+export function loadMode() {
+  try { const m = globalThis.localStorage.getItem(MODE_KEY); return MODE_IDS.includes(m) ? m : null; }
+  catch { return null; }
+}
+export function saveMode(mode) {
+  try { globalThis.localStorage.setItem(MODE_KEY, mode === 'rebirth' ? 'rebirth' : 'speedrun'); return true; }
+  catch { return false; }
+}
+// Removes one mode's save (처음부터 다시); the other mode's save is untouched.
+export function clearSave(mode) {
+  try { globalThis.localStorage.removeItem(saveKeyFor(mode)); return true; } catch { return false; }
 }

@@ -1,0 +1,104 @@
+// Game modes: 'speedrun' (the original game: stages 1..50, the ending, clear-time ranking)
+// and 'rebirth' (환생모드: endless stages, 환생 for 환생석, a permanent 환생 상점).
+// Every rule that differs between the modes goes through the small pure helpers here, so
+// logic.js stays one game: in the speedrun they return the neutral value (x1, +0, STAGES),
+// which keeps the speedrun bit-for-bit what it was (tests and sim/RESULT.md guard this).
+// Top-level names are prefixed mode / rb / REBIRTH because the build concatenates every module.
+import { STAGES } from './balance.js';
+
+export const MODE_IDS = ['speedrun', 'rebirth'];
+export const MODE_NAMES = { speedrun: '스피드런 모드', rebirth: '환생모드' };
+export function modeOf(state) { return state && state.mode === 'rebirth' ? 'rebirth' : 'speedrun'; }
+export function isRebirth(state) { return modeOf(state) === 'rebirth'; }
+
+// 환생 is possible from this stage (the 마왕 stage); the endless stages stop at REBIRTH_MAX_STAGE.
+export const REBIRTH_FROM = STAGES;
+export const REBIRTH_MAX_STAGE = 999;
+// Highest stage a state can reach: STAGES (speedrun) or REBIRTH_MAX_STAGE (rebirth).
+export function stageCap(state) { return isRebirth(state) ? REBIRTH_MAX_STAGE : STAGES; }
+
+// ---- 환생 상점 (bought with 환생석, permanent, no level cap) ----
+// cost(lv) = round(base x growth^lv) + lv (lv = levels bought so far). Effects are small per level and
+// grow without a cap, but stay finite at any level (test: lv 1000):
+//  train:   attack x (1 + 5% x lv)
+//  blood:   gold x (1 + 5% x lv)
+//  legacy:  start gold of a new life: 300 x lv^2
+//  bless:   start tickets of a new life: +1 every 2 levels
+//  craft:   enhance success +0.2%p x lv (the destroy chance is untouched, so the
+//           50%-of-base destroy floor holds; success never exceeds 1 - destroy)
+//  gale:    auto attack speed x (1 + 3% x lv)
+//  inherit: share of each gold-shop level kept into a new life: 1 - 0.97^lv (-> 100%)
+// next: when the effect applies ('now' at once, 'life' from the next life on).
+export const REBIRTH_SHOP = [
+  { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.1, next: 'now' },
+  { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.1, next: 'now' },
+  { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.12, next: 'now' },
+  { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.14, next: 'now' },
+  { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.14, next: 'life' },
+  { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.18, next: 'life' },
+  { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.15, next: 'life' },
+];
+export const REBIRTH_SHOP_IDS = REBIRTH_SHOP.map((x) => x.id);
+export function rbShopItem(id) { return REBIRTH_SHOP.find((x) => x.id === id); }
+const rbFin = (v) => (Number.isFinite(v) ? v : Number.MAX_VALUE);
+export function rbCost(id, lv) {
+  const it = rbShopItem(id);
+  if (!it) return Infinity;
+  const n = Math.max(0, Math.floor(lv || 0));
+  return rbFin(Math.round(it.base * Math.pow(it.growth, n)) + n); // + n: every level dearer than the last
+}
+// Effect of `lv` levels (see REBIRTH_SHOP): a fraction for train/blood/craft/gale/inherit,
+// gold for legacy, a ticket count for bless.
+export function rbEffect(id, lv) {
+  const n = Math.max(0, Math.floor(lv || 0));
+  switch (id) {
+    case 'train': case 'blood': return Math.round(0.05 * n * 1e6) / 1e6;
+    case 'gale': return Math.round(0.03 * n * 1e6) / 1e6;
+    case 'craft': return Math.round(0.002 * n * 1e6) / 1e6;
+    case 'legacy': return 300 * n * n;
+    case 'bless': return Math.floor(n / 2);
+    case 'inherit': return 1 - Math.pow(0.97, n);
+    default: return 0;
+  }
+}
+
+// The rebirth-only part of a state (state.rb): kept across lives.
+//  count: rebirths done · stones: 환생석 held · bestStage: highest stage ever reached
+//  shop: 환생 상점 levels · demonRun: the stage 50 마왕 fell in this life
+//  demonPaid: the 마왕 첫 격파 bonus was paid (once ever) · totalTime: play seconds of past lives
+//  stonesEarned: 환생석 ever earned · lastStones / lastStage: the last 환생
+//  rankStage / rankRebirths: the record last sent to the 환생 ranking (0 = never)
+export function rbNew() {
+  return {
+    count: 0, stones: 0, bestStage: 1, shop: Object.fromEntries(REBIRTH_SHOP_IDS.map((id) => [id, 0])),
+    demonRun: false, demonPaid: false, totalTime: 0, stonesEarned: 0, lastStones: 0, lastStage: 0,
+    rankStage: 0, rankRebirths: 0,
+  };
+}
+export function rbLv(state, id) { return (isRebirth(state) && state.rb && state.rb.shop && state.rb.shop[id]) || 0; }
+
+// Mode multipliers used by logic.js (1 / 0 in the speedrun).
+export function modeAtkMult(state) { return isRebirth(state) ? 1 + rbEffect('train', rbLv(state, 'train')) : 1; }
+export function modeGoldMult(state) { return isRebirth(state) ? 1 + rbEffect('blood', rbLv(state, 'blood')) : 1; }
+export function modeAutoMult(state) { return isRebirth(state) ? 1 + rbEffect('gale', rbLv(state, 'gale')) : 1; }
+export function modeLuck(state) { return isRebirth(state) ? rbEffect('craft', rbLv(state, 'craft')) : 0; }
+
+// Look of an endless stage: the five zones repeat every 50 stages; each lap (1 = stages
+// 51..100, ...) gets its own tint and a name prefix. Lap 0 = the original stages 1..50.
+export const REBIRTH_LAPS = [
+  null,
+  { name: '심연의', tint: '#3a6aff' },
+  { name: '핏빛', tint: '#ff2a3a' },
+  { name: '황혼의', tint: '#ffb02a' },
+  { name: '독무의', tint: '#3aff7a' },
+  { name: '공허의', tint: '#c04aff' },
+];
+export function rbLap(stage) { return stage > STAGES ? Math.floor((stage - 1) / STAGES) : 0; }
+export function rbLapLook(stage) {
+  const lap = rbLap(stage);
+  if (!lap) return null;
+  const L = REBIRTH_LAPS[1 + ((lap - 1) % (REBIRTH_LAPS.length - 1))];
+  return { lap, name: L.name, tint: L.tint };
+}
+// Stage the zone art of `stage` repeats (1..STAGES).
+export function rbZoneStage(stage) { return stage > STAGES ? ((stage - 1) % STAGES) + 1 : stage; }

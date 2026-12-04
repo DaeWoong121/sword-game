@@ -4,9 +4,11 @@ import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
   RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets,
   JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv, goldShopItem,
   WEAPONS, BOSS_PROTECT, CODEX_FIND_ATK, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, CODEX_SET } from './balance.js';
+import { isRebirth, stageCap, rbNew, REBIRTH_FROM, modeAtkMult, modeGoldMult, modeAutoMult, modeLuck } from './mode.js';
 
-export function newState() {
-  return {
+// mode: 'speedrun' (default; the original game) or 'rebirth' (adds state.rb, see mode.js).
+export function newState(mode = 'speedrun') {
+  const s = {
     gold: 0, shards: 0, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1,
     bestLv: 0, protect: 0, useProtect: true,
@@ -23,7 +25,10 @@ export function newState() {
     // clearWeapon: the equipped weapon { id, lv } when the stage 50 boss fell ({ id: 'fist', lv: 0 }
     // when bare-handed; null before the clear, or for a save from before content2)
     cleared: false, clearWeapon: null, rankSubmitted: false, version: 2,
+    mode: mode === 'rebirth' ? 'rebirth' : 'speedrun',
   };
+  if (s.mode === 'rebirth') s.rb = rbNew();
+  return s;
 }
 
 // ---- Weapons / inventory ----
@@ -123,7 +128,7 @@ export function effectiveOdds(state) {
   const o = enhanceOdds(curLv(state));
   const luck = state.perm.luck || 0;
   const destroy = Math.max(o.destroy * 0.5, o.destroy - luck - traitTotal(state, 'safe'));
-  const up = luck + traitTotal(state, 'luck');
+  const up = luck + traitTotal(state, 'luck') + modeLuck(state); // 장인의 손 (rebirth): success only
   if (o.success + up >= 1 - destroy) return { success: 1 - destroy, down: 0, destroy };
   const success = o.success + up;
   return { success, down: Math.max(0, 1 - success - destroy), destroy };
@@ -172,14 +177,14 @@ export function spawnMonster(state, isBoss = false) {
 // Base hit of the equipped weapon (bare hands if none), with the atk upgrade and the codex bonus.
 function baseHit(state) {
   const it = equipped(state);
-  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk) * (1 + codexBonus(state).atk);
+  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk) * (1 + codexBonus(state).atk) * modeAtkMult(state);
 }
 export function clickDamage(state) {
   return baseHit(state) * CLICK_MULT;
 }
 // Auto attacks per second, with the weapon's rapid trait.
 function autoSpeed(state) {
-  return autoRate(state.autoLv) * (1 + traitTotal(state, 'rapid'));
+  return autoRate(state.autoLv) * (1 + traitTotal(state, 'rapid')) * modeAutoMult(state);
 }
 export function autoDps(state) {
   return autoSpeed(state) * baseHit(state);
@@ -196,12 +201,13 @@ function advanceStage(state, events) {
   state.stage++;
   state.kills = 0;
   if (state.stage > (state.maxStage || 1)) state.maxStage = state.stage;
+  if (isRebirth(state) && state.rb && state.stage > state.rb.bestStage) state.rb.bestStage = state.stage;
   events.push({ type: 'stage', stage: state.stage });
 }
 
 // Gold multiplier of a kill: shard shop, weapon trait and the gold shop's 부자의 손길.
 export function goldMult(state) {
-  return 1 + state.perm.gold + traitTotal(state, 'gold') + goldShopEffect('hand', gsLv(state, 'hand'));
+  return (1 + state.perm.gold + traitTotal(state, 'gold') + goldShopEffect('hand', gsLv(state, 'hand'))) * modeGoldMult(state);
 }
 // Chance that a kill pays JACKPOT_MULT x gold (행운의 주머니).
 export function jackpotChance(state) { return goldShopEffect('pouch', gsLv(state, 'pouch')); }
@@ -224,7 +230,14 @@ function kill(state, events, rng) {
   state.monster = null;
   if (m.isBoss) {
     state.stats.bosses++;
-    if (state.stage >= STAGES) {
+    if (isRebirth(state)) {
+      // 환생모드: no ending. The 마왕 (stage REBIRTH_FROM boss) pays 환생석 at the next 환생.
+      if (state.stage === REBIRTH_FROM && first && state.rb) {
+        events.push({ type: 'demon', first: !state.rb.demonPaid && !state.rb.demonRun });
+        state.rb.demonRun = true;
+      }
+      if (state.stage < stageCap(state)) advanceStage(state, events);
+    } else if (state.stage >= STAGES) {
       state.cleared = true;
       const it = equipped(state);
       state.clearWeapon = it ? { id: it.id, lv: it.lv } : { id: 'fist', lv: 0 };
@@ -234,7 +247,7 @@ function kill(state, events, rng) {
     }
   } else {
     state.kills = Math.min(KILLS_PER_STAGE, state.kills + 1);
-    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0 && state.autoAdvance) {
+    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0 && state.autoAdvance && state.stage < stageCap(state)) {
       advanceStage(state, events);
     }
   }
@@ -330,7 +343,7 @@ export const RECOMMEND_HITS = 5;
 // dies in <= RECOMMEND_HITS clicks (at least 1). The UI's 추천 button and the
 // balance sim both use this rule.
 export function recommendedStage(state) {
-  for (let st = Math.min(STAGES, state.maxStage || 1); st > 1; st--) {
+  for (let st = Math.min(stageCap(state), state.maxStage || 1); st > 1; st--) {
     if (hitsToKill(state, st) <= RECOMMEND_HITS) return st;
   }
   return 1;

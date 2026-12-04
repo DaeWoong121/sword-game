@@ -1,4 +1,5 @@
-const UNITS = [[1e20, '해'], [1e16, '경'], [1e12, '조'], [1e8, '억'], [1e4, '만']];
+// 자 and above only show up in the rebirth mode's endless stages.
+const UNITS = [[1e48, '극'], [1e44, '재'], [1e40, '정'], [1e36, '간'], [1e32, '구'], [1e28, '양'], [1e24, '자'], [1e20, '해'], [1e16, '경'], [1e12, '조'], [1e8, '억'], [1e4, '만']];
 
 export function formatNum(n) {
   if (Number.isNaN(n) || typeof n !== 'number') return '0';
