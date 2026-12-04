@@ -262,15 +262,42 @@ async function rbRankError(res) {
   if (RB_RANK_MISSING_TABLE.includes(code)) return { error: RB_RANK_NOT_READY, missing: true };
   return { error: await rankHttpError(res) };
 }
-export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+// RPC public.submit_rebirth_rank (see .superpowers/rbrank-sql.md): one row per nickname, replaced only by a better record.
+export const RB_RANK_RPC = 'submit_rebirth_rank';
+const RB_RANK_MISSING_RPC = ['PGRST202', '42883'];
+// Compare a record with the fetched rows: 'new' (nickname not listed), 'better' (it replaces the row),
+// 'same' / 'worse' (the stored row stays). Rows are the fetch result; null when the list is unknown.
+export function rbRankCompare(rec, rows) {
+  if (!Array.isArray(rows)) return null;
+  const old = rows.find((r) => r.nickname === rec.nickname);
+  if (!old) return 'new';
+  if (rbRankIsBetter(rec, old.best_stage, old.rebirths)) return 'better';
+  return rec.best_stage === old.best_stage && rec.rebirths === old.rebirths ? 'same' : 'worse';
+}
+async function rbRankInsert(record, timeoutMs) {
   const { res, error } = await rankFetch('/rest/v1/' + RB_RANK_TABLE, {
     method: 'POST',
     headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
     body: JSON.stringify(record),
   }, timeoutMs);
   if (error) return { ok: false, error };
-  if (!res.ok) return Object.assign({ ok: false }, await rbRankError(res));
-  return { ok: true };
+  if (!res.ok) {
+    if (await rankErrorCode(res) === '23505') return { ok: false, error: '이미 있는 닉네임이에요 — 서버 업데이트 후 기록을 올릴 수 있어요' };
+    return Object.assign({ ok: false }, await rbRankError(res));
+  }
+  return { ok: true, via: 'insert' };
+}
+export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const { res, error } = await rankFetch('/rest/v1/rpc/' + RB_RANK_RPC, {
+    method: 'POST',
+    headers: rankHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_nickname: record.nickname, p_best_stage: record.best_stage, p_rebirths: record.rebirths, p_codex: record.codex }),
+  }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (res.ok) return { ok: true, via: 'rpc' };
+  const code = await rankErrorCode(res);
+  if (RB_RANK_MISSING_RPC.includes(code) || (res.status === 404 && !RB_RANK_MISSING_TABLE.includes(code))) return rbRankInsert(record, timeoutMs); // SQL not run yet
+  return Object.assign({ ok: false }, await rbRankError(res));
 }
 // TOP `limit` nicknames (each at its best): reads RB_RANK_FETCH rows and dedupes them.
 export const RB_RANK_FETCH = 100;

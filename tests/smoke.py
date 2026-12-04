@@ -74,6 +74,7 @@ RB_ROWS = [{'nickname': f'환생자{i + 1}', 'best_stage': 140 - i * 6, 'rebirth
 RB_ROWS[2]['nickname'] = '<img src=x onerror="window.__xss2=1">'
 rbmock = {'get': 'rows', 'rows': list(RB_ROWS)}
 rbposts = []
+rbrpc = []
 RB_MISSING = json.dumps({'code': 'PGRST205', 'message': "Could not find the table 'public.rebirth_rankings' in the schema cache"})
 def rb_route(route):
     req = route.request
@@ -86,10 +87,26 @@ def rb_route(route):
         return route.fulfill(status=201, headers=CORS, body='')
     rows = sorted(rbmock['rows'], key=lambda r: (-r['best_stage'], r['rebirths']))
     return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows))
+def rb_rpc_route(route):
+    # public.submit_rebirth_rank: upsert by nickname, replaced only by a better record
+    req = route.request
+    b = req.post_data_json
+    rbrpc.append({'body': b, 'headers': req.headers})
+    if rbmock['get'] == 'missing':
+        return route.fulfill(status=404, headers=CORS, content_type='application/json', body=json.dumps({'code': 'PGRST202', 'message': 'Could not find the function public.submit_rebirth_rank'}))
+    rec = {'nickname': b['p_nickname'], 'best_stage': b['p_best_stage'], 'rebirths': b['p_rebirths'], 'codex': b['p_codex'], 'created_at': '2026-12-04T01:00:00Z'}
+    old = [r for r in rbmock['rows'] if r['nickname'] == rec['nickname']]
+    if not old:
+        rbmock['rows'] = rbmock['rows'] + [rec]
+    elif rec['best_stage'] > old[0]['best_stage'] or (rec['best_stage'] == old[0]['best_stage'] and rec['rebirths'] < old[0]['rebirths']):
+        rbmock['rows'] = [rec if r['nickname'] == rec['nickname'] else r for r in rbmock['rows']]
+    return route.fulfill(status=204, headers=CORS, body='')
 def supa_route(route):
     req = route.request
     if req.method == 'OPTIONS':
         return route.fulfill(status=204, headers=CORS)
+    if '/rest/v1/rpc/submit_rebirth_rank' in req.url:
+        return rb_rpc_route(route)
     if '/rest/v1/rebirth_rankings' in req.url:
         return rb_route(route)
     if req.method == 'POST':
@@ -986,8 +1003,8 @@ with sync_playwright() as p:
     pg5.fill('#rbRankName', '환생왕')
     pg5.click('#rbRankSubmit')
     pg5.wait_for_function("() => /등록됐어요/.test(document.querySelector('#rbRankMsg').textContent)", timeout=5000)
-    last = rbposts[-1] if rbposts else {}
-    check(last.get('nickname') == '환생왕' and last.get('best_stage') == 63 and last.get('rebirths') == 1 and last.get('codex', 0) >= 1, f'rebirth record sent ({last})')
+    last = (rbrpc[-1]['body'] if rbrpc else {})
+    check(last.get('p_nickname') == '환생왕' and last.get('p_best_stage') == 63 and last.get('p_rebirths') == 1 and last.get('p_codex', 0) >= 1 and not rbposts, f'rebirth record sent through the RPC ({last})')
     check(pg5.is_disabled('#rbRankSubmit'), 'same record cannot be sent twice')
     pg5.click('#rbRankOpen')
     pg5.wait_for_selector('#rbRankRows tr', timeout=5000)

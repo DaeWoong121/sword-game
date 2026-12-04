@@ -10,7 +10,7 @@ import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm } fr
 import { SAVE_KEY, saveToStorage, loadFromStorage, loadMode, saveMode, clearSave } from './save.js';
 import { rankRecordFromState, validateNickname, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
   rankFormatTime, rankRarity, rankClearWeapon, rankBestRarity,
-  rbRankRecord, rbRankIsBetter, submitRebirthRanking, fetchRebirthRankings, RB_RANK_NOT_READY } from './ranking.js';
+  rbRankRecord, rbRankIsBetter, rbRankCompare, submitRebirthRanking, fetchRebirthRankings, RB_RANK_NOT_READY } from './ranking.js';
 import { isRebirth, MODE_NAMES, REBIRTH_SHOP, REBIRTH_FROM, rbCost, rbEffect, rbLapLook, maxLvOf, lvLabel, rbShopMaxed } from './mode.js';
 import { canRebirth, rebirthGain, rebirthStonesAt, doRebirth, buyRebirthShop, rebirthShopLine, REBIRTH_RESETS, REBIRTH_KEEPS,
   REBIRTH_DEMON_BONUS, REBIRTH_DEMON_FIRST } from './rebirth.js';
@@ -517,7 +517,7 @@ function main_boot() {
 
   // ---- online ranking: the TOP 20 modal (header 랭킹 button) and the ending's
   // submit form. Text from the server is only ever set with textContent.
-  let rankReq = 0, rankMine = null, rankBusy = false, rankDoneMsg = null, rankView = 'speedrun', rbRankMine = null;
+  let rankReq = 0, rankMine = null, rankBusy = false, rankDoneMsg = null, rankView = 'speedrun', rbRankMine = null, rbRankRows = null;
   const rankShown = () => $('rankModal').classList.contains('show');
   function rankState(msg, bad = false) {
     const el = $('rankState');
@@ -533,7 +533,7 @@ function main_boot() {
     rows.forEach((r, i) => {
       const tr = document.createElement('tr');
       if (i < 3) tr.className = 'p' + (i + 1);
-      if (rbRankMine && r.nickname === rbRankMine.nickname && r.best_stage === rbRankMine.best_stage) tr.classList.add('me');
+      if (rbRankMine && r.nickname === rbRankMine.nickname) tr.classList.add('me');
       const td = (c, t) => { const e = document.createElement('td'); e.className = c; e.textContent = t; tr.appendChild(e); return e; };
       td('pos', String(i + 1));
       td('nick', r.nickname).title = r.nickname;
@@ -596,7 +596,7 @@ function main_boot() {
       $('rankRetry').disabled = false;
       if (!r.ok) rankState(r.missing ? RB_RANK_NOT_READY : r.error, !r.missing);
       else if (!r.rows.length) rankState('아직 등록된 환생 기록이 없어요 — 환생 탭에서 첫 기록을 올려 보세요!');
-      else { rankState(''); rbRankRender(r.rows); }
+      else { rankState(''); rbRankRows = r.rows; rbRankRender(r.rows); }
       return;
     }
     const r = await fetchRankings();
@@ -825,6 +825,7 @@ function main_boot() {
     rbRankBusy = true;
     rbRankMsg('등록하는 중…', 'busy');
     update();
+    const before = rbRankCompare(rec, rbRankRows); // against the last fetched list, if any
     const r = await submitRebirthRanking(rec);
     rbRankBusy = false;
     if (!isRebirth(state)) return; // the mode was switched meanwhile
@@ -832,7 +833,10 @@ function main_boot() {
     state.rb.rankStage = rec.best_stage; state.rb.rankRebirths = rec.rebirths;
     rbRankMine = rec;
     save();
-    rbRankMsg(`등록됐어요! 최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회`, 'ok');
+    rbRankRows = null; // stale now
+    if (before === 'better') rbRankMsg(`기록이 갱신됐어요! 최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회`, 'ok');
+    else if (before === 'worse' || before === 'same') rbRankMsg('기존 기록이 더 좋아요 — 랭킹에는 그대로 남아요');
+    else rbRankMsg(`등록됐어요! 최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회`, 'ok');
     update();
   }
   $('rbRankSubmit').addEventListener('click', rbRankSubmit);
