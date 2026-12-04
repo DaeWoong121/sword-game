@@ -844,6 +844,30 @@ with sync_playwright() as p:
     check(not pg.is_visible('#ending') and S(pg, 'stage') == 1 and S(pg, 'gold') == 0 and S(pg, 'inv.length') == 0
           and S(pg, 'tickets') == 1 and S(pg, 'cleared') is False and S(pg, 'rankSubmitted') is False, '처음부터 다시 resets the game (bare hands, 1 ticket)')
 
+    # ---- 빛 효과 줄이기: toggle in 설정, off by default, persists across reload
+    pg.click('#settingsBtn')
+    check(pg.is_visible('#lowFxChk') and '빛 효과 줄이기' in pg.inner_text('#settingsMenu'), '설정 shows the 빛 효과 줄이기 toggle')
+    check(not pg.is_checked('#lowFxChk') and not pg.evaluate("() => document.body.classList.contains('lowfx')"), '빛 효과 줄이기 is off by default')
+    pg.check('#lowFxChk')
+    check(pg.evaluate("() => localStorage.getItem('swordforge.lowfx')") == '1' and pg.evaluate("() => document.body.classList.contains('lowfx')"), 'toggling on saves and applies')
+    pg.reload()
+    pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    pg.click('#settingsBtn')
+    check(pg.is_checked('#lowFxChk'), '빛 효과 줄이기 persists after reload')
+    pg.click('#settingsBtn')
+    e1 = len(errs)
+    pg.evaluate("() => window.__game.forcePull(['void_reaper'])")
+    pg.wait_for_timeout(2600)
+    pg.click('#settingsBtn')
+    pg.screenshot(path=os.path.join(DIST, 'shot-lowfx.png'))
+    pg.click('#settingsBtn')
+    canvas_click(pg); canvas_click(pg); wait_gacha_closed(pg, 12000)
+    check(len(errs) == e1, f'low-fx mythic reveal: no page errors ({errs[e1:e1 + 3]})')
+    pg.click('#settingsBtn')
+    pg.uncheck('#lowFxChk')
+    check(pg.evaluate("() => localStorage.getItem('swordforge.lowfx')") == '0', 'toggling off saves 0 (overrides reduced-motion default)')
+    pg.click('#settingsBtn')
+
     # settings reset needs two clicks
     pg.evaluate('() => { window.__game.state.gold = 777; }')
     pg.click('#settingsBtn')

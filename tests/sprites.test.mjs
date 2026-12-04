@@ -411,3 +411,72 @@ test('every level 0..30 on every rarity draws only finite numbers (aura tables c
   assert.deepEqual(log.slice(0, 5), []);
   globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
 });
+
+// ---- 빛 효과 줄이기 (lowFx)
+test('lowFx: mythic reveal draws no full-view white fill and no aura/flash/shake', () => {
+  const full = [], trans = [];
+  const mk = () => new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return () => ({ width: 10 });
+      if (k === 'fillRect') return (x, y, w, h) => { if (w >= 470 && h >= 260 && String(t.fillStyle).toLowerCase() === '#ffffff') full.push([t.globalAlpha, t.fillStyle]); };
+      if (k === 'setTransform') return (a, b, c2, d, e, f) => trans.push([e, f]);
+      return () => mk();
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  const prev = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
+  const cv = { width: 0, height: 0, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 270 }), getContext: () => mk() };
+  const origRandom = Math.random; Math.random = () => 0.5;
+  try {
+    // control: normal mode does flash white over the whole view
+    const r0 = createRenderer(cv), st0 = liveState();
+    let t0 = steps(r0, st0, 10, 0.2);
+    const res = [{ id: 'void_reaper', rarity: 'mythic' }];
+    r0.fx.gacha(res, { skip: false });
+    steps(r0, st0, t0, gachaTimeline(res).realEnd + 0.5);
+    assert.ok(full.length > 0, 'control: normal mythic reveal flashes white full-screen');
+    full.length = 0; trans.length = 0;
+
+    const r = createRenderer(cv), st = liveState();
+    r.setLowFx(true);
+    st.inv = [{ uid: 1, id: 'void_reaper', lv: 30 }]; st.equip = 1;
+    let t = steps(r, st, 10, 0.2);
+    r.fx.flash(2); r.fx.shake(3); r.fx.burst(100, 100, '#fff', 40, 100);
+    r.fx.gacha(res, { skip: false });
+    t = steps(r, st, t, gachaTimeline(res).realEnd + 0.5);
+    r.fx.success(30); r.fx.kill(true, 5); t = steps(r, st, t, 0.5);
+    assert.equal(full.length, 0, 'no full-view white fillRect');
+    assert.ok(trans.every(([e, f]) => e === 0 && f === 0), 'no screen-shake translation');
+  } finally { Math.random = origRandom; globalThis.OffscreenCanvas = prev; }
+});
+
+test('lowFx: a +30 mythic idles with no aura/ambient particles or additive glow', () => {
+  const count = (low) => {
+    const st0 = { rects: 0, lighter: 0 };
+    const mk = () => new Proxy({}, {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (k === 'measureText') return () => ({ width: 10 });
+        if (k === 'fillRect') return () => { st0.rects++; };
+        return () => mk();
+      },
+      set(t, k, v) { if (k === 'globalCompositeOperation' && v === 'lighter') st0.lighter++; t[k] = v; return true; },
+    });
+    const prev = globalThis.OffscreenCanvas;
+    globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return stubCtx(); } };
+    const cv = { width: 0, height: 0, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 270 }), getContext: () => mk() };
+    const r = createRenderer(cv), st = liveState();
+    r.setLowFx(low);
+    st.inv = [{ uid: 1, id: 'void_reaper', lv: 30 }]; st.equip = 1;
+    let t = steps(r, st, 10, 3);
+    st0.rects = 0; st0.lighter = 0;
+    steps(r, st, t, 1);
+    globalThis.OffscreenCanvas = prev;
+    return st0;
+  };
+  const on = count(true), off = count(false);
+  assert.ok(on.lighter < off.lighter, `less additive glow when lowFx (${on.lighter} vs ${off.lighter})`);
+  assert.ok(off.lighter > 0 && off.rects > on.rects * 3, `normal mode is far busier (${off.rects} vs ${on.rects})`);
+});

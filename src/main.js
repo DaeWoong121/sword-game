@@ -113,6 +113,21 @@ function main_boot() {
   const fx = renderer.fx;
   const audio = createAudio();
 
+  // ---- 빛 효과 줄이기 (comfort setting): saved per browser; unset = follow prefers-reduced-motion
+  const LOWFX_KEY = 'swordforge.lowfx';
+  function loadLowFx() {
+    try { const v = localStorage.getItem(LOWFX_KEY); if (v === '1' || v === '0') return v === '1'; } catch { /* storage blocked */ }
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
+  }
+  function applyLowFx(on, persist) {
+    renderer.setLowFx(on);
+    document.body.classList.toggle('lowfx', on);
+    $('lowFxChk').checked = on;
+    if (persist) { try { localStorage.setItem(LOWFX_KEY, on ? '1' : '0'); } catch { /* storage blocked */ } }
+  }
+  applyLowFx(loadLowFx(), false);
+  $('lowFxChk').addEventListener('change', (e) => applyLowFx(e.target.checked, true));
+
   // ---- small DOM helpers that only touch the DOM when a value changes
   const memo = new WeakMap();
   function put(el, key, v, apply) {

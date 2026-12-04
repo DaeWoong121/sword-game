@@ -79,6 +79,11 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #settingsMenu { position: absolute; right: 12px; top: 46px; z-index: 5; display: none; flex-direction: column; gap: 6px;
   background: #120d14; padding: 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px var(--edge-hi); font-size: 12px; color: var(--dim); }
 #settingsMenu.open { display: flex; }
+#settingsMenu label.opt { display: flex; align-items: center; gap: 6px; color: var(--fg, #e6dcd0); cursor: pointer; }
+/* 빛 효과 줄이기: no looping colour / brightness flashing in the page either */
+body.lowfx .rainbow, body.lowfx .rtag.myth, body.lowfx .cell.r6, body.lowfx .wicon.r6, body.lowfx .cxSet.myth.done, body.lowfx .cx.r6,
+body.lowfx .tab.glow, body.lowfx .btn.glow, body.lowfx .btn.rbBtn.ready, body.lowfx .btn.ghost.rec.hint, body.lowfx #stageSub.boss { animation: none !important; }
+body.lowfx .rainbow { background: none; color: #ffd84a !important; -webkit-background-clip: border-box; background-clip: border-box; }
 #top.menuOpen { clip-path: none; overflow: visible; z-index: 5; }
 
 /* enhance */
@@ -525,6 +530,7 @@ body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
       <div id="settingsMenu">
         <div>모드 <span id="modeName" class="modeTag sp">스피드런 모드</span></div>
         <div>플레이 시간 <b id="playTime" class="num">00:00:00</b></div>
+        <label class="opt" title="번쩍이는 빛·반짝임·흔들림을 끕니다"><input type="checkbox" id="lowFxChk"><span>빛 효과 줄이기</span></label>
         <button id="modeBtn" class="btn ghost">모드 변경</button>
         <button id="resetBtn" class="btn ghost">처음부터 다시</button>
       </div>

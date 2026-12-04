@@ -79,6 +79,11 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #settingsMenu { position: absolute; right: 12px; top: 46px; z-index: 5; display: none; flex-direction: column; gap: 6px;
   background: #120d14; padding: 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px var(--edge-hi); font-size: 12px; color: var(--dim); }
 #settingsMenu.open { display: flex; }
+#settingsMenu label.opt { display: flex; align-items: center; gap: 6px; color: var(--fg, #e6dcd0); cursor: pointer; }
+/* 빛 효과 줄이기: no looping colour / brightness flashing in the page either */
+body.lowfx .rainbow, body.lowfx .rtag.myth, body.lowfx .cell.r6, body.lowfx .wicon.r6, body.lowfx .cxSet.myth.done, body.lowfx .cx.r6,
+body.lowfx .tab.glow, body.lowfx .btn.glow, body.lowfx .btn.rbBtn.ready, body.lowfx .btn.ghost.rec.hint, body.lowfx #stageSub.boss { animation: none !important; }
+body.lowfx .rainbow { background: none; color: #ffd84a !important; -webkit-background-clip: border-box; background-clip: border-box; }
 #top.menuOpen { clip-path: none; overflow: visible; z-index: 5; }
 
 /* enhance */
@@ -525,6 +530,7 @@ body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
       <div id="settingsMenu">
         <div>모드 <span id="modeName" class="modeTag sp">스피드런 모드</span></div>
         <div>플레이 시간 <b id="playTime" class="num">00:00:00</b></div>
+        <label class="opt" title="번쩍이는 빛·반짝임·흔들림을 끕니다"><input type="checkbox" id="lowFxChk"><span>빛 효과 줄이기</span></label>
         <button id="modeBtn" class="btn ghost">모드 변경</button>
         <button id="resetBtn" class="btn ghost">처음부터 다시</button>
       </div>
@@ -4215,6 +4221,7 @@ const RND_OUT = '#141018';
 const RND_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const RND_RAINBOW = ['#ff5a6a', '#ffa03a', '#ffe84a', '#5aff8a', '#4ab8ff', '#b46aff'];
 const RND_FONT = 'monospace';
+const RND_LOW_COLOR = '#ffd84a'; // the one static colour that replaces rainbow cycling in low-fx mode
 const TEXT_MAX = 24; // live floating texts; the oldest is dropped beyond this
 // damage number lanes: successive hits fan out instead of stacking (x offset, y step)
 const RND_LANES = [[-56, 0], [0, 20], [56, 40], [56, 0], [-56, 20], [0, 40], [0, 0], [56, 20], [-56, 40]];
@@ -4596,6 +4603,7 @@ function createRenderer(canvas) {
   let look = rnd_look(null); // equipped weapon (or bare hands) as last drawn
   const mon = { ref: null, id: 'mob1', spawnT: -9, hitT: -9, lag: 1, lastFrac: 1 };
   let auraAcc = 0, ambAcc = 0, emberAcc = 0, nextBolt = 0, nextWave = 0;
+  let lowFx = false;     // comfort setting: no glow / sparkle / flash / shake / colour cycling
 
   function part(x, y, vx, vy, color, life, size, g, drag) {
     parts.push({ x, y, vx, vy, color, life, max: life, size: size || 2, g: g == null ? 0 : g, drag: drag || 0 });
@@ -4604,7 +4612,7 @@ function createRenderer(canvas) {
     gparts.push({ x, y, vx, vy, color, life, max: life, size: size || 2, g: g == null ? 0 : g, drag: drag || 0 });
   }
   function pick(c) { return Array.isArray(c) ? c[Math.floor(Math.random() * c.length)] : c; }
-  function cycle(speed, off) { return RND_RAINBOW[Math.floor(now * speed + (off || 0)) % 6]; } // rainbow colour over time
+  function cycle(speed, off) { return lowFx ? RND_LOW_COLOR : RND_RAINBOW[Math.floor(now * speed + (off || 0)) % 6]; } // rainbow colour over time
   // Hit-stop colours of freeze j: rainbow for mythic, gold for legend.
   function freezeCols(G, j) { return rnd_fx(G.tl.freezeRank[j]).rainbow ? RND_RAINBOW : ['#ffe08a', '#ffffff']; }
   function swordDraw() { // top-left + size of the current sword on screen
@@ -4615,13 +4623,16 @@ function createRenderer(canvas) {
 
   const fx = {
     flash(power = 1, color = '#ffffff') {
+      if (lowFx) return;
       fl.a = Math.min(0.85, 0.25 + 0.35 * power); fl.t0 = now; fl.dur = 0.12 + 0.22 * power; fl.color = color;
     },
     shake(power = 1) {
+      if (lowFx) return;
       sh.amp = Math.max(sh.amp * Math.max(0, 1 - (now - sh.t0) / (sh.dur || 1)), Math.min(9, 2 + 3 * power));
       sh.t0 = now; sh.dur = 0.22 + 0.15 * power;
     },
     burst(x, y, color = '#ffffff', n = 20, speed = 80) {
+      if (lowFx) { n = Math.min(n, 3); speed *= 0.25; }
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2, v = speed * (0.35 + Math.random() * 0.75);
         part(x, y, Math.cos(a) * v, Math.sin(a) * v - speed * 0.25, pick(color), 0.45 + Math.random() * 0.5,
@@ -4653,7 +4664,7 @@ function createRenderer(canvas) {
     hitMonster() {
       mon.hitT = now;
       const L = rnd_monsterLayout(mon.id);
-      for (let i = 0; i < 4; i++) part(MONSTER_POS.x + (Math.random() - 0.5) * L.w * 0.6, L.y + L.h * (0.3 + Math.random() * 0.5),
+      for (let i = 0; i < (lowFx ? 1 : 4); i++) part(MONSTER_POS.x + (Math.random() - 0.5) * L.w * 0.6, L.y + L.h * (0.3 + Math.random() * 0.5),
         (Math.random() - 0.5) * 120, -40 - Math.random() * 60, pick(['#ffffff', '#fff59a']), 0.25, 2, 300);
     },
     kill(isBoss, gold) {
@@ -4757,6 +4768,11 @@ function createRenderer(canvas) {
   // shockwave + coin rain, mythic a screen-wide rainbow burst on top of that.
   function revealBurst(G, x, y, R, big, a) {
     const F = rnd_fx(R.rank), cols = rnd_fxCols(R);
+    if (lowFx) { // a few still pixels, a static beam; rarity colour only (no flash / shake / rain / confetti)
+      for (let q = 0; q < 4; q++) { const an = q / 4 * Math.PI * 2 + Math.PI / 4; gpart(x + Math.cos(an) * 18, y + Math.sin(an) * 18, 0, 0, R.light, 0.6, 2, 0, 0); }
+      if (!F.low) gbeams.push({ x, y0: y + (big ? 0 : 46), w: F.beam * (big ? 1.4 : 1), t0: a, dur: F.freeze ? 1.1 + F.freeze : 0.75, R });
+      return;
+    }
     if (F.low) {
       for (let q = 0; q < F.n; q++) { const an = q / F.n * Math.PI * 2; gpart(x, y, Math.cos(an) * F.sp, Math.sin(an) * F.sp, pick(cols), 0.45, 2, 0, 3); }
       grings.push({ x, y, t0: a, dur: 0.35, r: big ? F.ring * 1.8 : F.ring, color: R.light });
@@ -4793,15 +4809,15 @@ function createRenderer(canvas) {
     const cp = chestPos(G);
     if (ev.type === 'land') {
       fx.shake(0.4);
-      for (let q = 0; q < 14; q++) gpart(cp.x + (Math.random() - 0.5) * 70, cp.y - 2, (Math.random() - 0.5) * 90, -20 - Math.random() * 40, pick(['#5e544e', '#8a7e76', '#3a2e2e']), 0.5, 2, 200, 1);
+      if (!lowFx) for (let q = 0; q < 14; q++) gpart(cp.x + (Math.random() - 0.5) * 70, cp.y - 2, (Math.random() - 0.5) * 90, -20 - Math.random() * 40, pick(['#5e544e', '#8a7e76', '#3a2e2e']), 0.5, 2, 200, 1);
     } else if (ev.type === 'open') {
       G.opened = true; G.openA = a;
       const T = G.items.length === 1 ? G.items[0].rar : rnd_rarity(RARITIES[G.top].id);
       const my = cp.y - 52;
-      for (let q = 0; q < 30; q++) gpart(cp.x + (Math.random() - 0.5) * 56, my, (Math.random() - 0.5) * 120, -120 - Math.random() * 160,
+      for (let q = 0; q < (lowFx ? 0 : 30); q++) gpart(cp.x + (Math.random() - 0.5) * 56, my, (Math.random() - 0.5) * 120, -120 - Math.random() * 160,
         pick(rnd_fx(T.rank).rainbow ? RND_RAINBOW : T.rank >= 2 ? [T.pale, T.light, '#ffffff'] : ['#ffffff', '#fff6c0', '#c0b8b0']), 0.6 + Math.random() * 0.5, 2, 320, 0.5);
       if (G.items.length === 1) revealBurst(G, cp.x, my, T, true, a);
-      else { fx.flash(0.6, T.rank >= 2 ? T.light : '#ffffff'); fx.shake(0.7); grings.push({ x: cp.x, y: my, t0: a, dur: 0.4, r: 90, color: '#ffffff' }); }
+      else if (!lowFx) { fx.flash(0.6, T.rank >= 2 ? T.light : '#ffffff'); fx.shake(0.7); grings.push({ x: cp.x, y: my, t0: a, dur: 0.4, r: 90, color: '#ffffff' }); }
     } else if (ev.type === 'reveal') {
       const [x, y] = cardCenter(G, ev.i);
       revealBurst(G, x, y, G.items[ev.i].rar, false, a);
@@ -4826,12 +4842,12 @@ function createRenderer(canvas) {
     if (tease && (q > 0 || open)) {
       const key = 'gdisc' + T.deep, gd = halos[key] || (halos[key] = rnd_glow(70, T.deep));
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = alpha * (open ? Math.max(0, 1 - (a - G.openA) / 0.8) : q * (0.6 + 0.4 * Math.sin(a * 30)));
+      c.globalAlpha = alpha * (open ? Math.max(0, 1 - (a - G.openA) / 0.8) : q * (lowFx ? 0.7 : 0.6 + 0.4 * Math.sin(a * 30)));
       c.drawImage(gd, cp.x - 70, y + H2 / 2 - 70);
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     }
     const fzMyth = freezing >= 0 && rnd_fx(G.tl.freezeRank[freezing]).rainbow;
-    if (freezing >= 0) rnd_rays(c, cp.x, y + 36, fzMyth ? 18 : 10, 30, fzMyth ? 170 : 110, freezeCols(G, freezing), now * (fzMyth ? 0.5 : 0.2), (fzMyth ? 0.7 : 0.55) * alpha);
+    if (freezing >= 0 && !lowFx) rnd_rays(c, cp.x, y + 36, fzMyth ? 18 : 10, 30, fzMyth ? 170 : 110, freezeCols(G, freezing), now * (fzMyth ? 0.5 : 0.2), (fzMyth ? 0.7 : 0.55) * alpha);
     c.globalAlpha = alpha;
     c.drawImage(b.img, x, y, W2, H2);
     if (!open && q > 0) { // light leaking through the lid seam and keyhole
@@ -4867,7 +4883,7 @@ function createRenderer(canvas) {
         c.fillRect(Math.round((bm.x - ww / 2) / 2) * 2, 0, ww, Math.round(bm.y0));
       });
       c.fillStyle = '#ffffff';
-      for (let j = 0; j < 10; j++) { // motes rising inside the beam
+      for (let j = 0; j < (lowFx ? 0 : 10); j++) { // motes rising inside the beam
         const yy = bm.y0 - ((a * 240 + j * 41) % Math.max(1, bm.y0));
         c.globalAlpha = al * 0.9;
         c.fillRect(Math.round((bm.x + (rnd_hash(j * 13 + bm.x) - 0.5) * w * 0.8) / 2) * 2, Math.round(yy / 2) * 2, 2, 4);
@@ -4888,7 +4904,7 @@ function createRenderer(canvas) {
       c.fillStyle = '#2e2632';
       for (let j = 4; j < h - 4; j += 8) for (let i = 4 + ((j / 8) % 2) * 4; i < w - 4; i += 8) c.fillRect(x + i, y + j, 2, 2);
       if (st.glow) { // legend card charging during the hit-stop
-        c.globalAlpha = alpha * (0.5 + 0.5 * Math.sin(now * 40));
+        c.globalAlpha = alpha * (lowFx ? 0.8 : 0.5 + 0.5 * Math.sin(now * 40));
         c.fillStyle = st.glowCol === 'rainbow' ? cycle(9) : '#ffe08a'; c.fillRect(x - 2, y - 2, w + 4, 2); c.fillRect(x - 2, y + h, w + 4, 2); c.fillRect(x - 2, y, 2, h); c.fillRect(x + w, y, 2, h);
         c.globalAlpha = alpha;
       }
@@ -4900,7 +4916,7 @@ function createRenderer(canvas) {
     c.fillStyle = myth ? cycle(6, L.x) : R.color; c.fillRect(x, y, w, h);
     c.fillStyle = rnd_mix(R.color, '#000000', 0.8); c.fillRect(x + 2, y + 2, w - 4, h - 4);
     c.fillStyle = rnd_mix(R.color, '#000000', 0.68); c.fillRect(x + 2, y + 2, w - 4, 14);
-    if (R.rank >= 3) { // light running round the border (two for mythic)
+    if (R.rank >= 3 && !lowFx) { // light running round the border (two for mythic)
       const per = 2 * (w + h);
       c.fillStyle = '#ffffff';
       for (let d = 0; d < (myth ? 2 : 1) * 10; d += 2) {
@@ -4921,14 +4937,14 @@ function createRenderer(canvas) {
       c.font = `bold 8px ${RND_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#0a2a10'; c.fillText('NEW', x + 12, y + 22);
     }
     if (myth) { // pulsing rainbow frame just outside the card
-      c.globalAlpha = alpha * (0.75 + 0.25 * Math.sin(now * 8));
+      c.globalAlpha = alpha * (lowFx ? 0.9 : 0.75 + 0.25 * Math.sin(now * 8));
       for (const d of [4, 6]) {
         c.fillStyle = cycle(8, d);
         c.fillRect(x - d, y - d, w + d * 2, 2); c.fillRect(x - d, y + h + d - 2, w + d * 2, 2);
         c.fillRect(x - d, y - d, 2, h + d * 2); c.fillRect(x + w + d - 2, y - d, 2, h + d * 2);
       }
     }
-    if (st.white > 0) { c.globalAlpha = alpha * st.white; c.fillStyle = '#ffffff'; c.fillRect(x - 2, y - 2, w + 4, h + 4); }
+    if (st.white > 0 && !lowFx) { c.globalAlpha = alpha * st.white; c.fillStyle = '#ffffff'; c.fillRect(x - 2, y - 2, w + 4, h + 4); }
     c.globalAlpha = 1;
   }
 
@@ -4964,7 +4980,7 @@ function createRenderer(canvas) {
     c.fillRect(-12, -12, VIEW_W + 24, VIEW_H + 24);
     c.globalAlpha = 1;
     // mythic: screen-wide rainbow rays from the prize, flaring then settling (they stay through the hold)
-    if (G.myth || (G.skipped && rnd_fx(G.top).rainbow)) {
+    if (!lowFx && (G.myth || (G.skipped && rnd_fx(G.top).rainbow))) {
       const mi = G.items.findIndex((it) => rnd_fx(it.rar.rank).rainbow), mc = G.layout && mi >= 0 ? cardCenter(G, mi) : [240, 100];
       const M = G.myth || { x: mc[0], y: mc[1], a: -9 }, k = G.skipped ? 9 : a - M.a;
       const flare = Math.max(0, 1 - k / 1.4);
@@ -4982,7 +4998,7 @@ function createRenderer(canvas) {
         c.drawImage(gd, 240 - 80, Math.round(cy) - 80);
         c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
         const F = rnd_fx(R.rank), rc = F.rainbow ? RND_RAINBOW : F.coins ? ['#ffe08a', '#ffffff', R.light] : R.rank >= 4 ? [R.light, '#ffffff'] : [R.light];
-        rnd_rays(c, 240, cy, 8 + R.rank * 2, 34, 64 + R.rank * 22, rc, now * 0.5, fade * Math.min(1, p * 2) * (0.22 + 0.06 * R.rank));
+        if (!lowFx) rnd_rays(c, 240, cy, 8 + R.rank * 2, 34, 64 + R.rank * 22, rc, now * 0.5, fade * Math.min(1, p * 2) * (0.22 + 0.06 * R.rank));
       }
       drawBeams(c, a, fade);
       const chestA = fade * (G.skipped ? 0 : !G.opened ? 1 : Math.max(0, 1 - (oa - 0.35) / 0.3));
@@ -4994,7 +5010,7 @@ function createRenderer(canvas) {
         c.globalAlpha = fade; c.drawImage(b.img, x, y, W2, H2);
         if (p < 1) { c.globalAlpha = fade * (1 - p); c.drawImage(b.white, x, y, W2, H2); }
         c.globalAlpha = 1;
-        if (R.rank <= 1 && p >= 1) for (let q = 0; q < 4; q++) { // gentle twinkles for low rarities
+        if (R.rank <= 1 && p >= 1 && !lowFx) for (let q = 0; q < 4; q++) { // gentle twinkles for low rarities
           const ph = now * 1.3 + q * 0.25, fr = ph - Math.floor(ph), r = fr < 0.5 ? (fr < 0.25 ? 1 : 2) : 0;
           if (!r) continue;
           const sx = Math.round((240 + (rnd_hash(Math.floor(ph) * 5 + q) - 0.5) * 120) / 2) * 2, sy = Math.round((cy + (rnd_hash(Math.floor(ph) * 9 + q) - 0.5) * 80) / 2) * 2;
@@ -5007,8 +5023,8 @@ function createRenderer(canvas) {
         c.globalAlpha = fade * 0.7 * pop; c.fillStyle = '#07050a'; c.fillRect(0, 160, VIEW_W, 46);
         c.globalAlpha = fade;
         const myth = rnd_fx(R.rank).rainbow, tag = myth ? `★★ ${R.name} ★★` : R.rank >= 2 ? `★ ${R.name} ★` : R.name;
-        rnd_text(c, tag, 240, 172, myth ? cycle(10) : R.rank >= 4 && Math.floor(now * 6) % 3 === 0 ? '#ffffff' : R.color, Math.round((myth ? 14 : 12) * big));
-        rnd_text(c, it.name, 240, 194, myth ? (Math.floor(now * 8) % 4 === 0 ? '#ffffff' : R.pale) : R.rank >= 4 ? '#fff1b8' : R.light, Math.round(18 * big));
+        rnd_text(c, tag, 240, 172, myth ? cycle(10) : R.rank >= 4 && !lowFx && Math.floor(now * 6) % 3 === 0 ? '#ffffff' : R.color, Math.round((myth ? 14 : 12) * big));
+        rnd_text(c, it.name, 240, 194, myth ? (!lowFx && Math.floor(now * 8) % 4 === 0 ? '#ffffff' : R.pale) : R.rank >= 4 ? '#fff1b8' : R.light, Math.round(18 * big));
         if (it.isNew) rnd_text(c, 'NEW · 도감 등록!', 240, 152, Math.floor(now * 4) % 2 ? '#7cf08a' : '#d8ffd8', 11);
         c.globalAlpha = 1;
       }
@@ -5020,7 +5036,7 @@ function createRenderer(canvas) {
         if (it.rar.rank < 3 || (!G.skipped && a < rv + (G.tl.freezes.includes(rv) ? 1e-3 : 0))) return;
         const [x, y] = cardCenter(G, i), R = it.rar;
         const F = rnd_fx(R.rank), rc = F.rainbow ? RND_RAINBOW : F.coins ? ['#ffe08a', '#ffffff', R.light] : R.rank >= 4 ? [R.light, '#ffffff'] : [R.light];
-        rnd_rays(c, x, y, F.rays, 30, 26 + F.rays * 5, rc, now * 0.6 + i, fade * (R.rank >= 4 ? 0.4 : 0.25));
+        if (!lowFx) rnd_rays(c, x, y, F.rays, 30, 26 + F.rays * 5, rc, now * 0.6 + i, fade * (R.rank >= 4 ? 0.4 : 0.25));
       });
       const chestA = fade * (G.skipped ? 0 : !G.opened ? 1 : Math.max(0, 1 - (oa - 0.25) / 0.25));
       if (chestA > 0) drawChest(c, G, a, -1, chestA);
@@ -5040,7 +5056,7 @@ function createRenderer(canvas) {
       if (freezing >= 0) { // gold (mythic: rainbow) motes sucked into the charging card
         const i = G.tl.reveals.indexOf(G.tl.freezes[freezing]), [x, y] = cardCenter(G, i), cols = freezeCols(G, freezing);
         const fp = (e - rnd_freezeStart(G.tl, freezing)) / G.tl.freezeDur[freezing], nm = cols.length > 2 ? 30 : 16;
-        if (cols.length > 2) rnd_rays(c, x, y, 16, 24, 180, cols, now * 0.6, 0.4); // mythic: rainbow rays over everything
+        if (cols.length > 2 && !lowFx) rnd_rays(c, x, y, 16, 24, 180, cols, now * 0.6, 0.4); // mythic: rainbow rays over everything
         for (let q = 0; q < nm; q++) { c.fillStyle = cols[q % cols.length]; const an = q / nm * Math.PI * 2 + fp, r = 110 * (1 - fp) + 10; c.fillRect(Math.round((x + Math.cos(an) * r) / 2) * 2, Math.round((y + Math.sin(an) * r) / 2) * 2, 2, 2); }
       }
       if (done || a > G.tl.reveals[G.items.length - 1] + 0.2) {
@@ -5064,7 +5080,7 @@ function createRenderer(canvas) {
     for (const p of gparts) { c.globalAlpha = fade * Math.min(1, p.life / p.max * 2.5); c.fillStyle = p.color; c.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size); }
     c.globalAlpha = 1;
     if (!done) {
-      c.globalAlpha = 0.55 + 0.35 * Math.sin(now * 4);
+      c.globalAlpha = lowFx ? 0.75 : 0.55 + 0.35 * Math.sin(now * 4);
       rnd_text(c, '클릭하면 건너뛰기', 240, 262, '#b8a8c8', 9);
       c.globalAlpha = 1;
     }
@@ -5121,6 +5137,10 @@ function createRenderer(canvas) {
     const R = look.rar, k = R ? auraStep(look.lv) : 0, rank = R ? R.rank : 0, fl0 = look.flavor;
     const myth = !!R && !!rnd_fx(rank).rainbow; // mythic: rainbow halo, glow and orbiting sparkles from +0
     const cx = x + W2 / 2, cy = y + H2 / 2;
+    if (lowFx) { // plain weapon: no pillar / disc / rays / halo / glint / twinkles / orbiting stars
+      c.drawImage(b.img, x, y, W2, H2);
+      return;
+    }
     if (R && k >= 6) { // +30: a pillar of light through the weapon, down onto the anvil
       c.globalCompositeOperation = 'lighter';
       const pw = 26 + 6 * Math.sin(now * 3);
@@ -5208,7 +5228,7 @@ function createRenderer(canvas) {
 
   function emitAura(dt) {
     const R = look.rar;
-    if (!R || now < sword.hiddenUntil) return;
+    if (lowFx || !R || now < sword.hiddenUntil) return;
     const k = auraStep(look.lv), fl0 = look.flavor;
     const rate = RND_AURA_RATE[k] + (k ? R.rank * 2 : rnd_fx(R.rank).rainbow ? 4 : 0); // mythic sparkles even at +0
     if (k >= 6 && now >= nextWave) { // +30: a soft shockwave every 1.4 s
@@ -5253,7 +5273,7 @@ function createRenderer(canvas) {
     const st = now - mon.spawnT;
     if (st < 0.3) { const k = st / 0.3; sy *= 0.4 + 0.6 * k + Math.sin(k * Math.PI) * 0.2; sx *= 1.3 - 0.3 * k; }
     const hitting = now - mon.hitT < 0.1;
-    const jx = hitting ? Math.round((Math.random() - 0.5) * 6) : 0, jy = hitting ? Math.round((Math.random() - 0.5) * 4) : 0;
+    const jx = hitting && !lowFx ? Math.round((Math.random() - 0.5) * 6) : 0, jy = hitting && !lowFx ? Math.round((Math.random() - 0.5) * 4) : 0;
     const hover = L.fly ? Math.round(Math.sin(now * 3.4) * 4) : 0;
     const dw = Math.round(L.w * sx), dh = Math.round(L.h * sy);
     const dx = Math.round(MONSTER_POS.x - dw / 2) + jx, dyy = RND_GROUND - L.fly - dh + hover + jy;
@@ -5265,7 +5285,7 @@ function createRenderer(canvas) {
     // boss aura
     if (m.isBoss) {
       const key = id + 'boss', h = halos[key] || (halos[key] = rnd_halo(SPRITES[id], '#ff2a4a'));
-      c.globalAlpha = 0.35 + 0.3 * Math.sin(now * 4);
+      c.globalAlpha = lowFx ? 0.4 : 0.35 + 0.3 * Math.sin(now * 4);
       c.drawImage(h, dx - 4 * RND_PX * sx, dyy - 4 * RND_PX * sy, h.width * RND_PX * sx, h.height * RND_PX * sy);
       c.globalAlpha = 1;
     }
@@ -5279,6 +5299,7 @@ function createRenderer(canvas) {
     if (R && R.rank >= 4) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : R.light;
     if (R && rnd_fx(R.rank).rainbow) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : RND_RAINBOW[Math.floor(now * 3) % 6];
     else if (R && auraStep(look.lv) >= AURA_MAX) nameCol = ['#ffffff', '#ffe08a', R.pale, '#ffe08a'][Math.floor(now * 6) % 4];
+    if (lowFx && R) nameCol = R.light;
     rnd_text(c, R ? `${lvLabel(look.lv)} ${look.name}` : look.name, 120, 16, nameCol, 14); // '+42 ★' past +30
     if (R) rnd_text(c, R.name, 120, 31, R.color, 10);
     // stage label + boss timer
@@ -5321,6 +5342,7 @@ function createRenderer(canvas) {
   }
 
   function ambient(z, dt) {
+    if (lowFx) return;
     const kind = RND_ZONES[z - 1].amb;
     ambAcc += dt * (kind === 'fog' ? 3 : 6);
     while (ambAcc >= 1) {
@@ -5362,7 +5384,7 @@ function createRenderer(canvas) {
     // shake offset (whole internal pixels)
     let ox = 0, oy = 0;
     const sp = now - sh.t0;
-    if (sp < sh.dur) { const a = sh.amp * (1 - sp / sh.dur); ox = Math.round((Math.random() - 0.5) * 2 * a); oy = Math.round((Math.random() - 0.5) * 2 * a); }
+    if (!lowFx && sp < sh.dur) { const a = sh.amp * (1 - sp / sh.dur); ox = Math.round((Math.random() - 0.5) * 2 * a); oy = Math.round((Math.random() - 0.5) * 2 * a); }
     c.setTransform(scale, 0, 0, scale, 0, 0);
     c.imageSmoothingEnabled = false;
     c.fillStyle = RND_OUT; c.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -5386,9 +5408,9 @@ function createRenderer(canvas) {
     c.globalCompositeOperation = 'lighter';
     const fi = Math.floor(now * 7 + Math.sin(now * 13) * 2) % 3;
     const g = glows[(fi + 3) % 3];
-    c.globalAlpha = 0.8 + 0.2 * Math.sin(now * 17);
+    c.globalAlpha = lowFx ? 0.8 : 0.8 + 0.2 * Math.sin(now * 17);
     c.drawImage(g, 42 - g.width / 2, 176 - g.height / 2);
-    c.globalAlpha = 0.5 + 0.15 * Math.sin(now * 11 + 1);
+    c.globalAlpha = lowFx ? 0.5 : 0.5 + 0.15 * Math.sin(now * 11 + 1);
     c.drawImage(glows[3], SWORD_POS.x - 60, RND_GROUND - 70);
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
 
@@ -5406,7 +5428,7 @@ function createRenderer(canvas) {
     c.save(); c.beginPath(); c.rect(244, 0, 236, VIEW_H); c.clip();
     if (state.monster && state.monster.isBoss) {
       c.fillStyle = '#ff1a3a';
-      const a = 0.08 + 0.06 * Math.sin(now * 4);
+      const a = lowFx ? 0.1 : 0.08 + 0.06 * Math.sin(now * 4);
       for (let i = 0; i < 6; i++) { c.globalAlpha = a * (1 - i / 6); c.fillRect(244, i * 2, 236, 2); c.fillRect(244, VIEW_H - 2 - i * 2, 236, 2); c.fillRect(244 + i * 2, 0, 2, VIEW_H); c.fillRect(478 - i * 2, 0, 2, VIEW_H); }
       c.globalAlpha = 1;
     }
@@ -5414,7 +5436,7 @@ function createRenderer(canvas) {
     c.restore();
 
     // rings
-    for (const r of rings) {
+    if (!lowFx) for (const r of rings) {
       const k = (now - r.t0) / r.dur; if (k < 0) continue;
       const rad = r.r * Math.sqrt(k), n = Math.max(12, Math.floor(rad * 0.8));
       c.fillStyle = r.color; c.globalAlpha = 1 - k;
@@ -5422,7 +5444,7 @@ function createRenderer(canvas) {
       c.globalAlpha = 1;
     }
     // bolts
-    for (const bo of bolts) {
+    if (!lowFx) for (const bo of bolts) {
       c.fillStyle = (now - bo.t0) < bo.dur / 2 ? '#ffffff' : (bo.color || '#fff59a');
       for (let i = 1; i < bo.pts.length; i++) {
         const [x0, y0] = bo.pts[i - 1], [x1, y1] = bo.pts[i], n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 2);
@@ -5455,10 +5477,15 @@ function createRenderer(canvas) {
     // flash overlay (no shake offset)
     c.setTransform(scale, 0, 0, scale, 0, 0);
     const fk = (now - fl.t0) / fl.dur;
-    if (fk >= 0 && fk < 1 && fl.a > 0) { c.globalAlpha = fl.a * (1 - fk); c.fillStyle = fl.color; c.fillRect(0, 0, VIEW_W, VIEW_H); c.globalAlpha = 1; }
+    if (!lowFx && fk >= 0 && fk < 1 && fl.a > 0) { c.globalAlpha = fl.a * (1 - fk); c.fillStyle = fl.color; c.fillRect(0, 0, VIEW_W, VIEW_H); c.globalAlpha = 1; }
   }
 
-  return { draw, fx, monsterHitTest, resize };
+  // Comfort mode: render reads this flag each frame (no allocation). Turning it on drops live glow state.
+  function setLowFx(on) {
+    lowFx = !!on;
+    if (lowFx) { parts.length = 0; rings.length = 0; bolts.length = 0; fl.a = 0; sh.amp = 0; gparts.length = 0; grings.length = 0; }
+  }
+  return { draw, fx, monsterHitTest, resize, setLowFx, get lowFx() { return lowFx; } };
 }
 
 // ---- audio.js ----
@@ -5858,6 +5885,21 @@ function main_boot() {
   const renderer = createRenderer(canvas);
   const fx = renderer.fx;
   const audio = createAudio();
+
+  // ---- 빛 효과 줄이기 (comfort setting): saved per browser; unset = follow prefers-reduced-motion
+  const LOWFX_KEY = 'swordforge.lowfx';
+  function loadLowFx() {
+    try { const v = localStorage.getItem(LOWFX_KEY); if (v === '1' || v === '0') return v === '1'; } catch { /* storage blocked */ }
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
+  }
+  function applyLowFx(on, persist) {
+    renderer.setLowFx(on);
+    document.body.classList.toggle('lowfx', on);
+    $('lowFxChk').checked = on;
+    if (persist) { try { localStorage.setItem(LOWFX_KEY, on ? '1' : '0'); } catch { /* storage blocked */ } }
+  }
+  applyLowFx(loadLowFx(), false);
+  $('lowFxChk').addEventListener('change', (e) => applyLowFx(e.target.checked, true));
 
   // ---- small DOM helpers that only touch the DOM when a value changes
   const memo = new WeakMap();
