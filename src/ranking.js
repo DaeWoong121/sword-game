@@ -118,7 +118,57 @@ async function rankHttpError(res) {
 
 const rankHeaders = (extra) => Object.assign({ apikey: RANK_KEY }, extra);
 
-export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+// ---- nickname passwords (public.rank_owners, checked inside the submit_* RPCs; see .superpowers/rbrank-sql.md) ----
+export const RANK_PASS_MIN = 4, RANK_PASS_MAX = 32;
+export const RANK_WRONG_PASSWORD = '이 닉네임은 다른 비밀번호로 등록돼 있어요';
+export const RANK_BAD_PASSWORD = '비밀번호는 4~32자로 해주세요';
+export function rankPasswordProblem(pw) {
+  const n = typeof pw === 'string' ? pw.length : 0;
+  return n >= RANK_PASS_MIN && n <= RANK_PASS_MAX ? null : RANK_BAD_PASSWORD;
+}
+const RANK_MISSING_RPC = ['PGRST202', '42883'];
+// { code, message } of an error body ('' when it is not JSON).
+async function rankErrorInfo(res) {
+  try {
+    const b = await res.clone().json();
+    return { code: b && typeof b.code === 'string' ? b.code : '', message: b && typeof b.message === 'string' ? b.message : '' };
+  } catch { return { code: '', message: '' }; }
+}
+// The RPC itself is not there (the SQL was not run yet): PGRST202 / 42883 / a plain 404.
+function rankRpcMissing(res, info) {
+  return RANK_MISSING_RPC.includes(info.code) || (res.status === 404 && !RB_RANK_MISSING_TABLE.includes(info.code));
+}
+// Password errors raised by the functions (P0001 with the message WRONG_PASSWORD / BAD_PASSWORD), else null.
+function rankPasswordError(info) {
+  if (/WRONG_PASSWORD/.test(info.message)) return RANK_WRONG_PASSWORD;
+  if (/BAD_PASSWORD/.test(info.message)) return RANK_BAD_PASSWORD;
+  return null;
+}
+// POST one of the submit_* RPCs. Returns { res } on success, { fallback: true } when the function is
+// missing, or { result } (a finished { ok:false, ... }).
+async function rankRpc(name, body, timeoutMs, failure) {
+  const { res, error } = await rankFetch('/rest/v1/rpc/' + name, {
+    method: 'POST', headers: rankHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
+  }, timeoutMs);
+  if (error) return { result: { ok: false, error } };
+  if (res.ok) return { res };
+  const info = await rankErrorInfo(res);
+  if (rankRpcMissing(res, info)) return { fallback: true };
+  const pe = rankPasswordError(info);
+  if (pe) return { result: { ok: false, error: pe, password: true } };
+  return { result: await failure(res) };
+}
+
+// Submit a clear. With a password the RPC submit_speedrun_rank checks / claims the nickname and inserts the
+// row (several rows per nickname are fine); while the function is missing the old direct insert is used.
+export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS, password } = {}) {
+  const rpc = await rankRpc('submit_speedrun_rank', {
+    p_nickname: record.nickname, p_password: password, p_clear_seconds: record.clear_seconds, p_destroys: record.destroys,
+    p_best_level: record.best_level, p_best_rarity: record.best_rarity, p_pulls: record.pulls,
+    p_clear_weapon: record.clear_weapon, p_clear_rarity: record.clear_rarity, p_clear_level: record.clear_level,
+  }, timeoutMs, async (res) => ({ ok: false, error: await rankHttpError(res) }));
+  if (rpc.result) return rpc.result;
+  if (rpc.res) return { ok: true, via: 'rpc' };
   const post = (body) => rankFetch('/rest/v1/rankings', {
     method: 'POST',
     headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
@@ -129,10 +179,10 @@ export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}
   if (!res.ok && RANK_MISSING_COLUMN.includes(await rankErrorCode(res))) {
     ({ res, error } = await post(rankLegacyRecord(record))); // table without the clear_* columns
     if (error) return { ok: false, error };
-    if (res.ok) return { ok: true, legacy: true };
+    if (res.ok) return { ok: true, legacy: true, via: 'insert' };
   }
   if (!res.ok) return { ok: false, error: await rankHttpError(res) };
-  return { ok: true };
+  return { ok: true, via: 'insert' };
 }
 
 // Keep only well-formed rows (the server is trusted, but the UI never assumes shape).
@@ -262,9 +312,8 @@ async function rbRankError(res) {
   if (RB_RANK_MISSING_TABLE.includes(code)) return { error: RB_RANK_NOT_READY, missing: true };
   return { error: await rankHttpError(res) };
 }
-// RPC public.submit_rebirth_rank (see .superpowers/rbrank-sql.md): one row per nickname, replaced only by a better record.
+// RPC public.submit_rebirth_rank (see .superpowers/rbrank-sql.md): password-checked, one row per nickname, replaced only by a better record.
 export const RB_RANK_RPC = 'submit_rebirth_rank';
-const RB_RANK_MISSING_RPC = ['PGRST202', '42883'];
 // Compare a record with the fetched rows: 'new' (nickname not listed), 'better' (it replaces the row),
 // 'same' / 'worse' (the stored row stays). Rows are the fetch result; null when the list is unknown.
 export function rbRankCompare(rec, rows) {
@@ -287,17 +336,13 @@ async function rbRankInsert(record, timeoutMs) {
   }
   return { ok: true, via: 'insert' };
 }
-export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
-  const { res, error } = await rankFetch('/rest/v1/rpc/' + RB_RANK_RPC, {
-    method: 'POST',
-    headers: rankHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ p_nickname: record.nickname, p_best_stage: record.best_stage, p_rebirths: record.rebirths, p_codex: record.codex }),
-  }, timeoutMs);
-  if (error) return { ok: false, error };
-  if (res.ok) return { ok: true, via: 'rpc' };
-  const code = await rankErrorCode(res);
-  if (RB_RANK_MISSING_RPC.includes(code) || (res.status === 404 && !RB_RANK_MISSING_TABLE.includes(code))) return rbRankInsert(record, timeoutMs); // SQL not run yet
-  return Object.assign({ ok: false }, await rbRankError(res));
+export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS, password } = {}) {
+  const rpc = await rankRpc(RB_RANK_RPC, {
+    p_nickname: record.nickname, p_password: password, p_best_stage: record.best_stage, p_rebirths: record.rebirths, p_codex: record.codex,
+  }, timeoutMs, async (res) => Object.assign({ ok: false }, await rbRankError(res)));
+  if (rpc.result) return rpc.result;
+  if (rpc.res) return { ok: true, via: 'rpc' };
+  return rbRankInsert(record, timeoutMs); // the SQL was not run yet
 }
 // TOP `limit` nicknames (each at its best): reads RB_RANK_FETCH rows and dedupes them.
 export const RB_RANK_FETCH = 100;

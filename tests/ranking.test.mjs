@@ -119,7 +119,11 @@ test('rankFormatTime / rankPositionInRows / rankRarity', () => {
 function stubFetch(impl) {
   const calls = [];
   const orig = globalThis.fetch;
-  globalThis.fetch = (url, init) => { calls.push({ url, init }); return impl(url, init); };
+  // These tests cover the direct-insert path (the server before the password SQL): the RPC answers "no such function".
+  globalThis.fetch = (url, init) => {
+    if (String(url).includes('/rest/v1/rpc/')) return Promise.resolve(new Response(JSON.stringify({ code: 'PGRST202' }), { status: 404, headers: { 'content-type': 'application/json' } }));
+    calls.push({ url, init }); return impl(url, init);
+  };
   return { calls, restore: () => { globalThis.fetch = orig; } };
 }
 const jsonRes = (status, body, headers = {}) => new Response(body == null ? null : JSON.stringify(body),
@@ -129,7 +133,7 @@ const rec = { nickname: '하나', clear_seconds: 4000, destroys: 3, best_level: 
 test('submitRanking: POST with the publishable key in apikey only', async () => {
   const f = stubFetch(() => Promise.resolve(new Response(null, { status: 201 })));
   try {
-    assert.deepEqual(await submitRanking(rec), { ok: true });
+    assert.deepEqual(await submitRanking(rec), { ok: true, via: 'insert' });
     const { url, init } = f.calls[0];
     assert.equal(url, RANK_URL + '/rest/v1/rankings');
     assert.equal(init.method, 'POST');
@@ -253,7 +257,7 @@ test('submitRanking: missing column (PGRST204 / 42703) -> one retry with the leg
     let n = 0;
     const f = stubFetch(() => Promise.resolve(n++ === 0 ? jsonRes(400, { code, message: "Could not find the 'clear_level' column" }) : new Response(null, { status: 201 })));
     try {
-      assert.deepEqual(await submitRanking(full), { ok: true, legacy: true });
+      assert.deepEqual(await submitRanking(full), { ok: true, legacy: true, via: 'insert' });
       assert.equal(f.calls.length, 2);
       assert.deepEqual(JSON.parse(f.calls[0].init.body), full);
       assert.deepEqual(JSON.parse(f.calls[1].init.body), Object.assign({}, rec, { best_level: 25 }));
