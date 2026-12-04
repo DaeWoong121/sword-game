@@ -9,7 +9,7 @@ import { newState } from './logic.js';
 // then x REBIRTH_STONE_GROWTH per stage past it (steep: deep lives pay much more).
 // Beating the 마왕 (reaching REBIRTH_FROM + 1) adds REBIRTH_DEMON_BONUS every life and
 // REBIRTH_DEMON_FIRST once ever.
-export const REBIRTH_STONE_BASE = 10, REBIRTH_STONE_GROWTH = 1.06;
+export const REBIRTH_STONE_BASE = 10, REBIRTH_STONE_GROWTH = 1.08;
 export const REBIRTH_DEMON_BONUS = 5, REBIRTH_DEMON_FIRST = 20;
 export function rebirthStonesAt(maxStage) {
   const n = Math.floor(maxStage) - REBIRTH_FROM;

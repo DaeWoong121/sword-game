@@ -162,8 +162,8 @@ export function tryEnhance(state, rng) {
   state.shards += Math.floor(shardsOnDestroy(item.lv) * (1 + traitTotal(state, 'shard')));
   state.stats.destroys++;
   state.inv.splice(state.inv.indexOf(item), 1);
-  const next = autoEquipBest(state);
-  return { result: 'destroy', lv: 0, lost: { id: item.id, lv: item.lv }, equipped: next };
+  state.equip = null; // no auto-equip: the player picks the next weapon in the 보관함
+  return { result: 'destroy', lv: 0, lost: { id: item.id, lv: item.lv }, equipped: null };
 }
 
 // ---- Hunting ----

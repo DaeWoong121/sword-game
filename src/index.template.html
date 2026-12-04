@@ -384,6 +384,90 @@ body.narrow .tabPanel { overflow: visible; }
 .rankBtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .rankBtns .btn { font-size: 14px; padding: 8px 16px; }
 .rankBtns .btn.ghost { padding: 8px 12px; }
+
+/* ---- game modes: mode select, rebirth header row, 환생 tab, confirm, ranking tabs ---- */
+.rbOnly { display: none !important; }
+body.mode-rebirth .rbOnly { display: revert !important; }
+body.mode-rebirth .tab.rbOnly { display: block !important; }
+.rbBar { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 4px 10px; font-size: 12px; color: var(--dim); background: #0f1420;
+  clip-path: var(--notch); box-shadow: inset 0 0 0 2px #22304a; white-space: nowrap; overflow: hidden; }
+body.mode-rebirth .rbBar.rbOnly { display: flex !important; }
+.rbBar b { font: 800 14px var(--mono); color: #8ae8ff; }
+.rbBar .sep { color: #34405a; }
+#rbStones { color: #7af0e0; text-shadow: 0 0 8px rgba(90, 230, 210, .35); }
+.modeTag { font: 800 10px var(--ui); padding: 1px 6px; color: #0a1a24; background: #6ae0f0; letter-spacing: .04em; }
+.modeTag.sp { background: var(--ember); color: #2a1206; }
+#modeSelect { position: fixed; inset: 0; z-index: 25; display: none; align-items: center; justify-content: center; padding: 16px;
+  background: radial-gradient(ellipse 70% 60% at 50% 30%, rgba(80, 40, 20, .55), rgba(5, 3, 6, .96)), repeating-conic-gradient(#110d13 0 25%, #0d0a0f 0 50%) 0 0 / 4px 4px; }
+#modeSelect.show { display: flex; }
+.msWrap { width: min(860px, 100%); max-height: calc(100vh - 32px); overflow: auto; text-align: center; }
+.msWrap h2 { margin: 0; font-size: 30px; font-weight: 900; color: #ffe6c0; text-shadow: 3px 3px 0 #6a2a0a, 0 0 18px rgba(255, 138, 42, .45); }
+.msWrap .lead { margin: 6px 0 18px; color: var(--dim); font-size: 14px; }
+.msCards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.msCard { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 8px; padding: 18px 18px 16px; cursor: pointer; border: 0; font: inherit; color: var(--text);
+  background: linear-gradient(var(--panel2), var(--panel)); clip-path: var(--notch); box-shadow: inset 0 0 0 2px var(--mc, var(--edge)), inset 0 0 0 4px #120d14; transition: filter .08s; }
+.msCard:hover { filter: brightness(1.15); }
+.msCard:focus-visible { outline: 2px solid #fff; outline-offset: -6px; }
+.msCard.rb { --mc: #3aa8c8; }
+.msCard.sp { --mc: #c86a2a; }
+.msCard .mh { display: flex; align-items: center; gap: 10px; }
+.msCard .mh b { font-size: 22px; font-weight: 900; }
+.msCard.rb .mh b { color: #8ae8ff; } .msCard.sp .mh b { color: #ffc07a; }
+.msCard .new { margin-left: auto; font: 800 10px var(--mono); padding: 1px 5px; background: var(--ok); color: #0a2a10; }
+.msCard .tag { font-size: 13px; font-weight: 800; color: #ffe6c0; }
+.msCard ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--dim); line-height: 1.55; }
+.msCard .st { margin-top: 4px; padding: 6px 9px; font: 700 12px var(--ui); color: var(--text); background: #120d14; box-shadow: inset 0 0 0 2px #2a2029; }
+.msCard .go { margin-top: 4px; text-align: center; }
+.msNote { margin-top: 14px; font-size: 12px; color: var(--faint); }
+.msBtns { margin-top: 10px; }
+#modeClose { display: none; } #modeSelect.canClose #modeClose { display: inline-block; }
+body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
+@media (max-width: 760px) { .msCards { grid-template-columns: 1fr; } .msWrap h2 { font-size: 24px; } }
+/* 환생 tab */
+.rbHead { background: #0f1420; padding: 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #22304a; }
+.rbStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.rbStats div { background: #0b0f18; padding: 5px 8px; box-shadow: inset 0 0 0 1px #22304a; }
+.rbStats span { display: block; font-size: 11px; color: var(--dim); }
+.rbStats b { font: 800 17px var(--mono); color: #ffe6c0; }
+.rbStats .gain b { color: #7af0e0; }
+.btn.rbBtn { width: 100%; font-size: 16px; padding: 10px 12px 12px; color: #04222a; background: linear-gradient(#9af4ff 0 45%, #4ac8e8 45%);
+  box-shadow: inset 0 -4px 0 #1a6a8a, inset 0 2px 0 #e0fcff, inset 2px 0 0 #b0f0ff, inset -2px 0 0 #2a8ab0; }
+.btn.rbBtn.ready:not(:disabled) { animation: btnGlow .8s steps(2) infinite; }
+.rbHint { margin-top: 6px; font-size: 12px; color: var(--dim); text-align: center; word-break: keep-all; min-height: 16px; }
+.rbHint b { color: #8ae8ff; }
+.rbItem .iname .tg { font: 700 10px var(--ui); color: #8ae8ff; background: #0f1420; padding: 1px 5px; box-shadow: inset 0 0 0 1px #22304a; }
+.rbItem .idesc b { color: #8ae8ff; font-weight: 700; }
+.rbItem .btn { color: #04222a; background: linear-gradient(#9af4ff 0 45%, #4ac8e8 45%); box-shadow: inset 0 -3px 0 #1a6a8a, inset 0 2px 0 #e0fcff; }
+.rbItem .btn:disabled { color: #7d7078; background: #2e2630; box-shadow: inset 0 -4px 0 #1e1820, inset 0 2px 0 #3e3440; }
+.rbRankBox { padding: 8px 10px; background: #120d14; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rbRankBox .rankWhat { justify-content: flex-start; margin-bottom: 6px; }
+.rbRankBox .rankRow input { font-size: 13px; padding: 6px 8px; }
+.rbRankBox .rankRow .btn { font-size: 13px; padding: 6px 10px; }
+.rbRankBox .rankMsg { font-size: 12px; margin-top: 5px; }
+#rbRankOpen { width: 100%; margin-top: 6px; }
+/* 환생 confirm */
+#rbConfirm { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 28; padding: 16px; background: rgba(4, 8, 14, .84); }
+#rbConfirm.show { display: flex; }
+.rbCard { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; text-align: center; padding: 20px 22px 18px; }
+.rbCard h2 { margin: 0 0 6px; font-size: 26px; font-weight: 900; color: #c8f6ff; text-shadow: 3px 3px 0 #0a3a5a, 0 0 18px rgba(90, 220, 255, .45); }
+.rbGainBig { display: inline-flex; align-items: center; gap: 8px; font: 800 28px var(--mono); color: #7af0e0; }
+.rbcBreak { font-size: 12px; color: var(--dim); margin: 2px 0 12px; }
+.rbLists { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
+.rbL { background: #120d14; padding: 8px 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rbL h3 { margin: 0 0 4px; font-size: 13px; font-weight: 900; }
+.rbL.reset h3 { color: #ff8a7a; } .rbL.keep h3 { color: var(--ok); }
+.rbL ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text); line-height: 1.5; }
+.rbcStart { margin: 10px 0 14px; font-size: 12px; color: #bfe8f0; word-break: keep-all; }
+/* ranking modal tabs */
+.rankTabs { display: flex; gap: 4px; margin: -2px 0 8px; }
+.rankTabs button { flex: 0 0 auto; font: 800 13px var(--ui); color: var(--dim); background: #120d14; border: 0; padding: 6px 14px; cursor: pointer; box-shadow: inset 0 0 0 2px #2a2029; }
+.rankTabs button.on { color: #2a1206; background: var(--ember); box-shadow: none; }
+.rankTabs button#rankTabRebirth.on { background: #6ae0f0; color: #04222a; }
+.rankTable td.stg { color: #8ae8ff; }
+.rankTable td.rbn { color: #ffd0a0; }
+.rankTable td.cdx { color: var(--ok); }
+#rankTable[hidden], #rbRankTable[hidden] { display: none; }
+@media (max-width: 760px) { .rbLists { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -430,9 +514,12 @@ body.narrow .tabPanel { overflow: visible; }
         <div class="resBox"><span id="shardIcon"></span><span id="shards" class="num" title="파편">0</span><span class="lbl">파편</span></div>
         <div class="resBox" id="ticketBox"><span id="ticketIcon"></span><span id="tickets" class="num" title="뽑기권">0</span><span class="lbl">뽑기권</span></div>
       </div>
+      <div id="rbBar" class="rbBar rbOnly" title="환생모드 기록"><span id="rbStoneIcon"></span><span>환생석 <b id="rbStones" class="num">0</b></span><span class="sep">|</span><span>환생 <b id="rbCount" class="num">0</b>회</span><span class="sep">|</span><span>최고 스테이지 <b id="rbBest" class="num">1</b></span></div>
       <div id="saveWarn" class="saveWarn" hidden>이 환경에서는 저장되지 않아요 — 창을 닫으면 처음부터 시작해요</div>
       <div id="settingsMenu">
+        <div>모드 <span id="modeName" class="modeTag sp">스피드런 모드</span></div>
         <div>플레이 시간 <b id="playTime" class="num">00:00:00</b></div>
+        <button id="modeBtn" class="btn ghost">모드 변경</button>
         <button id="resetBtn" class="btn ghost">처음부터 다시</button>
       </div>
     </header>
@@ -443,6 +530,7 @@ body.narrow .tabPanel { overflow: visible; }
       <button class="tab" data-tab="inv" id="tab_inv">보관함<span class="badge" id="badge_inv"></span></button>
       <button class="tab" data-tab="codex" id="tab_codex">도감<span class="badge" id="badge_codex"></span></button>
       <button class="tab" data-tab="shop" id="tab_shop">상점<span class="badge" id="badge_shop"></span></button>
+      <button class="tab rbOnly" data-tab="rebirth" id="tab_rebirth">환생<span class="badge" id="badge_rebirth"></span></button>
     </nav>
 
     <section id="enhance" class="panel tabPanel">
@@ -455,7 +543,7 @@ body.narrow .tabPanel { overflow: visible; }
           <div id="eqTraits" class="traits"></div>
         </div>
       </div>
-      <div id="bareNote" class="bareNote"><span>맨손이에요 — 뽑기권을 사서 무기를 뽑으세요</span><button id="goGacha" class="btn">뽑기 ▶</button></div>
+      <div id="bareNote" class="bareNote"><span id="bareText">맨손이에요 — 뽑기권을 사서 무기를 뽑으세요</span><button id="goGacha" class="btn">뽑기 ▶</button></div>
       <div class="oddsBar"><i id="barS"></i><i id="barD"></i><i id="barX"></i></div>
       <div class="odds">
         <div class="o-s">성공<b id="oddsSuccess">100%</b></div>
@@ -530,7 +618,73 @@ body.narrow .tabPanel { overflow: visible; }
       <div class="cardTitle shardTitle">파편 상점<span class="r">무기가 파괴되면 파편을 얻어요</span></div>
       <div id="shopList"></div>
     </section>
+    <section id="rebirth" class="panel tabPanel">
+      <div class="cardTitle">환생<span class="r">50스테이지부터 언제든</span></div>
+      <div class="rbHead">
+        <div class="rbStats">
+          <div><span>이번 삶 최고</span><b id="rbLife" class="num">1</b></div>
+          <div><span>역대 최고</span><b id="rbBest2" class="num">1</b></div>
+          <div class="gain"><span>받을 환생석</span><b id="rbGain" class="num">0</b></div>
+        </div>
+        <button id="rebirthBtn" class="btn rbBtn">환생하기</button>
+        <div id="rbHint" class="rbHint"></div>
+      </div>
+      <div class="cardTitle shardTitle">환생 상점<span class="r">환생석 <b id="rbStones2" class="num">0</b> · 영구 강화</span></div>
+      <div id="rbShopList"></div>
+      <div class="cardTitle shardTitle">환생 랭킹<span class="r">최고 스테이지로 겨뤄요</span></div>
+      <div class="rbRankBox">
+        <div class="rankWhat"><span>내 기록 <b id="rbRankMine">—</b></span></div>
+        <div class="rankRow">
+          <input id="rbRankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="환생 랭킹에 올릴 닉네임">
+          <button id="rbRankSubmit" class="btn">기록 등록</button>
+        </div>
+        <div id="rbRankMsg" class="rankMsg" role="status" aria-live="polite"></div>
+      </div>
+      <button id="rbRankOpen" class="btn ghost">환생 랭킹 보기</button>
+    </section>
   </aside>
+</div>
+
+<div id="modeSelect" role="dialog" aria-modal="true" aria-labelledby="msTitle">
+  <div class="msWrap">
+    <h2 id="msTitle">검 강화 대장간</h2>
+    <p class="lead">어떤 모드로 플레이할까요?</p>
+    <div class="msCards">
+      <button id="modeRebirth" class="msCard rb">
+        <span class="mh"><span id="msRbIcon"></span><b>환생모드</b><span class="new">NEW</span></span>
+        <span class="tag">마왕 너머 끝없는 스테이지로</span>
+        <ul><li>50스테이지부터 환생 → 환생석</li><li>환생 상점의 영구 강화로 점점 빠르고 강하게</li><li>끝없는 스테이지 · 최고 스테이지 랭킹</li></ul>
+        <span id="msRbState" class="st">새로 시작</span>
+        <span class="btn go">환생모드 시작</span>
+      </button>
+      <button id="modeSpeedrun" class="msCard sp">
+        <span class="mh"><span id="msSpIcon"></span><b>스피드런 모드</b></span>
+        <span class="tag">마왕을 가장 빠르게</span>
+        <ul><li>50스테이지 마왕을 쓰러뜨리면 엔딩</li><li>클리어 시간 랭킹 (명예의 전당)</li><li>지금까지의 게임 그대로</li></ul>
+        <span id="msSpState" class="st">새로 시작</span>
+        <span class="btn go">스피드런 시작</span>
+      </button>
+    </div>
+    <div class="msNote">모드마다 저장이 따로 있어요 · 설정의 「모드 변경」에서 언제든 바꿀 수 있어요</div>
+    <div class="msBtns"><button id="modeClose" class="btn ghost">닫기</button></div>
+  </div>
+</div>
+
+<div id="rbConfirm" role="dialog" aria-modal="true" aria-labelledby="rbcTitle">
+  <div class="panel rbCard">
+    <h2 id="rbcTitle">환생할까요?</h2>
+    <div class="rbGainBig"><span id="rbcIcon"></span>+<span id="rbcGain">0</span></div>
+    <div id="rbcBreak" class="rbcBreak"></div>
+    <div class="rbLists">
+      <div class="rbL reset"><h3>초기화</h3><ul id="rbcReset"></ul></div>
+      <div class="rbL keep"><h3>유지</h3><ul id="rbcKeep"></ul></div>
+    </div>
+    <div id="rbcStart" class="rbcStart"></div>
+    <div class="endBtns">
+      <button id="rbcGo" class="btn rbBtn" style="width:auto">환생하기</button>
+      <button id="rbcCancel" class="btn ghost">취소</button>
+    </div>
+  </div>
 </div>
 
 <div id="ending">
@@ -564,11 +718,16 @@ body.narrow .tabPanel { overflow: visible; }
 
 <div id="rankModal" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
   <div class="panel rankCard">
-    <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r">클리어 시간이 빠른 순</span></div>
+    <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r" id="rankSub">클리어 시간이 빠른 순</span></div>
+    <div class="rankTabs" role="tablist"><button id="rankTabSpeed" class="on" role="tab">스피드런</button><button id="rankTabRebirth" role="tab">환생</button></div>
     <div id="rankBody" class="rankBody">
       <table id="rankTable" class="rankTable">
         <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th title="지금까지 뽑은 가장 높은 등급">최고 뽑기</th><th class="cwh" title="마왕을 쓰러뜨릴 때 장착한 무기">클리어 무기</th><th class="pulls">뽑기</th></tr></thead>
         <tbody id="rankRows"></tbody>
+      </table>
+      <table id="rbRankTable" class="rankTable" hidden>
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>최고 스테이지</th><th>환생</th><th>도감</th></tr></thead>
+        <tbody id="rbRankRows"></tbody>
       </table>
       <div id="rankState" class="rankState"></div>
     </div>

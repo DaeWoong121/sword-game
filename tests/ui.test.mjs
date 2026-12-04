@@ -104,3 +104,26 @@ test('uiCodexLines merges discoveries; sets and milestones get their own lines',
   assert.equal(uiPct(0.345), '34.5%');
   assert.equal(UI_R.length, 7);
 });
+
+test('click limiter: at most 10 attack clicks in any 1 s window, ignored clicks not counted', async () => {
+  const { uiClickGate, uiClickHintDue, UI_CLICK_MAX } = await import('../src/ui.js');
+  assert.equal(UI_CLICK_MAX, 10);
+  const t = [];
+  let ok = 0;
+  for (let i = 0; i < 30; i++) if (uiClickGate(t, 1000 + i * 30)) ok++; // 30 clicks in 870 ms
+  assert.equal(ok, 10);
+  assert.equal(uiClickGate(t, 1999), false, 'the first click (1000 ms) is still in the window');
+  assert.equal(uiClickGate(t, 2000), true, 'the first click left the window');
+  const u = []; let n = 0;
+  for (let ms = 0; ms < 10000; ms += 20) if (uiClickGate(u, ms)) n++; // 50 clicks/s for 10 s
+  assert.equal(n, 100);
+  const c = [], acc = []; // any 1 s window of the accepted clicks holds at most 10
+  for (let ms = 0; ms < 3000; ms += 7) if (uiClickGate(c, ms)) acc.push(ms);
+  for (const a of acc) assert.ok(acc.filter((x) => x >= a && x < a + 1000).length <= 10);
+  const v = []; let w = 0;
+  for (let i = 0; i < 40; i++) if (uiClickGate(v, i * 250)) w++; // 4 clicks/s: all count
+  assert.equal(w, 40);
+  assert.equal(uiClickGate([], NaN), false);
+  assert.equal(uiClickHintDue(-Infinity, 0), true);
+  assert.equal(uiClickHintDue(1000, 3000), false); assert.equal(uiClickHintDue(1000, 5000), true);
+});

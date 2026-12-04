@@ -2,6 +2,7 @@
 // speedrun player policy of sim/simulate.mjs (runSeed) inside each life. Run: npm run sim
 // (after the speedrun sim) or node sim/rebirth.mjs.
 //   SIM_RB_SEEDS=30   seeds (each plays SIM_RB_LIVES lives)
+//   SIM_RB_OFFSET=30  start at seed 1+OFFSET (hold-out check)
 //   SIM_RB_LIVES=8    lives per seed
 //   SIM_RB_CPS=3      clicks per second
 //   SIM_RB_STALL=5    환생 when no new best stage for this many minutes (after stage 50)
@@ -20,6 +21,7 @@ import { REBIRTH_SHOP, rbCost } from '../src/mode.js';
 import { codexProgress } from '../src/logic.js';
 
 const SEEDS = Number(process.env.SIM_RB_SEEDS) || 30;
+const OFFSET = Number(process.env.SIM_RB_OFFSET) || 0;
 const LIVES = Number(process.env.SIM_RB_LIVES) || 8;
 const CPS = Number(process.env.SIM_RB_CPS) || 3;
 const STALL_MIN = Number(process.env.SIM_RB_STALL) || 5;
@@ -69,8 +71,8 @@ const fmt = (x) => (Number.isFinite(x) ? x.toFixed(1) : '-');
 export function rebirthSummary() {
   const t0 = Date.now();
   const all = [];
-  for (let seed = 1; seed <= SEEDS; seed++) all.push(runRebirthSeed(seed));
-  const out = [`## 환생모드 — ${SEEDS} seeds x ${LIVES} lives, ${CPS} clicks/s, 환생 after ${STALL_MIN} min without a new best stage`, ''];
+  for (let seed = 1 + OFFSET; seed <= SEEDS + OFFSET; seed++) all.push(runRebirthSeed(seed));
+  const out = [`## 환생모드 — ${SEEDS} seeds${OFFSET ? ` (from ${OFFSET + 1})` : ''} x ${LIVES} lives, ${CPS} clicks/s, 환생 after ${STALL_MIN} min without a new best stage`, ''];
   out.push('| life | time to 50 (min) med [p10-p90] | max stage med [p10-p90] | 환생석 med | life length (min) med | total time (min) med | codex med |');
   out.push('|---|---|---|---|---|---|---|');
   const rows = [];

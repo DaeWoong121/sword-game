@@ -4,6 +4,7 @@ import { RARITIES, WEAPONS, BARE_ATK, INV_MAX, PITY, weaponById, enhanceOdds, sh
   swordAtk, monsterHp, monsterGold, CRIT_CHANCE, autoRate, TRAIT_TYPES, TRAIT_LABELS, weaponTrait } from '../src/balance.js';
 import { newState, clickDamage, tryEnhance, effectiveOdds, equipped, curLv, weaponPower,
   traitTotal, autoEquipBest, click, tick, spawnMonster } from '../src/logic.js';
+import { pull } from '../src/gacha.js';
 
 const rarityOf = (id) => RARITIES.find((r) => r.id === id);
 const byRarity = (r) => WEAPONS.filter((w) => w.rarity === r);
@@ -97,7 +98,7 @@ test('enhance success raises the equipped item lv', () => {
   assert.equal(tryEnhance(s, () => 0).result, 'success');
   assert.equal(it.lv, 1); assert.equal(s.bestLv, 1);
 });
-test('destroy removes weapon and auto-equips strongest', () => {
+test('destroy removes the weapon and leaves nothing equipped (no auto-equip)', () => {
   const s = newState(); s.gold = 1e12;
   const a = give(s, byRarity('common')[0].id, 3, false);
   const b = give(s, byRarity('rare')[0].id, 2, false);
@@ -107,8 +108,25 @@ test('destroy removes weapon and auto-equips strongest', () => {
   assert.deepEqual(r.lost, { id: c.id, lv: 15 });
   assert.equal(s.inv.length, 2); assert.ok(!s.inv.includes(c));
   assert.equal(s.shards, shardsOnDestroy(15)); assert.equal(s.stats.destroys, 1);
-  const best = weaponPower(a) > weaponPower(b) ? a : b;
-  assert.equal(s.equip, best.uid); assert.equal(r.equipped, best); assert.equal(equipped(s), best);
+  assert.equal(s.equip, null); assert.equal(r.equipped, null); assert.equal(equipped(s), null);
+  assert.ok(s.inv.includes(a) && s.inv.includes(b), 'the other weapons stay in the 보관함');
+});
+test('protected destroy keeps the weapon equipped', () => {
+  const s = newState(); s.gold = 1e12; s.protect = 1;
+  give(s, byRarity('common')[0].id, 3, false);
+  const c = give(s, byRarity('uncommon')[0].id, 15);
+  const r = tryEnhance(s, () => 0.9999);
+  assert.equal(r.result, 'protected'); assert.equal(s.equip, c.uid); assert.equal(s.protect, 0);
+});
+test('pull auto-equips only on a fresh start (nothing equipped, empty 보관함)', () => {
+  const s = newState(); s.tickets = 3;
+  const r = pull(s, 1, () => 0.5);
+  assert.equal(s.equip, r.items[0].uid, 'first pull equips');
+  s.equip = null; // e.g. after a destroy, weapons still in the 보관함
+  pull(s, 1, () => 0.5);
+  assert.equal(s.equip, null, 'no auto-equip while the 보관함 has weapons');
+  s.inv = []; pull(s, 1, () => 0.5);
+  assert.equal(s.equip, s.inv[0].uid, 'empty 보관함 again: the pulled weapon is equipped');
 });
 test('destroy of last weapon → bare hands', () => {
   const s = newState(); s.gold = 1e12; give(s, byRarity('common')[0].id, 15);

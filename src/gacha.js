@@ -34,6 +34,8 @@ export function pull(state, n, rng) {
   const count = pullCount(n);
   if (INV_MAX - state.inv.length < count) return { ok: false, reason: 'full' };
   state.tickets -= n;
+  // Auto-equip only on a truly fresh start: nothing equipped and no weapon in the 보관함.
+  const autoEquip = !state.inv.some((it) => it.uid === state.equip) && state.inv.length === 0;
   const rolled = [];
   for (let i = 0; i < count; i++) {
     const pityHit = state.pity >= PITY - 1;
@@ -55,7 +57,7 @@ export function pull(state, n, rng) {
     if (rankOf(rid) >= rankOf('legend')) state.stats.legends++; // legend+
     return item;
   });
-  if (!state.inv.some((it) => it.uid === state.equip)) {
+  if (autoEquip) {
     let best = items[0];
     for (const it of items) if (weaponPower(it) > weaponPower(best)) best = it;
     state.equip = best.uid;

@@ -41,7 +41,7 @@ test('deserialize clamps stage, maxStage to 1..STAGES and weapon lv to 0..MAX_LV
   const d = deserialize(serialize({ ...base, stage: 999, maxStage: 1e9, inv: inv(99), equip: 1, bestLv: 99 }));
   assert.equal(d.stage, STAGES); assert.equal(d.maxStage, STAGES); assert.equal(d.inv[0].lv, MAX_LV); assert.equal(d.equip, 1);
   const e = deserialize(serialize({ ...base, stage: -3, maxStage: 0, inv: inv(-2) }));
-  assert.equal(e.stage, 1); assert.equal(e.maxStage, 1); assert.equal(e.inv[0].lv, 0); assert.equal(e.equip, 1); // missing equip -> auto-equip
+  assert.equal(e.stage, 1); assert.equal(e.maxStage, 1); assert.equal(e.inv[0].lv, 0); assert.equal(e.equip, null); // missing equip stays unequipped (no auto-equip)
   const f = deserialize(serialize({ ...base, stage: 4.7, maxStage: 9.2, inv: inv(3.5) }));
   assert.ok(Number.isInteger(f.stage) && Number.isInteger(f.maxStage) && Number.isInteger(f.inv[0].lv));
   assert.ok(f.stage >= 1 && f.stage <= f.maxStage);

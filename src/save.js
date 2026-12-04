@@ -1,4 +1,4 @@
-import { newState, autoEquipBest } from './logic.js';
+import { newState } from './logic.js';
 import { stageCap, rbNew, REBIRTH_SHOP_IDS, REBIRTH_MAX_STAGE, MODE_IDS } from './mode.js';
 import { STAGES, MAX_LV, swordAtk, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv, RARITIES } from './balance.js';
 
@@ -74,8 +74,7 @@ export function deserialize(str, mode = 'speedrun') {
       out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, MAX_LV) });
     }
   }
-  out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null;
-  if (out.equip == null && out.inv.length) autoEquipBest(out);
+  out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null; // null stays null (no auto-equip)
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   // Saves without a codex predate the content update's attack curve: remap levels so the

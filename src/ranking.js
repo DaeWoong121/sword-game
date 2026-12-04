@@ -2,7 +2,9 @@
 // record and the nickname (tested in node) plus fetch wrappers with a timeout.
 // The publishable key is public by design: the table only allows select/insert (RLS).
 // Top-level names are prefixed rank / RANK because the build concatenates every module.
-import { RARITIES, MAX_LV, weaponById } from './balance.js';
+import { RARITIES, MAX_LV, weaponById, WEAPONS } from './balance.js';
+import { REBIRTH_MAX_STAGE } from './mode.js';
+import { codexProgress } from './logic.js';
 
 export const RANK_URL = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co';
 export const RANK_KEY = 'sb_publishable_rW82Db1Zht-zAQZ7i2nsNw_fukUWnO1';
@@ -211,3 +213,74 @@ export function rankClearText(row) {
 
 // Rarity of a row ({ name, color, id } of RARITIES), or null if unknown.
 export function rankRarity(id) { return RARITIES.find((r) => r.id === id) || null; }
+
+// ---- 환생모드 ranking (table public.rebirth_rankings, see .superpowers/rebirth-report.md) ----
+// Best stage ever (desc), then fewer rebirths first. Records are sent any time from the 환생
+// panel; the list keeps each nickname's best row only (the table may hold several).
+export const RB_RANK_TABLE = 'rebirth_rankings';
+const RB_RANK_COLS = 'nickname,best_stage,rebirths,codex,created_at';
+// "relation/table does not exist": PostgREST schema cache / Postgres.
+const RB_RANK_MISSING_TABLE = ['PGRST205', '42P01'];
+export const RB_RANK_NOT_READY = '환생 랭킹 준비 중 — 곧 열려요';
+// The row this state would send: best stage ever, rebirths done, weapons in the 도감.
+export function rbRankRecord(state, nickname) {
+  const rb = state.rb || {};
+  return {
+    nickname: String(nickname),
+    best_stage: rankClamp(Math.max(rb.bestStage || 1, state.maxStage || 1), 1, REBIRTH_MAX_STAGE),
+    rebirths: rankClamp(rb.count, 0, 100000),
+    codex: rankClamp(codexProgress(state).found, 0, WEAPONS.length),
+  };
+}
+// A better record than the last one sent (higher stage, or the same stage with fewer rebirths)?
+export function rbRankIsBetter(rec, sentStage, sentRebirths) {
+  if (!(sentStage > 0)) return true;
+  return rec.best_stage > sentStage || (rec.best_stage === sentStage && rec.rebirths < sentRebirths);
+}
+// Order: best_stage desc, rebirths asc, older first; then one row per nickname (its best).
+export function rbRankSort(rows) {
+  return rows.slice().sort((a, b) => b.best_stage - a.best_stage || a.rebirths - b.rebirths || String(a.created_at).localeCompare(String(b.created_at)));
+}
+export function rbRankDedupe(rows, top = RANK_TOP) {
+  const seen = new Set(), out = [];
+  for (const r of rbRankSort(rows)) {
+    if (seen.has(r.nickname)) continue;
+    seen.add(r.nickname); out.push(r);
+    if (out.length >= top) break;
+  }
+  return out;
+}
+function rbRankCleanRow(r) {
+  if (!r || typeof r !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return { nickname: String(r.nickname == null ? '' : r.nickname), best_stage: n(r.best_stage), rebirths: n(r.rebirths), codex: n(r.codex),
+    created_at: r.created_at == null ? '' : String(r.created_at) };
+}
+// Friendly error for a failed rebirth-ranking request; a missing table says the ranking is not ready.
+async function rbRankError(res) {
+  const code = await rankErrorCode(res);
+  if (RB_RANK_MISSING_TABLE.includes(code)) return { error: RB_RANK_NOT_READY, missing: true };
+  return { error: await rankHttpError(res) };
+}
+export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const { res, error } = await rankFetch('/rest/v1/' + RB_RANK_TABLE, {
+    method: 'POST',
+    headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+    body: JSON.stringify(record),
+  }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return Object.assign({ ok: false }, await rbRankError(res));
+  return { ok: true };
+}
+// TOP `limit` nicknames (each at its best): reads RB_RANK_FETCH rows and dedupes them.
+export const RB_RANK_FETCH = 100;
+export async function fetchRebirthRankings({ limit = RANK_TOP, timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const q = `?select=${RB_RANK_COLS}&order=best_stage.desc,rebirths.asc,created_at.asc&limit=${RB_RANK_FETCH}`;
+  const { res, error } = await rankFetch('/rest/v1/' + RB_RANK_TABLE + q, { method: 'GET', headers: rankHeaders() }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return Object.assign({ ok: false }, await rbRankError(res));
+  let data;
+  try { data = await res.json(); } catch { return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' }; }
+  if (!Array.isArray(data)) return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' };
+  return { ok: true, rows: rbRankDedupe(data.map(rbRankCleanRow).filter(Boolean), rankClamp(limit, 1, 100)) };
+}

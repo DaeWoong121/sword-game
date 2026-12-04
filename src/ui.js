@@ -139,3 +139,20 @@ export function uiSilhouetteURL(spriteId) {
   return u;
 }
 export function uiSpriteSize(spriteId) { const s = SPRITES[spriteId] || SPRITES.fist; return [s.w, s.h]; }
+
+// ---- anti-autoclicker: at most UI_CLICK_MAX attack clicks count in any UI_CLICK_WINDOW_MS.
+// times: the accepted clicks' timestamps (ms, oldest first; the caller keeps the array).
+// Returns true and records the click if it counts, false if it must be ignored (no damage,
+// no gold, no sound). Ignored clicks are not recorded, so holding a fast clicker still
+// lands exactly UI_CLICK_MAX hits per second.
+export const UI_CLICK_MAX = 10, UI_CLICK_WINDOW_MS = 1000;
+export function uiClickGate(times, now, max = UI_CLICK_MAX, windowMs = UI_CLICK_WINDOW_MS) {
+  if (!Number.isFinite(now)) return false;
+  while (times.length && !(now - times[0] < windowMs)) times.shift();
+  if (times.length >= max) return false;
+  times.push(now);
+  return true;
+}
+// "클릭이 너무 빨라요" at most once per UI_CLICK_HINT_MS.
+export const UI_CLICK_HINT_MS = 4000;
+export function uiClickHintDue(lastAt, now, every = UI_CLICK_HINT_MS) { return !(now - lastAt < every); }

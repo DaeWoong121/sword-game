@@ -5,6 +5,7 @@ import { SPRITES, MONSTERS, monsterZone, monsterSpriteId } from './sprites.js';
 import { KILLS_PER_STAGE, BOSS_TIME, RARITIES, weaponById } from './balance.js';
 import { equipped } from './logic.js';
 import { formatNum } from './format.js';
+import { rbZoneStage, rbLapLook } from './mode.js';
 
 export const VIEW_W = 480, VIEW_H = 270;
 export const SWORD_POS = { x: 140, y: 100 };
@@ -1045,7 +1046,7 @@ export function createRenderer(canvas) {
   function drawMonster(c, state) {
     const m = state.monster;
     if (!m) return null;
-    const id = monsterSpriteId(state.stage, m.isBoss);
+    const id = monsterSpriteId(rbZoneStage(state.stage), m.isBoss); // endless stages repeat the zones
     if (m !== mon.ref) { // a new monster spawned
       if (mon.ref !== m) { mon.spawnT = now; mon.lag = m.hp / m.maxHp; }
       mon.ref = m; mon.id = id;
@@ -1102,8 +1103,8 @@ export function createRenderer(canvas) {
     if (box) {
       const bw = m.isBoss ? 140 : 80, frac = Math.max(0, m.hp) / m.maxHp;
       rnd_bar(c, MONSTER_POS.x - bw / 2, RND_GROUND + 10, bw, 6, frac, m.isBoss ? ['#d81e3a', '#ff6a7a', '#8a0e22'] : ['#c8321c', '#ff7a4a', '#7a1a10'], '#1e0e10', mon.lag, '#ffe8c0');
-      const z = MONSTERS[monsterZone(state.stage) - 1];
-      rnd_text(c, `${m.isBoss ? z.boss.name : z.mob.name}  ${formatNum(Math.max(0, m.hp))}`, MONSTER_POS.x, RND_GROUND + 26,
+      const z = MONSTERS[monsterZone(rbZoneStage(state.stage)) - 1], lap = rbLapLook(state.stage);
+      rnd_text(c, `${lap ? lap.name + ' ' : ''}${m.isBoss ? z.boss.name : z.mob.name}  ${formatNum(Math.max(0, m.hp))}`, MONSTER_POS.x, RND_GROUND + 26,
         m.isBoss ? '#ff8a9a' : '#e8e0f0', 10);
       if (m.isBoss) rnd_text(c, 'BOSS', 300, 46, '#ff4a5a', 11, 'left');
     }
@@ -1157,7 +1158,7 @@ export function createRenderer(canvas) {
     look = rnd_look(state);
     if (look.key !== sword.key) { if (sword.key != null) sword.popT = Math.max(now, sword.hiddenUntil); sword.key = look.key; sword.id = look.spriteId; }
     if (sword.hiddenUntil > now) sword.popT = sword.hiddenUntil;
-    const z = monsterZone(state.stage);
+    const z = monsterZone(rbZoneStage(state.stage)), lapLook = rbLapLook(state.stage);
 
     step(dt); emitAura(dt); ambient(z, dt);
     if (state.monster) mon.lag += (state.monster.hp / state.monster.maxHp - mon.lag) * Math.min(1, dt * 4);
@@ -1177,6 +1178,12 @@ export function createRenderer(canvas) {
     const zb = zoneBgs[z] || (zoneBgs[z] = rnd_zoneBg(z));
     c.drawImage(forgeBg, 0, 0);
     c.drawImage(zb, 240, 0);
+    if (lapLook) { // endless lap: the zone art in its own colour
+      c.globalCompositeOperation = 'color'; c.globalAlpha = 0.55;
+      c.fillStyle = lapLook.tint; c.fillRect(240, 0, 240, VIEW_H);
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 0.12; c.fillRect(240, 0, 240, VIEW_H);
+      c.globalAlpha = 1;
+    }
 
     // forge fire + flickering light
     const fs = SPRITES.furnace, fx0 = -6, fy0 = RND_GROUND - fs.h * RND_PX + 4;
