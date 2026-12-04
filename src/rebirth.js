@@ -2,7 +2,7 @@
 // life it starts (what resets and what is kept) and the 환생 상점.
 // Top-level names are prefixed rebirth / REBIRTH / rb because the build concatenates every module.
 import { GOLD_SHOP, goldShopMaxLv } from './balance.js';
-import { isRebirth, REBIRTH_FROM, REBIRTH_SHOP_IDS, rbNew, rbCost, rbEffect, rbShopItem } from './mode.js';
+import { isRebirth, REBIRTH_FROM, REBIRTH_SHOP_IDS, rbNew, rbCost, rbEffect, rbShopItem, rbShopMaxed, RB_CRAFT_USEFUL } from './mode.js';
 import { newState } from './logic.js';
 
 // 환생석 for a life that reached `maxStage`: 0 below REBIRTH_FROM, REBIRTH_STONE_BASE at it,
@@ -80,10 +80,12 @@ export function doRebirth(state) {
   return n;
 }
 
-// 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown or too few stones.
+// 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown, too few stones, or
+// 장인의 손 already at its full effect (rbShopMaxed); every other item has no cap.
 export function buyRebirthShop(state, id) {
   if (!isRebirth(state) || !state.rb || !rbShopItem(id)) return false;
   const lv = state.rb.shop[id] || 0, cost = rbCost(id, lv);
+  if (rbShopMaxed(id, lv)) return false;
   if (!(state.rb.stones >= cost)) return false;
   state.rb.stones -= cost;
   state.rb.shop[id] = lv + 1;
@@ -98,7 +100,7 @@ export function rebirthShopLine(id, lv, fmt = String) {
     case 'train': return `공격력 +${pct(v)}`;
     case 'blood': return `골드 +${pct(v)}`;
     case 'gale': return `자동 공격 +${pct(v)}`;
-    case 'craft': return `성공 +${Math.round(v * 1000) / 10}%p`;
+    case 'craft': return `성공 +${Math.round(Math.min(v, RB_CRAFT_USEFUL) * 1000) / 10}%p`; // shown up to its full effect
     case 'legacy': return `시작 골드 ${fmt(v)}`;
     case 'bless': return `시작 뽑기권 +${fmt(v)}장`;
     case 'inherit': return `골드 강화 ${pct(v)} 유지`;

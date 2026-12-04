@@ -113,7 +113,14 @@ export const PITY = 50;
 // is about the power the old +25 cap had and the late game is a longer, finer ladder.
 // lvPow(lv) = lv - LV_C x max(0, lv - LV_K)^2, increasing on 0..MAX_LV.
 export const LV_K = 10, LV_C = 0.014;
-export function lvPow(lv) { const x = Math.max(0, lv - LV_K); return lv - LV_C * x * x; }
+// Past +MAX_LV (only the rebirth mode goes there) the curve continues as a straight line with
+// its slope at +MAX_LV (0.44 power levels, x1.41 attack per level), so attack and cost keep
+// growing smoothly and stay finite (tested to +999).
+const LV_TOP = MAX_LV - LV_C * (MAX_LV - LV_K) * (MAX_LV - LV_K), LV_SLOPE = 1 - 2 * LV_C * (MAX_LV - LV_K);
+export function lvPow(lv) {
+  if (lv > MAX_LV) return LV_TOP + LV_SLOPE * (lv - MAX_LV);
+  const x = Math.max(0, lv - LV_K); return lv - LV_C * x * x;
+}
 // Inverse of lvPow (for p >= 0): the level whose lvPow is p.
 export function lvForPow(p) {
   if (p <= LV_K) return p;
@@ -128,7 +135,11 @@ export function lvForPow(p) {
 // and a protected climb from +0 to +27 takes ~125 attempts with ~19 destroy rolls.
 export const DESTROY_FROM = 5, DESTROY_LO = 0.05, DESTROY_HI = 0.30, DESTROY_SHAPE = 1;
 export const DRIFT_MIN = 0.12, DRIFT_STEP = 0.07;
+// Above +MAX_LV (rebirth mode only: the speedrun stops at +MAX_LV) the odds are fixed at
+// OVER_CAP_ODDS: 25% success, 25% down, 50% destroy. (+30 -> +31 is the curve's last step.)
+export const OVER_CAP_ODDS = { success: 0.25, down: 0.25, destroy: 0.5 };
 export function enhanceOdds(lv) {
+  if (lv > MAX_LV) return { ...OVER_CAP_ODDS };
   if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
   const destroy = lv < DESTROY_FROM ? 0
     : DESTROY_LO + (DESTROY_HI - DESTROY_LO) * Math.pow((lv - DESTROY_FROM) / (MAX_LV - DESTROY_FROM), DESTROY_SHAPE);
@@ -200,7 +211,7 @@ export const ZONE_HITS = 2, ZONE_END = 3, ZONE_CURVE = 1;
 // a boss ENDLESS_BOSS x the normal hp of its stage, and gold grows ENDLESS_GOLD_G per stage
 // from stage 50's gold. Weapons stop at +MAX_LV, so the hp outgrows a run: the wall that
 // makes a rebirth worth it (tuned by the rebirth sim, sim/RESULT.md).
-export const ENDLESS_HP_G = 1.08, ENDLESS_BOSS = 60, ENDLESS_GOLD_G = 1.1;
+export const ENDLESS_HP_G = 1.10, ENDLESS_BOSS = 60, ENDLESS_GOLD_G = 1.1;
 function endlessHp(stage, isBoss) {
   const hp = monsterHp(STAGES, false) * Math.pow(ENDLESS_HP_G, stage - STAGES);
   return Math.round(isBoss ? hp * ENDLESS_BOSS : hp);

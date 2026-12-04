@@ -5,7 +5,7 @@ import { SPRITES, MONSTERS, monsterZone, monsterSpriteId } from './sprites.js';
 import { KILLS_PER_STAGE, BOSS_TIME, RARITIES, weaponById } from './balance.js';
 import { equipped } from './logic.js';
 import { formatNum } from './format.js';
-import { rbZoneStage, rbLapLook } from './mode.js';
+import { rbZoneStage, rbLapLook, lvLabel } from './mode.js';
 
 export const VIEW_W = 480, VIEW_H = 270;
 export const SWORD_POS = { x: 140, y: 100 };
@@ -1084,7 +1084,7 @@ export function createRenderer(canvas) {
     if (R && R.rank >= 4) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : R.light;
     if (R && rnd_fx(R.rank).rainbow) nameCol = Math.floor(now * 4) % 4 === 0 ? '#ffffff' : RND_RAINBOW[Math.floor(now * 3) % 6];
     else if (R && auraStep(look.lv) >= AURA_MAX) nameCol = ['#ffffff', '#ffe08a', R.pale, '#ffe08a'][Math.floor(now * 6) % 4];
-    rnd_text(c, R ? `+${look.lv} ${look.name}` : look.name, 120, 16, nameCol, 14);
+    rnd_text(c, R ? `${lvLabel(look.lv)} ${look.name}` : look.name, 120, 16, nameCol, 14); // '+42 ★' past +30
     if (R) rnd_text(c, R.name, 120, 31, R.color, 10);
     // stage label + boss timer
     const kills = Math.min(state.kills, KILLS_PER_STAGE);

@@ -4,7 +4,7 @@
 // logic.js stays one game: in the speedrun they return the neutral value (x1, +0, STAGES),
 // which keeps the speedrun bit-for-bit what it was (tests and sim/RESULT.md guard this).
 // Top-level names are prefixed mode / rb / REBIRTH because the build concatenates every module.
-import { STAGES } from './balance.js';
+import { STAGES, MAX_LV, CODEX_MILESTONES, enhanceOdds } from './balance.js';
 
 export const MODE_IDS = ['speedrun', 'rebirth'];
 export const MODE_NAMES = { speedrun: '스피드런 모드', rebirth: '환생모드' };
@@ -16,6 +16,19 @@ export const REBIRTH_FROM = STAGES;
 export const REBIRTH_MAX_STAGE = 999;
 // Highest stage a state can reach: STAGES (speedrun) or REBIRTH_MAX_STAGE (rebirth).
 export function stageCap(state) { return isRebirth(state) ? REBIRTH_MAX_STAGE : STAGES; }
+// Highest enhance level: MAX_LV (speedrun) or REBIRTH_MAX_LV (rebirth: no practical cap).
+export const REBIRTH_MAX_LV = 999;
+export function maxLvOf(state) { return isRebirth(state) ? REBIRTH_MAX_LV : MAX_LV; }
+// 도감 milestone levels reached by `lv`: +10/+20/+30, and in the rebirth mode every +10 above.
+export function codexMilestonesFor(state, lv) {
+  const out = CODEX_MILESTONES.filter((m) => lv >= m);
+  if (isRebirth(state)) for (let m = MAX_LV + 10; m <= lv; m += 10) out.push(m);
+  return out;
+}
+// ★ per full +10 above +MAX_LV: +42 -> '★', +55 -> '★★' ('' up to +39).
+export function lvStars(lv) { const n = Math.floor(((lv || 0) - MAX_LV) / 10); return n > 0 ? '★'.repeat(Math.min(n, 99)) : ''; }
+// '+42 ★' / '+27'
+export function lvLabel(lv) { const s = lvStars(lv); return `+${lv}${s ? ' ' + s : ''}`; }
 
 // ---- 환생 상점 (bought with 환생석, permanent, no level cap) ----
 // cost(lv) = round(base x growth^lv) + lv (lv = levels bought so far). Effects are small per level and
@@ -30,13 +43,13 @@ export function stageCap(state) { return isRebirth(state) ? REBIRTH_MAX_STAGE : 
 //  inherit: share of each gold-shop level kept into a new life: 1 - 0.97^lv (-> 100%)
 // next: when the effect applies ('now' at once, 'life' from the next life on).
 export const REBIRTH_SHOP = [
-  { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.1, next: 'now' },
-  { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.1, next: 'now' },
-  { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.12, next: 'now' },
-  { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.14, next: 'now' },
-  { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.14, next: 'life' },
-  { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.18, next: 'life' },
-  { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.15, next: 'life' },
+  { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.13, next: 'now' },
+  { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.13, next: 'now' },
+  { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.15, next: 'now' },
+  { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.17, next: 'now' },
+  { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.17, next: 'life' },
+  { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.21, next: 'life' },
+  { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.18, next: 'life' },
 ];
 export const REBIRTH_SHOP_IDS = REBIRTH_SHOP.map((x) => x.id);
 export function rbShopItem(id) { return REBIRTH_SHOP.find((x) => x.id === id); }
@@ -61,6 +74,11 @@ export function rbEffect(id, lv) {
     default: return 0;
   }
 }
+
+// 장인의 손 only turns 'down' into 'success', so it stops mattering once it covers the largest
+// down chance of any level (36.5%p at +15): from there it is at its full effect and not sold.
+export const RB_CRAFT_USEFUL = Math.max(...Array.from({ length: MAX_LV + 2 }, (_, lv) => enhanceOdds(lv).down));
+export function rbShopMaxed(id, lv) { return id === 'craft' && rbEffect('craft', lv) >= RB_CRAFT_USEFUL - 1e-9; }
 
 // The rebirth-only part of a state (state.rb): kept across lives.
 //  count: rebirths done · stones: 환생석 held · bestStage: highest stage ever reached

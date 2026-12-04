@@ -4,7 +4,7 @@ import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
   RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets,
   JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv, goldShopItem,
   WEAPONS, BOSS_PROTECT, CODEX_FIND_ATK, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, CODEX_SET } from './balance.js';
-import { isRebirth, stageCap, rbNew, REBIRTH_FROM, modeAtkMult, modeGoldMult, modeAutoMult, modeLuck } from './mode.js';
+import { isRebirth, stageCap, rbNew, REBIRTH_FROM, modeAtkMult, modeGoldMult, modeAutoMult, modeLuck, maxLvOf, codexMilestonesFor } from './mode.js';
 
 // mode: 'speedrun' (default; the original game) or 'rebirth' (adds state.rb, see mode.js).
 export function newState(mode = 'speedrun') {
@@ -78,8 +78,8 @@ export function codexRecord(state, id, lv = 0) {
       ev.push({ type: 'codexSet', rarity: w.rarity, atk: set.atk, protect: set.protect });
     }
   }
-  for (const m of CODEX_MILESTONES) {
-    if (lv >= m && !(e.best >= m)) {
+  for (const m of codexMilestonesFor(state, lv)) { // rebirth mode: +40, +50, ... too
+    if (!(e.best >= m)) {
       state.protect += CODEX_MILESTONE_PROTECT;
       ev.push({ type: 'codexMilestone', id, lv: m, protect: CODEX_MILESTONE_PROTECT });
     }
@@ -137,7 +137,7 @@ export function effectiveOdds(state) {
 export function tryEnhance(state, rng) {
   const item = equipped(state);
   if (!item) return { result: 'noweapon', lv: 0 };
-  if (item.lv >= MAX_LV) return { result: 'max', lv: item.lv };
+  if (item.lv >= maxLvOf(state)) return { result: 'max', lv: item.lv };
   const cost = enhanceCost(item.lv);
   if (state.gold < cost) return { result: 'nogold', lv: item.lv };
   state.gold -= cost;

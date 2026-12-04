@@ -222,34 +222,38 @@ final autoLv median 42; perm atk median +225%, luck median +2%p; stage moves avg
 
 Each seed plays 8 lives at 3 clicks/s with the speedrun policy inside a life (runSeed). Before each life every
 환생석 is spent in the 환생 상점 on the item with the lowest cost / weight (단련 1, 상인의 피 1, 질풍 0.6,
-장인의 손 0.5, 유산 0.6, 축복 0.35, 계승 0.6). 환생 rule: from stage 50 on the player keeps going while the best
-stage still rises and does the 환생 when it has not risen for 5 minutes (progress below 0.2 stages per minute);
-a life is capped at 240 min. 30 seeds; hold-out seeds 31..60 (`SIM_RB_OFFSET=30`) pass the same targets
-(time to 50: 84.6 / 48.5 / 37.4 / 32.0 / 23.7 / 20.1 / 17.8 / 16.0 min; max stage life 3 74 -> life 8 89).
+장인의 손 0.5, 유산 0.6, 축복 0.35, 계승 0.6; 장인의 손 is skipped once at its full effect). 환생 rule: from stage
+50 on the player keeps going while the best stage still rises and does the 환생 when it has not risen for
+5 minutes (progress below 0.2 stages per minute); a life is capped at 240 min.
+Past +30 (환생모드 only, 25% success / 25% down / 50% destroy) the policy enhances only with a 파괴 방지권 in
+hand (a player does not risk a +30 weapon unprotected); otherwise its gold goes to auto attack.
+30 seeds. Hold-out seeds 31..60 (`SIM_RB_OFFSET=30`): time to 50 84.6 / 50.2 / 39.5 / 30.0 / 21.1 / 18.8 / 18.9 /
+14.9 min (life 7 ties life 6 within 0.1 min), max stage life 3 72 -> life 8 90; the other targets pass.
 
-Numbers: endless hp x1.08 per stage past 50 (boss 60 x the stage's normal hp), gold x1.10 per stage;
-환생석 = floor(10 x 1.08^(maxStage-50) + 2 (maxStage-50)), +5 when the 마왕 fell this life, +20 once ever;
-shop costs round(base x growth^lv) + lv with (base, growth): 단련 (4, 1.10), 상인의 피 (4, 1.10), 질풍 (5, 1.12),
-장인의 손 (6, 1.14), 유산 (3, 1.14), 축복 (5, 1.18), 계승 (8, 1.15); effects per level: attack +5%, gold +5%,
-auto +3%, success +0.2%p, start gold 300 lv^2, start tickets +1 per 2 levels, gold shop kept 1-0.97^lv.
+Numbers (uncapped enhance in 환생모드): endless hp x1.10 per stage past 50 (boss 60 x the stage's normal hp),
+gold x1.10 per stage; 환생석 = floor(10 x 1.08^(maxStage-50) + 2 (maxStage-50)), +5 when the 마왕 fell this life,
++20 once ever; shop costs round(base x growth^lv) + lv with (base, growth): 단련 (4, 1.13), 상인의 피 (4, 1.13),
+질풍 (5, 1.15), 장인의 손 (6, 1.17), 유산 (3, 1.17), 축복 (5, 1.21), 계승 (8, 1.18); effects per level: attack +5%,
+gold +5%, auto +3%, success +0.2%p (full effect at 36.5%p = lv 183), start gold 300 lv^2, start tickets +1 per
+2 levels, gold shop kept 1-0.97^lv. Past +30 the attack curve continues linearly in power levels (x1.41/level).
 
 ```
 ## 환생모드 — 30 seeds x 8 lives, 3 clicks/s, 환생 after 5 min without a new best stage
 
 | life | time to 50 (min) med [p10-p90] | max stage med [p10-p90] | 환생석 med | life length (min) med | total time (min) med | codex med |
 |---|---|---|---|---|---|---|
-| 1 | 82.5 [58.8-107.3] | 67 [50-80] | 96 | 94.8 | 94.8 | 21 |
-| 2 | 52.4 [32.4-73.6] | 69 [50-82] | 91 | 60.7 | 154.3 | 27 |
-| 3 | 37.8 [26.4-59.2] | 73 [55-85] | 111 | 47.5 | 204.7 | 28 |
-| 4 | 33.7 [19.3-45.9] | 73 [53-86] | 109 | 44.8 | 250.3 | 30 |
-| 5 | 27.7 [18.6-39.8] | 77 [59-88] | 138 | 39.0 | 285.8 | 31 |
-| 6 | 24.2 [15.9-36.2] | 83 [72-92] | 197 | 34.8 | 330.3 | 32 |
-| 7 | 19.2 [13.1-27.8] | 85 [63-92] | 222 | 29.7 | 357.0 | 33 |
-| 8 | 15.2 [12.1-23.4] | 88 [74-94] | 267 | 27.3 | 382.3 | 34 |
+| 1 | 82.5 [58.8-107.3] | 60 [50-88] | 66 | 99.5 | 99.5 | 22 |
+| 2 | 50.1 [32.3-71.8] | 58 [50-86] | 59 | 66.7 | 161.8 | 26 |
+| 3 | 37.0 [26.6-62.4] | 65 [50-90] | 66 | 47.5 | 214.0 | 28 |
+| 4 | 30.9 [18.5-51.8] | 75 [54-98] | 123 | 43.7 | 259.2 | 30 |
+| 5 | 24.6 [17.2-36.3] | 82 [57-108] | 186 | 39.3 | 302.0 | 31 |
+| 6 | 22.7 [10.7-31.3] | 83 [53-102] | 197 | 34.7 | 331.0 | 33 |
+| 7 | 16.5 [11.9-26.5] | 86 [60-99] | 236 | 30.8 | 355.5 | 33 |
+| 8 | 14.0 [9.8-23.7] | 90 [72-112] | 302 | 26.5 | 393.7 | 34 |
 
-환생 상점 levels in the last life (median): 단련 17, 상인의 피 16, 질풍 9, 장인의 손 5, 유산 10, 축복 4, 계승 5
+환생 상점 levels in the last life (median): 단련 19, 상인의 피 19, 질풍 12, 장인의 손 8, 유산 13, 축복 7, 계승 8
 
-Targets: life 1 reaches 50 in 60-95 min -> 82.5 ✓ · time to 50 shrinks every life -> ✓ · life 5 reaches 50 in 15-35 min -> 27.7 ✓ · life 8 max stage >= life 3 + 10 -> 88 vs 73 ✓ · total time of 8 lives -> 382.3 min
+Targets: life 1 reaches 50 in 60-95 min -> 82.5 ✓ · time to 50 shrinks every life -> ✓ · life 5 reaches 50 in 15-35 min -> 24.6 ✓ · life 8 max stage >= life 3 + 10 -> 90 vs 65 ✓ · total time of 8 lives -> 393.7 min
 
-(rebirth sim took 42.0 s)
+(rebirth sim took 48.5 s)
 ```

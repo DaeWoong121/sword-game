@@ -17,7 +17,7 @@
 import { pathToFileURL } from 'node:url';
 import { runSeed } from './simulate.mjs';
 import { newRebirthGame, doRebirth, buyRebirthShop, rebirthStones, canRebirth } from '../src/rebirth.js';
-import { REBIRTH_SHOP, rbCost } from '../src/mode.js';
+import { REBIRTH_SHOP, rbCost, rbShopMaxed } from '../src/mode.js';
 import { codexProgress } from '../src/logic.js';
 
 const SEEDS = Number(process.env.SIM_RB_SEEDS) || 30;
@@ -34,7 +34,7 @@ export function spendStones(s) {
     let best = null, bv = Infinity;
     for (const it of REBIRTH_SHOP) {
       const c = rbCost(it.id, s.rb.shop[it.id]);
-      if (c <= s.rb.stones && c / RB_WEIGHT[it.id] < bv) { bv = c / RB_WEIGHT[it.id]; best = it.id; }
+      if (c <= s.rb.stones && !rbShopMaxed(it.id, s.rb.shop[it.id]) && c / RB_WEIGHT[it.id] < bv) { bv = c / RB_WEIGHT[it.id]; best = it.id; }
     }
     if (!best || !buyRebirthShop(s, best)) return n;
     n++;

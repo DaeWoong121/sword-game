@@ -61,6 +61,7 @@ import { pull, pullCount, buyTickets, ticketCost, sell, equip } from '../src/gac
 import { GOLD_SHOP, goldShopCost, goldShopMaxLv, enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, weaponTrait, RARITIES, swordAtk,
   CRIT_CHANCE, CRIT_MULT, ticketPrice } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
+import { maxLvOf } from '../src/mode.js';
 
 const SEEDS = Number(process.env.SIM_SEEDS) || 200;
 const OFFSET = Number(process.env.SIM_OFFSET) || 0;
@@ -105,7 +106,7 @@ function canBuyShop(s, id) {
 function rebuildCost(s, it, target) {
   let c = 0;
   const f = factor(s, it);
-  for (let lv = it.lv; lv <= MAX_LV; lv++) {
+  for (let lv = it.lv, top = Math.min(maxLvOf(s), it.lv + 40); lv <= top; lv++) { // speedrun: top = MAX_LV
     if (f * swordAtk(lv) >= target) return c;
     c += enhanceCost(lv);
   }
@@ -199,7 +200,10 @@ function act(s, rng, p, t) {
     }
   }
   const tp = ticketCost(s, 1);
-  const ec = curLv(s) < MAX_LV ? enhanceCost(curLv(s)) : Infinity;
+  // capped: at the mode's top level, or (환생모드) past +MAX_LV with no 방지권 in hand: at 50% destroy a
+  // player does not risk a +30 weapon unprotected. In the speedrun this is just curLv >= MAX_LV.
+  const capped = curLv(s) >= maxLvOf(s) || (curLv(s) >= MAX_LV && s.protect <= 0);
+  const ec = !capped ? enhanceCost(curLv(s)) : Infinity;
   if (LITERAL) p.purse = s.gold;
   p.purse = Math.min(p.purse, s.gold);
   // tickets (the escalating price paces them; see the policy header)
@@ -215,7 +219,7 @@ function act(s, rng, p, t) {
   if (bare) return false;
   // if tickets are dear next to the enhance, the purse may pay for the enhance
   const free = tp > 1.5 * ec ? s.gold : s.gold - p.purse;
-  if (curLv(s) < MAX_LV && free >= ec) {
+  if (!capped && free >= ec) {
     const lv0 = curLv(s);
     s.useProtect = lv0 >= 10; // tickets are saved for +10 and up
     const r = tryEnhance(s, rng);
@@ -226,7 +230,7 @@ function act(s, rng, p, t) {
     return true;
   }
   const ac = autoCost(s.autoLv);
-  if (s.gold - p.purse >= ac && (curLv(s) >= MAX_LV || ac < 0.5 * ec)) { buyAuto(s); p.purse = Math.min(p.purse, s.gold); return true; }
+  if (s.gold - p.purse >= ac && (capped || ac < 0.5 * ec)) { buyAuto(s); p.purse = Math.min(p.purse, s.gold); return true; }
   return false;
 }
 

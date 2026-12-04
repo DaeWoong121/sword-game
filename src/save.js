@@ -1,5 +1,5 @@
 import { newState } from './logic.js';
-import { stageCap, rbNew, REBIRTH_SHOP_IDS, REBIRTH_MAX_STAGE, MODE_IDS } from './mode.js';
+import { stageCap, rbNew, REBIRTH_SHOP_IDS, REBIRTH_MAX_STAGE, MODE_IDS, maxLvOf } from './mode.js';
 import { STAGES, MAX_LV, swordAtk, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv, RARITIES } from './balance.js';
 
 // One save per mode: the speedrun keeps the original key (old saves continue there).
@@ -71,12 +71,12 @@ export function deserialize(str, mode = 'speedrun') {
       if (out.inv.length >= INV_MAX) break;
       if (!isObj(it) || it.uid < 1 || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
       uids.add(it.uid);
-      out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, MAX_LV) });
+      out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, maxLvOf(out)) }); // rebirth: past +30
     }
   }
   out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null; // null stays null (no auto-equip)
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
-  out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
+  out.bestLv = clampInt(out.bestLv, 0, maxLvOf(out));
   // Saves without a codex predate the content update's attack curve: remap levels so the
   // attack power is kept (otherwise old +20 would be 3x weaker, +25 12x).
   const preCodex = !isObj(d.codex);
@@ -91,7 +91,7 @@ export function deserialize(str, mode = 'speedrun') {
     for (const id of Object.keys(d.codex)) {
       const e = d.codex[id];
       if (!weaponById(id) || !isObj(e) || e.found !== true) continue;
-      out.codex[id] = { found: true, best: isNum(e.best) ? clampInt(e.best, 0, MAX_LV) : 0 };
+      out.codex[id] = { found: true, best: isNum(e.best) ? clampInt(e.best, 0, maxLvOf(out)) : 0 };
     }
   } else {
     for (const it of out.inv) {
