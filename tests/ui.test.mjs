@@ -127,3 +127,19 @@ test('click limiter: at most 10 attack clicks in any 1 s window, ignored clicks 
   assert.equal(uiClickHintDue(-Infinity, 0), true);
   assert.equal(uiClickHintDue(1000, 3000), false); assert.equal(uiClickHintDue(1000, 5000), true);
 });
+
+test('click limiter: mouse clicks and Space share one budget of 10 per second', async () => {
+  const { uiClickGate } = await import('../src/ui.js');
+  const shared = [];
+  let mouse = 0, space = 0;
+  for (let i = 0; i < 30; i++) { // alternating sources, 30 inputs in 600 ms
+    if (uiClickGate(shared, i * 20)) { if (i % 2) space++; else mouse++; }
+  }
+  assert.equal(mouse + space, 10);
+  assert.ok(mouse > 0 && space > 0);
+  // separate budgets would have let 20 through: the game must use one array
+  const a = [], b = [];
+  let sep = 0;
+  for (let i = 0; i < 30; i++) if (uiClickGate(i % 2 ? a : b, i * 20)) sep++;
+  assert.equal(sep, 20);
+});

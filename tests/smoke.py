@@ -4,7 +4,7 @@
 # Writes dist/shot-start.png, shot.png, shot-gacha.png, shot-inventory.png, shot-enhance.png,
 # shot-destroy.png, shot-1080.png, shot-ending.png, shot-720.png, shot-shop.png, shot-jackpot.png,
 # shot-1080-shop.png, shot-720-shop.png, shot-ranking*.png, shot-ending-rank.png, shot-landing-hall*.png,
-# shot-codex.png, shot-enhance30.png, shot-gacha-new.png
+# shot-codex.png, shot-enhance30.png, shot-gacha-new.png, shot-mode-select.png, shot-rebirth*.png
 # (+ a few readability shots). The ranking server is mocked with page.route.
 import os, sys, json
 from playwright.sync_api import sync_playwright
@@ -70,10 +70,28 @@ def fake_rows(n=12):
     return rows
 mock = {'get': 'rows', 'post': 201, 'rows': fake_rows(20)}
 posts = []
+RB_ROWS = [{'nickname': f'환생자{i + 1}', 'best_stage': 140 - i * 6, 'rebirths': 3 + i, 'codex': 40 - i, 'created_at': '2026-12-04T00:00:00Z'} for i in range(8)]
+RB_ROWS[2]['nickname'] = '<img src=x onerror="window.__xss2=1">'
+rbmock = {'get': 'rows', 'rows': list(RB_ROWS)}
+rbposts = []
+RB_MISSING = json.dumps({'code': 'PGRST205', 'message': "Could not find the table 'public.rebirth_rankings' in the schema cache"})
+def rb_route(route):
+    req = route.request
+    if rbmock['get'] == 'missing':
+        if req.method == 'POST': rbposts.append(req.post_data_json)
+        return route.fulfill(status=404, headers=CORS, content_type='application/json', body=RB_MISSING)
+    if req.method == 'POST':
+        rbposts.append(req.post_data_json)
+        rbmock['rows'] = rbmock['rows'] + [dict(req.post_data_json, created_at='2026-12-04T01:00:00Z')]
+        return route.fulfill(status=201, headers=CORS, body='')
+    rows = sorted(rbmock['rows'], key=lambda r: (-r['best_stage'], r['rebirths']))
+    return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows))
 def supa_route(route):
     req = route.request
     if req.method == 'OPTIONS':
         return route.fulfill(status=204, headers=CORS)
+    if '/rest/v1/rebirth_rankings' in req.url:
+        return rb_route(route)
     if req.method == 'POST':
         posts.append({'body': req.post_data_json, 'headers': req.headers})
         if mock['post'] != 201:
@@ -114,6 +132,23 @@ with sync_playwright() as p:
 
     pg.goto(URL)
     pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    pg.wait_for_timeout(600)
+
+    # ---- first visit: the mode-select screen; nothing runs behind it
+    check(pg.is_visible('#modeSelect') and pg.evaluate('window.__game.mode') is None, 'first visit: mode select shown, no mode yet')
+    ms = pg.inner_text('#modeSelect')
+    check('환생모드' in ms and '스피드런 모드' in ms and ms.count('새로 시작') == 2, f'mode select: both modes, both new ({ms[:60]!r})')
+    check(S(pg, 'playTime') == 0, 'no play time while choosing a mode')
+    check(not pg.is_visible('#modeClose'), 'first visit: no close button (a mode must be picked)')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'mode select: no scroll at 1280x800 ({d})')
+    pg.screenshot(path=os.path.join(DIST, 'shot-mode-select.png'))
+    pg.click('#modeSpeedrun')
+    pg.wait_for_timeout(200)
+    check(not pg.is_visible('#modeSelect') and pg.evaluate('window.__game.mode') == 'speedrun', 'picked the speedrun mode')
+    check(pg.evaluate("() => localStorage.getItem('swordforge.mode')") == 'speedrun', 'last mode remembered')
+    check(pg.is_hidden('#tab_rebirth') and pg.is_hidden('#rbBar'), 'speedrun: no 환생 tab, no rebirth header row')
+    check(pg.inner_text('h1 small') == 'SWORD · FORGE', 'speedrun: title unchanged')
     pg.evaluate('() => window.__game.reset()')
     pg.wait_for_timeout(400)
 
@@ -155,6 +190,45 @@ with sync_playwright() as p:
         pg.wait_for_timeout(25)
     gold = S(pg, 'gold')
     check(gold > 0, f'30 monster clicks give gold ({gold})')
+
+    # ---- anti-autoclicker: at most 10 attack clicks per second; script clicks never attack
+    pg.evaluate('() => { const s = window.__game.state; s.autoLv = 0; s.monster = { hp: 1e300, maxHp: 1e300, isBoss: false, timer: 0 }; }')
+    pg.wait_for_timeout(4100)  # past the hint throttle of the clicks above
+    c0 = pg.evaluate('window.__game.attackClicks'); hp0 = S(pg, 'monster.hp')
+    t0 = pg.evaluate('performance.now()')
+    for _ in range(30):
+        pg.mouse.click(x, y)
+    dt = pg.evaluate('performance.now()') - t0
+    hits = pg.evaluate('window.__game.attackClicks') - c0
+    check(dt < 1000 and 1 <= hits <= 10, f'30 rapid clicks in {dt:.0f} ms: {hits} hits (<= 10)')
+    tx = pg.evaluate("() => window.__game.fx.textsSnapshot().map(t => t.text)")
+    check(any('클릭이 너무 빨라요' in t for t in tx), 'too-fast clicks: hint shown')
+    pg.wait_for_timeout(1100)
+    c1 = pg.evaluate('window.__game.attackClicks'); hp1 = S(pg, 'monster.hp')
+    pg.evaluate('''([x, y]) => { const v = document.querySelector('#view');
+        for (let i = 0; i < 5; i++) v.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, bubbles: true })); }''', [x, y])
+    check(pg.evaluate('window.__game.attackClicks') == c1 and S(pg, 'monster.hp') == hp1, 'script-dispatched clicks do not attack')
+    # ---- Space attacks like a click (same budget); holding it is one attack
+    pg.wait_for_timeout(1100)
+    pg.evaluate('() => document.activeElement && document.activeElement.blur()')
+    c2 = pg.evaluate('window.__game.attackClicks')
+    sy0 = pg.evaluate('scrollY')
+    pg.keyboard.press('Space')
+    check(pg.evaluate('window.__game.attackClicks') == c2 + 1 and pg.evaluate('scrollY') == sy0, 'Space attacks once (no page scroll)')
+    pg.wait_for_timeout(150)
+    pg.keyboard.down('Space'); pg.keyboard.down('Space'); pg.keyboard.down('Space'); pg.keyboard.up('Space')  # 2 repeats
+    check(pg.evaluate('window.__game.attackClicks') == c2 + 2, f'held Space (key repeat) attacks once ({pg.evaluate("window.__game.attackClicks") - c2 - 1})')
+    pg.wait_for_timeout(1100)
+    c3 = pg.evaluate('window.__game.attackClicks')
+    for _ in range(8): pg.mouse.click(x, y)
+    for _ in range(8): pg.keyboard.press('Space')
+    check(pg.evaluate('window.__game.attackClicks') - c3 == 10, f'clicks + Space share 10 per second ({pg.evaluate("window.__game.attackClicks") - c3})')
+    pg.focus('#enhanceBtn')
+    e0 = S(pg, 'stats.enhances')
+    pg.wait_for_timeout(1100)
+    pg.keyboard.press('Space')
+    check(S(pg, 'stats.enhances') == e0, 'Space attacks instead of pressing the focused button')
+    pg.evaluate('() => { const s = window.__game.state; s.monster = null; }')
 
     pg.evaluate('() => { window.__game.state.gold = 1e9; window.__game.state.protect = 99; }')
     n0 = S(pg, 'stats.enhances')
@@ -277,7 +351,7 @@ with sync_playwright() as p:
 
     # ---- 도감 tab: progress, sets, found / unknown cards, NEW marks
     tabs_fit = pg.evaluate("() => [...document.querySelectorAll('#tabs .tab')].every((t) => t.scrollWidth <= t.clientWidth + 1) && document.querySelector('#tabs').scrollWidth <= document.querySelector('#tabs').clientWidth")
-    check(tabs_fit and pg.locator('#tabs .tab').count() == 5, '1280x800: 5 tabs fit (강화/뽑기/보관함/도감/상점)')
+    check(tabs_fit and pg.locator('#tabs .tab:visible').count() == 5, '1280x800: 5 tabs fit (강화/뽑기/보관함/도감/상점)')
     pg.evaluate('''() => { const s = window.__game.state;
         for (const id of ['kitchen_knife', 'stone_hammer', 'bronze_mace', 'twin_daggers', 'clover_saber', 'aegis_blade', 'blood_katana', 'titan_maul'])
           if (!s.codex[id]) s.codex[id] = { found: true, best: 0 };
@@ -434,13 +508,24 @@ with sync_playwright() as p:
     check(force_destroy(), 'forced a destroy')
     pg.wait_for_timeout(500)
     msg = pg.inner_text('#enhMsg')
-    check('파괴됐어요' in msg and '파편 +' in msg and '장착' in msg and '추천 스테이지' in msg, f'destroy message: shards, new weapon, 추천 ({msg!r})')
-    check(S(pg, 'inv.length') == n_inv - 1 and S(pg, 'equip') is not None, 'destroyed weapon removed, next one equipped')
+    check('파괴됐어요' in msg and '파편 +' in msg and '보관함에서 무기를 장착하세요' in msg and '추천 스테이지' in msg, f'destroy message: shards, equip from the 보관함, 추천 ({msg!r})')
+    check(S(pg, 'inv.length') == n_inv - 1 and S(pg, 'equip') is None, 'destroyed weapon removed, nothing auto-equipped')
+    check(pg.inner_text('#badge_inv') == '장착' and pg.evaluate("() => document.querySelector('#tab_inv').classList.contains('glow')"), '보관함 tab badge + glow: equip a weapon')
+    check('보관함에서 무기를 장착하세요' in pg.inner_text('#bareNote') and '보관함' in pg.inner_text('#goGacha'), f'enhance tab points to the 보관함 ({pg.inner_text("#bareNote")!r})')
     check(pg.evaluate("() => document.querySelector('#stageRec').classList.contains('hint')") and not pg.is_disabled('#stageRec'),
           '추천 button highlighted after destroy')
     pg.screenshot(path=os.path.join(DIST, 'shot-destroy.png'))
     ok, d = no_scroll(pg, 1280, 800)
     check(ok, f'no scroll at 1280x800 with destroy hint ({d})')
+    pg.click('#goGacha')
+    check(pg.is_visible('#inv'), '보관함 ▶ opens the inventory')
+    pg.locator('#invGrid .cell[data-uid]').first.click()
+    pg.click('#equipBtn')
+    check(S(pg, 'equip') is not None, 'equipped again from the 보관함')
+    pg.reload()
+    pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    check(not pg.is_visible('#modeSelect') and pg.evaluate('window.__game.mode') == 'speedrun', 'reload: the remembered mode, no mode select')
+    pg.click('#tab_enhance')
     # last weapon destroyed -> bare hands hint
     pg.evaluate('() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.uid === s.equip); }')
     check(force_destroy(), 'forced a destroy of the last weapon')
@@ -729,6 +814,7 @@ with sync_playwright() as p:
     check(ok, f'back to 1280x800: no scroll ({d})')
 
     others = [u for u in requests if not u.startswith(SUPA + '/rest/v1/rankings')]
+    others = [u for u in others if not u.startswith(SUPA + '/rest/v1/rebirth_rankings')]
     check(requests and not others, f'network: only the ranking API ({len(requests)} requests, others {others[:3]})')
     check(not errs, f'no console/page errors ({errs[:5]})')
 
@@ -743,6 +829,9 @@ with sync_playwright() as p:
     pg2.goto(URL)
     pg2.wait_for_function('window.__game && window.__game.state', timeout=10000)
     pg2.wait_for_timeout(300)
+    check(pg2.is_visible('#modeSelect'), 'storage blocked: mode select (no remembered mode)')
+    pg2.click('#modeSpeedrun')
+    pg2.wait_for_timeout(200)
     check(pg2.is_visible('#saveWarn') and '저장되지 않아요' in pg2.inner_text('#saveWarn'), 'storage blocked: save notice visible')
     x2, y2 = monster_point(pg2)
     for _ in range(10):
@@ -799,7 +888,131 @@ with sync_playwright() as p:
     pg4.goto('file://' + PAGE + '#ranking')
     pg4.wait_for_selector('#rankRows tr', timeout=5000)
     check(pg4.is_visible('#rankModal'), 'play.html#ranking opens the ranking')
+    check('on' in pg4.get_attribute('#rankTabSpeed', 'class'), 'play.html#ranking: the speedrun tab')
     ctx4.close()
+
+    # ---- 환생모드: pick it, jump to stage 50, 마왕, 환생 confirm, shop, ranking
+    ctx5 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx5.route(SUPA + '/**', supa_route)
+    pg5 = ctx5.new_page()
+    errs5 = []
+    pg5.on('pageerror', lambda e: errs5.append('pageerror: ' + str(e)))
+    pg5.on('console', lambda m: errs5.append('console: ' + m.text) if m.type == 'error' and not m.text.startswith('Failed to load resource') else None)
+    pg5.goto(URL)
+    pg5.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    # a speedrun save that the rebirth mode must never touch
+    marker = pg5.evaluate('''() => { const s = window.__game.state; const o = JSON.parse(JSON.stringify(s)); o.gold = 4242; o.stage = 7; o.maxStage = 7;
+        const raw = JSON.stringify(o); localStorage.setItem('swordforge.v2', raw); return raw; }''')
+    pg5.click('#modeRebirth')
+    pg5.wait_for_timeout(300)
+    check(pg5.evaluate('window.__game.mode') == 'rebirth' and S(pg5, 'mode') == 'rebirth' and S(pg5, 'rb.count') == 0, 'picked 환생모드: a new rebirth game')
+    check(pg5.is_visible('#tab_rebirth') and pg5.is_visible('#rbBar') and '환생석' in pg5.inner_text('#rbBar'), 'rebirth: 환생 tab and the header row')
+    check('환생모드' in pg5.inner_text('h1 small'), 'rebirth: title says 환생모드')
+    pg5.click('#tab_rebirth')
+    check(pg5.is_disabled('#rebirthBtn') and '50' in pg5.inner_text('#rebirthBtn'), f'환생 off before stage 50 ({pg5.inner_text("#rebirthBtn")!r})')
+    pg5.evaluate('''() => { const g = window.__game, s = g.state; s.inv = [{ uid: 1, id: 'genesis_blade', lv: 30 }]; s.equip = 1; s.nextUid = 2;
+        s.codex.genesis_blade = { found: true, best: 30 }; s.gold = 5e9; g.jumpStage(50); }''')
+    pg5.wait_for_timeout(200)
+    pg5.click('#bossBtn')
+    pg5.wait_for_timeout(200)
+    ev = pg5.evaluate('window.__game.killMonster()')
+    check(ev and 'demon' in ev and 'ending' not in ev, f'stage 50 boss in 환생모드: 마왕 격파, no ending ({ev})')
+    pg5.wait_for_timeout(1300)
+    tx = pg5.evaluate("() => window.__game.fx.textsSnapshot().map(t => t.text)")
+    check(any('마왕 격파' in t for t in tx), f'마왕 격파! banner ({tx[:4]})')
+    check(S(pg5, 'stage') == 51 and not S(pg5, 'cleared') and not pg5.is_visible('#ending'), 'goes on to stage 51, no ending screen')
+    check(pg5.inner_text('#stageLabel') == '스테이지 51', f'endless stage label ({pg5.inner_text("#stageLabel")})')
+    pg5.evaluate('() => window.__game.jumpStage(63)')
+    pg5.wait_for_timeout(1200)
+    check(S(pg5, 'monster') is not None and S(pg5, 'monster.maxHp') > 0, 'endless stage 63 spawns a monster')
+    pg5.click('#tab_rebirth')
+    pg5.wait_for_timeout(200)
+    check(not pg5.is_disabled('#rebirthBtn') and '환생석 +' in pg5.inner_text('#rebirthBtn'), f'환생 ready ({pg5.inner_text("#rebirthBtn")!r})')
+    ok5, d5 = no_scroll(pg5, 1280, 800)
+    check(ok5, f'rebirth tab: no scroll at 1280x800 ({d5})')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth.png'))
+    pg5.click('#rebirthBtn')
+    pg5.wait_for_timeout(200)
+    cf = pg5.inner_text('#rbConfirm')
+    check(pg5.is_visible('#rbConfirm') and '초기화' in cf and '유지' in cf and '도감' in cf and '골드 강화' in cf and '새 삶 시작' in cf, f'confirm: stones, reset and keep lists ({cf[:80]!r})')
+    shown_gain = int(pg5.inner_text('#rbcGain').replace(',', ''))
+    check(shown_gain > 0 and '마왕 격파 +5' in cf and '첫 격파 +20' in cf, f'confirm: stones to gain with the 마왕 bonuses ({shown_gain})')
+    ok5, d5 = no_scroll(pg5, 1280, 800)
+    check(ok5, f'confirm: no scroll at 1280x800 ({d5})')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-confirm.png'))
+    pg5.click('#rbcGo')
+    check(S(pg5, 'rb.count') == 0 and '한 번 더' in pg5.inner_text('#rbcGo'), 'first click only asks')
+    pg5.click('#rbcGo')
+    pg5.wait_for_timeout(300)
+    check(S(pg5, 'rb.count') == 1 and S(pg5, 'rb.stones') == shown_gain and S(pg5, 'stage') == 1 and S(pg5, 'inv.length') == 0
+          and S(pg5, 'gold') == 0 and S(pg5, 'rb.bestStage') == 63 and not pg5.is_visible('#rbConfirm'), 'second click: 환생 — run reset, stones paid')
+    check(S(pg5, 'codex.genesis_blade.best') == 30, '환생 keeps the 도감')
+    st0 = S(pg5, 'rb.stones')
+    pg5.click('#tab_rebirth')
+    pg5.click('#rbshop_train')
+    check(S(pg5, 'rb.shop.train') == 1 and S(pg5, 'rb.stones') < st0 and 'Lv 1' in pg5.inner_text('#rbShopList'), f'환생 상점: 단련 bought ({st0} -> {S(pg5, "rb.stones")})')
+    # Space inside the nickname field types a space and does not attack
+    k0 = pg5.evaluate('window.__game.attackClicks')
+    pg5.click('#rbRankName')
+    pg5.keyboard.type('환생 왕')
+    check(pg5.input_value('#rbRankName') == '환생 왕' and pg5.evaluate('window.__game.attackClicks') == k0, 'Space in the nickname field types, no attack')
+    # ranking: submit the best record, then the 환생 tab of the modal
+    pg5.fill('#rbRankName', '환생왕')
+    pg5.click('#rbRankSubmit')
+    pg5.wait_for_function("() => /등록됐어요/.test(document.querySelector('#rbRankMsg').textContent)", timeout=5000)
+    last = rbposts[-1] if rbposts else {}
+    check(last.get('nickname') == '환생왕' and last.get('best_stage') == 63 and last.get('rebirths') == 1 and last.get('codex', 0) >= 1, f'rebirth record sent ({last})')
+    check(pg5.is_disabled('#rbRankSubmit'), 'same record cannot be sent twice')
+    pg5.click('#rbRankOpen')
+    pg5.wait_for_selector('#rbRankRows tr', timeout=5000)
+    rows = pg5.locator('#rbRankRows tr')
+    check('on' in pg5.get_attribute('#rankTabRebirth', 'class') and pg5.is_hidden('#rankTable') and rows.count() == 9,
+          f'ranking modal: 환생 tab, rows ({rows.count()})')
+    check('140' in rows.first.inner_text() and '환생자1' in rows.first.inner_text(), f'best stage first ({rows.first.inner_text()!r})')
+    check(pg5.locator('#rbRankRows img').count() == 0 and pg5.evaluate('window.__xss2') is None, 'rebirth ranking: names as text')
+    check(pg5.locator('#rbRankRows tr.me').count() == 1, 'my rebirth record highlighted')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-ranking.png'))
+    pg5.click('#rankTabSpeed')
+    pg5.wait_for_selector('#rankRows tr', timeout=5000)
+    check(pg5.is_visible('#rankTable') and pg5.is_hidden('#rbRankTable') and '클리어 시간' in pg5.inner_text('#rankSub'), 'ranking modal: 스피드런 tab')
+    rbmock['get'] = 'missing'
+    pg5.click('#rankTabRebirth')
+    pg5.wait_for_function("() => /환생 랭킹 준비 중/.test(document.querySelector('#rankState').textContent)", timeout=5000)
+    check(not pg5.evaluate("() => document.querySelector('#rankState').classList.contains('bad')"), 'missing table: 환생 랭킹 준비 중 (not an error)')
+    pg5.click('#rankClose')
+    rbmock['get'] = 'rows'
+    # narrow: the 환생 tab and the confirm stack
+    pg5.set_viewport_size({'width': 720, 'height': 700})
+    pg5.evaluate('() => { const g = window.__game; g.jumpStage(55); g.setTab("rebirth"); }')
+    pg5.wait_for_timeout(300)
+    check(pg5.evaluate('() => document.documentElement.scrollWidth <= innerWidth'), '720: 환생 tab, no horizontal overflow')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-720.png'), full_page=True)
+    pg5.evaluate('() => window.scrollTo(0, 0)')
+    pg5.evaluate("() => document.querySelector('#rebirthBtn').click()")
+    pg5.wait_for_timeout(200)
+    rb7 = pg5.evaluate('''() => { const r = document.querySelector('.rbCard').getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, iw: innerWidth, ih: innerHeight }; }''')
+    check(pg5.is_visible('#rbConfirm') and rb7['l'] >= 0 and rb7['r'] <= rb7['iw'] and rb7['t'] >= 0 and rb7['b'] <= rb7['ih'], f'720: confirm inside the viewport ({rb7})')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-confirm-720.png'))
+    pg5.click('#rbcCancel')
+    pg5.set_viewport_size({'width': 1280, 'height': 800})
+    # isolation: the speedrun save is untouched; switching modes loads it
+    check(pg5.evaluate("() => localStorage.getItem('swordforge.v2')") == marker, 'speedrun save untouched by the rebirth mode')
+    pg5.evaluate('() => window.__game.save()')
+    check('"mode":"rebirth"' in (pg5.evaluate("() => localStorage.getItem('swordforge.rebirth.v1')") or ''), 'rebirth save under its own key')
+    pg5.click('#settingsBtn')
+    pg5.click('#modeBtn')
+    check(pg5.is_visible('#modeSelect') and pg5.is_visible('#modeClose') and '환생 1회' in pg5.inner_text('#msRbState')
+          and '스테이지 7' in pg5.inner_text('#msSpState'), f'모드 변경: both saves listed ({pg5.inner_text("#msRbState")!r}, {pg5.inner_text("#msSpState")!r})')
+    pg5.click('#modeSpeedrun')
+    pg5.wait_for_timeout(300)
+    check(S(pg5, 'mode') == 'speedrun' and S(pg5, 'gold') == 4242 and S(pg5, 'stage') == 7 and pg5.is_hidden('#tab_rebirth') and pg5.is_hidden('#rbBar'),
+          'switched to the speedrun: its own save, speedrun UI')
+    pg5.reload()
+    pg5.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    check(not pg5.is_visible('#modeSelect') and S(pg5, 'mode') == 'speedrun', 'reload keeps the speedrun')
+    check(pg5.evaluate("() => JSON.parse(localStorage.getItem('swordforge.rebirth.v1')).rb.count") == 1, 'rebirth save kept while playing the speedrun')
+    check(not errs5, f'rebirth flow: no page errors ({errs5[:5]})')
+    ctx5.close()
     br.close()
 
 print(f'\n{len(fails)} failed')

@@ -384,12 +384,96 @@ body.narrow .tabPanel { overflow: visible; }
 .rankBtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .rankBtns .btn { font-size: 14px; padding: 8px 16px; }
 .rankBtns .btn.ghost { padding: 8px 12px; }
+
+/* ---- game modes: mode select, rebirth header row, 환생 tab, confirm, ranking tabs ---- */
+.rbOnly { display: none !important; }
+body.mode-rebirth .rbOnly { display: revert !important; }
+body.mode-rebirth .tab.rbOnly { display: block !important; }
+.rbBar { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 4px 10px; font-size: 12px; color: var(--dim); background: #0f1420;
+  clip-path: var(--notch); box-shadow: inset 0 0 0 2px #22304a; white-space: nowrap; overflow: hidden; }
+body.mode-rebirth .rbBar.rbOnly { display: flex !important; }
+.rbBar b { font: 800 14px var(--mono); color: #8ae8ff; }
+.rbBar .sep { color: #34405a; }
+#rbStones { color: #7af0e0; text-shadow: 0 0 8px rgba(90, 230, 210, .35); }
+.modeTag { font: 800 10px var(--ui); padding: 1px 6px; color: #0a1a24; background: #6ae0f0; letter-spacing: .04em; }
+.modeTag.sp { background: var(--ember); color: #2a1206; }
+#modeSelect { position: fixed; inset: 0; z-index: 25; display: none; align-items: center; justify-content: center; padding: 16px;
+  background: radial-gradient(ellipse 70% 60% at 50% 30%, rgba(80, 40, 20, .55), rgba(5, 3, 6, .96)), repeating-conic-gradient(#110d13 0 25%, #0d0a0f 0 50%) 0 0 / 4px 4px; }
+#modeSelect.show { display: flex; }
+.msWrap { width: min(860px, 100%); max-height: calc(100vh - 32px); overflow: auto; text-align: center; }
+.msWrap h2 { margin: 0; font-size: 30px; font-weight: 900; color: #ffe6c0; text-shadow: 3px 3px 0 #6a2a0a, 0 0 18px rgba(255, 138, 42, .45); }
+.msWrap .lead { margin: 6px 0 18px; color: var(--dim); font-size: 14px; }
+.msCards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.msCard { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 8px; padding: 18px 18px 16px; cursor: pointer; border: 0; font: inherit; color: var(--text);
+  background: linear-gradient(var(--panel2), var(--panel)); clip-path: var(--notch); box-shadow: inset 0 0 0 2px var(--mc, var(--edge)), inset 0 0 0 4px #120d14; transition: filter .08s; }
+.msCard:hover { filter: brightness(1.15); }
+.msCard:focus-visible { outline: 2px solid #fff; outline-offset: -6px; }
+.msCard.rb { --mc: #3aa8c8; }
+.msCard.sp { --mc: #c86a2a; }
+.msCard .mh { display: flex; align-items: center; gap: 10px; }
+.msCard .mh b { font-size: 22px; font-weight: 900; }
+.msCard.rb .mh b { color: #8ae8ff; } .msCard.sp .mh b { color: #ffc07a; }
+.msCard .new { margin-left: auto; font: 800 10px var(--mono); padding: 1px 5px; background: var(--ok); color: #0a2a10; }
+.msCard .tag { font-size: 13px; font-weight: 800; color: #ffe6c0; }
+.msCard ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--dim); line-height: 1.55; }
+.msCard .st { margin-top: 4px; padding: 6px 9px; font: 700 12px var(--ui); color: var(--text); background: #120d14; box-shadow: inset 0 0 0 2px #2a2029; }
+.msCard .go { margin-top: 4px; text-align: center; }
+.msNote { margin-top: 14px; font-size: 12px; color: var(--faint); }
+.msBtns { margin-top: 10px; }
+#modeClose { display: none; } #modeSelect.canClose #modeClose { display: inline-block; }
+body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
+@media (max-width: 760px) { .msCards { grid-template-columns: 1fr; } .msWrap h2 { font-size: 24px; } }
+/* 환생 tab */
+.rbHead { background: #0f1420; padding: 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #22304a; }
+.rbStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.rbStats div { background: #0b0f18; padding: 5px 8px; box-shadow: inset 0 0 0 1px #22304a; }
+.rbStats span { display: block; font-size: 11px; color: var(--dim); }
+.rbStats b { font: 800 17px var(--mono); color: #ffe6c0; }
+.rbStats .gain b { color: #7af0e0; }
+.btn.rbBtn { width: 100%; font-size: 16px; padding: 10px 12px 12px; color: #04222a; background: linear-gradient(#9af4ff 0 45%, #4ac8e8 45%);
+  box-shadow: inset 0 -4px 0 #1a6a8a, inset 0 2px 0 #e0fcff, inset 2px 0 0 #b0f0ff, inset -2px 0 0 #2a8ab0; }
+.btn.rbBtn.ready:not(:disabled) { animation: btnGlow .8s steps(2) infinite; }
+.rbHint { margin-top: 6px; font-size: 12px; color: var(--dim); text-align: center; word-break: keep-all; min-height: 16px; }
+.rbHint b { color: #8ae8ff; }
+.rbItem .iname .tg { font: 700 10px var(--ui); color: #8ae8ff; background: #0f1420; padding: 1px 5px; box-shadow: inset 0 0 0 1px #22304a; }
+.rbItem .idesc b { color: #8ae8ff; font-weight: 700; }
+.rbItem .btn { color: #04222a; background: linear-gradient(#9af4ff 0 45%, #4ac8e8 45%); box-shadow: inset 0 -3px 0 #1a6a8a, inset 0 2px 0 #e0fcff; }
+.rbItem .btn:disabled { color: #7d7078; background: #2e2630; box-shadow: inset 0 -4px 0 #1e1820, inset 0 2px 0 #3e3440; }
+.rbRankBox { padding: 8px 10px; background: #120d14; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rbRankBox .rankWhat { justify-content: flex-start; margin-bottom: 6px; }
+.rbRankBox .rankRow input { font-size: 13px; padding: 6px 8px; }
+.rbRankBox .rankRow .btn { font-size: 13px; padding: 6px 10px; }
+.rbRankBox .rankMsg { font-size: 12px; margin-top: 5px; }
+#rbRankOpen { width: 100%; margin-top: 6px; }
+/* 환생 confirm */
+#rbConfirm { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 28; padding: 16px; background: rgba(4, 8, 14, .84); }
+#rbConfirm.show { display: flex; }
+.rbCard { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; text-align: center; padding: 20px 22px 18px; }
+.rbCard h2 { margin: 0 0 6px; font-size: 26px; font-weight: 900; color: #c8f6ff; text-shadow: 3px 3px 0 #0a3a5a, 0 0 18px rgba(90, 220, 255, .45); }
+.rbGainBig { display: inline-flex; align-items: center; gap: 8px; font: 800 28px var(--mono); color: #7af0e0; }
+.rbcBreak { font-size: 12px; color: var(--dim); margin: 2px 0 12px; }
+.rbLists { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
+.rbL { background: #120d14; padding: 8px 10px; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2a2029; }
+.rbL h3 { margin: 0 0 4px; font-size: 13px; font-weight: 900; }
+.rbL.reset h3 { color: #ff8a7a; } .rbL.keep h3 { color: var(--ok); }
+.rbL ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text); line-height: 1.5; }
+.rbcStart { margin: 10px 0 14px; font-size: 12px; color: #bfe8f0; word-break: keep-all; }
+/* ranking modal tabs */
+.rankTabs { display: flex; gap: 4px; margin: -2px 0 8px; }
+.rankTabs button { flex: 0 0 auto; font: 800 13px var(--ui); color: var(--dim); background: #120d14; border: 0; padding: 6px 14px; cursor: pointer; box-shadow: inset 0 0 0 2px #2a2029; }
+.rankTabs button.on { color: #2a1206; background: var(--ember); box-shadow: none; }
+.rankTabs button#rankTabRebirth.on { background: #6ae0f0; color: #04222a; }
+.rankTable td.stg { color: #8ae8ff; }
+.rankTable td.rbn { color: #ffd0a0; }
+.rankTable td.cdx { color: var(--ok); }
+#rankTable[hidden], #rbRankTable[hidden] { display: none; }
+@media (max-width: 760px) { .rbLists { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div id="app">
   <section id="play">
-    <div id="viewBox"><canvas id="view" width="480" height="270" aria-label="게임 화면: 몬스터를 클릭해 공격"></canvas></div>
+    <div id="viewBox"><canvas id="view" width="480" height="270" aria-label="게임 화면: 몬스터를 클릭하거나 스페이스바로 공격"></canvas></div>
     <div id="hunt" class="panel">
       <div class="hblock stageBlk">
         <button id="stagePrev" class="btn ghost icon" title="이전 스테이지">◀</button>
@@ -430,9 +514,12 @@ body.narrow .tabPanel { overflow: visible; }
         <div class="resBox"><span id="shardIcon"></span><span id="shards" class="num" title="파편">0</span><span class="lbl">파편</span></div>
         <div class="resBox" id="ticketBox"><span id="ticketIcon"></span><span id="tickets" class="num" title="뽑기권">0</span><span class="lbl">뽑기권</span></div>
       </div>
+      <div id="rbBar" class="rbBar rbOnly" title="환생모드 기록"><span id="rbStoneIcon"></span><span>환생석 <b id="rbStones" class="num">0</b></span><span class="sep">|</span><span>환생 <b id="rbCount" class="num">0</b>회</span><span class="sep">|</span><span>최고 스테이지 <b id="rbBest" class="num">1</b></span></div>
       <div id="saveWarn" class="saveWarn" hidden>이 환경에서는 저장되지 않아요 — 창을 닫으면 처음부터 시작해요</div>
       <div id="settingsMenu">
+        <div>모드 <span id="modeName" class="modeTag sp">스피드런 모드</span></div>
         <div>플레이 시간 <b id="playTime" class="num">00:00:00</b></div>
+        <button id="modeBtn" class="btn ghost">모드 변경</button>
         <button id="resetBtn" class="btn ghost">처음부터 다시</button>
       </div>
     </header>
@@ -443,6 +530,7 @@ body.narrow .tabPanel { overflow: visible; }
       <button class="tab" data-tab="inv" id="tab_inv">보관함<span class="badge" id="badge_inv"></span></button>
       <button class="tab" data-tab="codex" id="tab_codex">도감<span class="badge" id="badge_codex"></span></button>
       <button class="tab" data-tab="shop" id="tab_shop">상점<span class="badge" id="badge_shop"></span></button>
+      <button class="tab rbOnly" data-tab="rebirth" id="tab_rebirth">환생<span class="badge" id="badge_rebirth"></span></button>
     </nav>
 
     <section id="enhance" class="panel tabPanel">
@@ -455,7 +543,7 @@ body.narrow .tabPanel { overflow: visible; }
           <div id="eqTraits" class="traits"></div>
         </div>
       </div>
-      <div id="bareNote" class="bareNote"><span>맨손이에요 — 뽑기권을 사서 무기를 뽑으세요</span><button id="goGacha" class="btn">뽑기 ▶</button></div>
+      <div id="bareNote" class="bareNote"><span id="bareText">맨손이에요 — 뽑기권을 사서 무기를 뽑으세요</span><button id="goGacha" class="btn">뽑기 ▶</button></div>
       <div class="oddsBar"><i id="barS"></i><i id="barD"></i><i id="barX"></i></div>
       <div class="odds">
         <div class="o-s">성공<b id="oddsSuccess">100%</b></div>
@@ -466,7 +554,7 @@ body.narrow .tabPanel { overflow: visible; }
       <div class="kv protectRow"><label class="chk"><input type="checkbox" id="useProtect"><span id="useProtectLbl">파괴 방지권 사용 (보유 0장)</span></label></div>
       <div id="protectWarn" class="protectWarn">방지권을 쓰지 않아요 — 파괴되면 무기가 사라져요</div>
       <button id="enhanceBtn" class="btn"><span class="lbl">강화하기</span><span class="cost"><span id="costIcon"></span><span id="cost" class="num">0</span></span></button>
-      <div id="enhMsg" class="msg c-dim">몬스터를 사냥해 골드를 모으고 무기를 강화하세요</div>
+      <div id="enhMsg" class="msg c-dim">몬스터를 사냥해 골드를 모으고 무기를 강화하세요<span class="hint" style="color:var(--dim)">스페이스바로도 공격할 수 있어요</span></div>
     </section>
 
     <section id="gacha" class="panel tabPanel">
@@ -530,7 +618,73 @@ body.narrow .tabPanel { overflow: visible; }
       <div class="cardTitle shardTitle">파편 상점<span class="r">무기가 파괴되면 파편을 얻어요</span></div>
       <div id="shopList"></div>
     </section>
+    <section id="rebirth" class="panel tabPanel">
+      <div class="cardTitle">환생<span class="r">50스테이지부터 언제든</span></div>
+      <div class="rbHead">
+        <div class="rbStats">
+          <div><span>이번 삶 최고</span><b id="rbLife" class="num">1</b></div>
+          <div><span>역대 최고</span><b id="rbBest2" class="num">1</b></div>
+          <div class="gain"><span>받을 환생석</span><b id="rbGain" class="num">0</b></div>
+        </div>
+        <button id="rebirthBtn" class="btn rbBtn">환생하기</button>
+        <div id="rbHint" class="rbHint"></div>
+      </div>
+      <div class="cardTitle shardTitle">환생 상점<span class="r">환생석 <b id="rbStones2" class="num">0</b> · 영구 강화</span></div>
+      <div id="rbShopList"></div>
+      <div class="cardTitle shardTitle">환생 랭킹<span class="r">최고 스테이지로 겨뤄요</span></div>
+      <div class="rbRankBox">
+        <div class="rankWhat"><span>내 기록 <b id="rbRankMine">—</b></span></div>
+        <div class="rankRow">
+          <input id="rbRankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="환생 랭킹에 올릴 닉네임">
+          <button id="rbRankSubmit" class="btn">기록 등록</button>
+        </div>
+        <div id="rbRankMsg" class="rankMsg" role="status" aria-live="polite"></div>
+      </div>
+      <button id="rbRankOpen" class="btn ghost">환생 랭킹 보기</button>
+    </section>
   </aside>
+</div>
+
+<div id="modeSelect" role="dialog" aria-modal="true" aria-labelledby="msTitle">
+  <div class="msWrap">
+    <h2 id="msTitle">검 강화 대장간</h2>
+    <p class="lead">어떤 모드로 플레이할까요?</p>
+    <div class="msCards">
+      <button id="modeRebirth" class="msCard rb">
+        <span class="mh"><span id="msRbIcon"></span><b>환생모드</b><span class="new">NEW</span></span>
+        <span class="tag">마왕 너머 끝없는 스테이지로</span>
+        <ul><li>50스테이지부터 환생 → 환생석</li><li>환생 상점의 영구 강화로 점점 빠르고 강하게</li><li>끝없는 스테이지 · 최고 스테이지 랭킹</li></ul>
+        <span id="msRbState" class="st">새로 시작</span>
+        <span class="btn go">환생모드 시작</span>
+      </button>
+      <button id="modeSpeedrun" class="msCard sp">
+        <span class="mh"><span id="msSpIcon"></span><b>스피드런 모드</b></span>
+        <span class="tag">마왕을 가장 빠르게</span>
+        <ul><li>50스테이지 마왕을 쓰러뜨리면 엔딩</li><li>클리어 시간 랭킹 (명예의 전당)</li><li>지금까지의 게임 그대로</li></ul>
+        <span id="msSpState" class="st">새로 시작</span>
+        <span class="btn go">스피드런 시작</span>
+      </button>
+    </div>
+    <div class="msNote">모드마다 저장이 따로 있어요 · 설정의 「모드 변경」에서 언제든 바꿀 수 있어요</div>
+    <div class="msBtns"><button id="modeClose" class="btn ghost">닫기</button></div>
+  </div>
+</div>
+
+<div id="rbConfirm" role="dialog" aria-modal="true" aria-labelledby="rbcTitle">
+  <div class="panel rbCard">
+    <h2 id="rbcTitle">환생할까요?</h2>
+    <div class="rbGainBig"><span id="rbcIcon"></span>+<span id="rbcGain">0</span></div>
+    <div id="rbcBreak" class="rbcBreak"></div>
+    <div class="rbLists">
+      <div class="rbL reset"><h3>초기화</h3><ul id="rbcReset"></ul></div>
+      <div class="rbL keep"><h3>유지</h3><ul id="rbcKeep"></ul></div>
+    </div>
+    <div id="rbcStart" class="rbcStart"></div>
+    <div class="endBtns">
+      <button id="rbcGo" class="btn rbBtn" style="width:auto">환생하기</button>
+      <button id="rbcCancel" class="btn ghost">취소</button>
+    </div>
+  </div>
 </div>
 
 <div id="ending">
@@ -564,11 +718,16 @@ body.narrow .tabPanel { overflow: visible; }
 
 <div id="rankModal" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
   <div class="panel rankCard">
-    <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r">클리어 시간이 빠른 순</span></div>
+    <div class="cardTitle" id="rankTitle">명예의 전당 · TOP 20<span class="r" id="rankSub">클리어 시간이 빠른 순</span></div>
+    <div class="rankTabs" role="tablist"><button id="rankTabSpeed" class="on" role="tab">스피드런</button><button id="rankTabRebirth" role="tab">환생</button></div>
     <div id="rankBody" class="rankBody">
       <table id="rankTable" class="rankTable">
         <thead><tr><th>순위</th><th class="l">닉네임</th><th>클리어 시간</th><th>파괴</th><th>최고 강화</th><th title="지금까지 뽑은 가장 높은 등급">최고 뽑기</th><th class="cwh" title="마왕을 쓰러뜨릴 때 장착한 무기">클리어 무기</th><th class="pulls">뽑기</th></tr></thead>
         <tbody id="rankRows"></tbody>
+      </table>
+      <table id="rbRankTable" class="rankTable" hidden>
+        <thead><tr><th>순위</th><th class="l">닉네임</th><th>최고 스테이지</th><th>환생</th><th>도감</th></tr></thead>
+        <tbody id="rbRankRows"></tbody>
       </table>
       <div id="rankState" class="rankState"></div>
     </div>
@@ -778,7 +937,18 @@ const wall = (k) => swordAtk(BOSS_GATE[k]) * GATE_RARITY[k];
 // Power a zone is entered with: bare-hands-ish for zone 0, else the previous wall.
 const zoneFrom = (z) => (z === 0 ? 1.5 * swordAtk(0) : wall(z - 1));
 const ZONE_HITS = 2, ZONE_END = 3, ZONE_CURVE = 1;
+// Endless stages (rebirth mode only; the speedrun ends at STAGES): past STAGES a normal
+// monster has ENDLESS_HP_G x the hp of the one before (stage 50's normal hp at stage 50),
+// a boss ENDLESS_BOSS x the normal hp of its stage, and gold grows ENDLESS_GOLD_G per stage
+// from stage 50's gold. Weapons stop at +MAX_LV, so the hp outgrows a run: the wall that
+// makes a rebirth worth it (tuned by the rebirth sim, sim/RESULT.md).
+const ENDLESS_HP_G = 1.08, ENDLESS_BOSS = 60, ENDLESS_GOLD_G = 1.1;
+function endlessHp(stage, isBoss) {
+  const hp = monsterHp(STAGES, false) * Math.pow(ENDLESS_HP_G, stage - STAGES);
+  return Math.round(isBoss ? hp * ENDLESS_BOSS : hp);
+}
 function monsterHp(stage, isBoss) {
+  if (stage > STAGES) return endlessHp(stage, isBoss);
   const z = Math.min(4, Math.floor((stage - 1) / 10)); // stages 1-10 -> zone 0, 11-20 -> 1, ...
   const i = (stage - 1) % 10, h0 = ZONE_HITS * zoneFrom(z), h9 = ZONE_END * wall(z);
   const hp = h0 + (h9 - h0) * Math.pow(i / 9, ZONE_CURVE);
@@ -797,6 +967,10 @@ const GOLD_GROWTH = 1.42, GOLD_STEP = 1.05, GOLD_BASE = 5;
 // less, zone 5 more for its higher wall.
 const GOLD_ZONE = [13, 9.2, 7.5, 6.2, 7.2];
 function monsterGold(stage, isBoss) {
+  if (stage > STAGES) {
+    const g = monsterGold(STAGES, false) * Math.pow(ENDLESS_GOLD_G, stage - STAGES);
+    return Math.round(isBoss ? g * 20 : g);
+  }
   const z = Math.min(4, Math.floor((stage - 1) / 10)), i = stage - 1 - 10 * z;
   const g = GOLD_BASE * Math.pow(GOLD_GROWTH, 10 * z) * Math.pow(GOLD_STEP, i) * GOLD_ZONE[z];
   return Math.round(isBoss ? g * 20 : g);
@@ -883,8 +1057,115 @@ function goldShopMaxLv(id) { const it = goldShopItem(id); return it ? (it.cap ==
 function goldShopCost(id, lv) { const it = goldShopItem(id); return it ? Math.round(it.base * Math.pow(it.growth, lv)) : Infinity; }
 function goldShopEffect(id, lv) { const it = goldShopItem(id); return it ? Math.min(it.cap, Math.round(it.gain * (lv || 0) * 1e6) / 1e6) : 0; }
 
+// ---- mode.js ----
+// Game modes: 'speedrun' (the original game: stages 1..50, the ending, clear-time ranking)
+// and 'rebirth' (환생모드: endless stages, 환생 for 환생석, a permanent 환생 상점).
+// Every rule that differs between the modes goes through the small pure helpers here, so
+// logic.js stays one game: in the speedrun they return the neutral value (x1, +0, STAGES),
+// which keeps the speedrun bit-for-bit what it was (tests and sim/RESULT.md guard this).
+// Top-level names are prefixed mode / rb / REBIRTH because the build concatenates every module.
+
+
+const MODE_IDS = ['speedrun', 'rebirth'];
+const MODE_NAMES = { speedrun: '스피드런 모드', rebirth: '환생모드' };
+function modeOf(state) { return state && state.mode === 'rebirth' ? 'rebirth' : 'speedrun'; }
+function isRebirth(state) { return modeOf(state) === 'rebirth'; }
+
+// 환생 is possible from this stage (the 마왕 stage); the endless stages stop at REBIRTH_MAX_STAGE.
+const REBIRTH_FROM = STAGES;
+const REBIRTH_MAX_STAGE = 999;
+// Highest stage a state can reach: STAGES (speedrun) or REBIRTH_MAX_STAGE (rebirth).
+function stageCap(state) { return isRebirth(state) ? REBIRTH_MAX_STAGE : STAGES; }
+
+// ---- 환생 상점 (bought with 환생석, permanent, no level cap) ----
+// cost(lv) = round(base x growth^lv) + lv (lv = levels bought so far). Effects are small per level and
+// grow without a cap, but stay finite at any level (test: lv 1000):
+//  train:   attack x (1 + 5% x lv)
+//  blood:   gold x (1 + 5% x lv)
+//  legacy:  start gold of a new life: 300 x lv^2
+//  bless:   start tickets of a new life: +1 every 2 levels
+//  craft:   enhance success +0.2%p x lv (the destroy chance is untouched, so the
+//           50%-of-base destroy floor holds; success never exceeds 1 - destroy)
+//  gale:    auto attack speed x (1 + 3% x lv)
+//  inherit: share of each gold-shop level kept into a new life: 1 - 0.97^lv (-> 100%)
+// next: when the effect applies ('now' at once, 'life' from the next life on).
+const REBIRTH_SHOP = [
+  { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.1, next: 'now' },
+  { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.1, next: 'now' },
+  { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.12, next: 'now' },
+  { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.14, next: 'now' },
+  { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.14, next: 'life' },
+  { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.18, next: 'life' },
+  { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.15, next: 'life' },
+];
+const REBIRTH_SHOP_IDS = REBIRTH_SHOP.map((x) => x.id);
+function rbShopItem(id) { return REBIRTH_SHOP.find((x) => x.id === id); }
+const rbFin = (v) => (Number.isFinite(v) ? v : Number.MAX_VALUE);
+function rbCost(id, lv) {
+  const it = rbShopItem(id);
+  if (!it) return Infinity;
+  const n = Math.max(0, Math.floor(lv || 0));
+  return rbFin(Math.round(it.base * Math.pow(it.growth, n)) + n); // + n: every level dearer than the last
+}
+// Effect of `lv` levels (see REBIRTH_SHOP): a fraction for train/blood/craft/gale/inherit,
+// gold for legacy, a ticket count for bless.
+function rbEffect(id, lv) {
+  const n = Math.max(0, Math.floor(lv || 0));
+  switch (id) {
+    case 'train': case 'blood': return Math.round(0.05 * n * 1e6) / 1e6;
+    case 'gale': return Math.round(0.03 * n * 1e6) / 1e6;
+    case 'craft': return Math.round(0.002 * n * 1e6) / 1e6;
+    case 'legacy': return 300 * n * n;
+    case 'bless': return Math.floor(n / 2);
+    case 'inherit': return 1 - Math.pow(0.97, n);
+    default: return 0;
+  }
+}
+
+// The rebirth-only part of a state (state.rb): kept across lives.
+//  count: rebirths done · stones: 환생석 held · bestStage: highest stage ever reached
+//  shop: 환생 상점 levels · demonRun: the stage 50 마왕 fell in this life
+//  demonPaid: the 마왕 첫 격파 bonus was paid (once ever) · totalTime: play seconds of past lives
+//  stonesEarned: 환생석 ever earned · lastStones / lastStage: the last 환생
+//  rankStage / rankRebirths: the record last sent to the 환생 ranking (0 = never)
+function rbNew() {
+  return {
+    count: 0, stones: 0, bestStage: 1, shop: Object.fromEntries(REBIRTH_SHOP_IDS.map((id) => [id, 0])),
+    demonRun: false, demonPaid: false, totalTime: 0, stonesEarned: 0, lastStones: 0, lastStage: 0,
+    rankStage: 0, rankRebirths: 0,
+  };
+}
+function rbLv(state, id) { return (isRebirth(state) && state.rb && state.rb.shop && state.rb.shop[id]) || 0; }
+
+// Mode multipliers used by logic.js (1 / 0 in the speedrun).
+function modeAtkMult(state) { return isRebirth(state) ? 1 + rbEffect('train', rbLv(state, 'train')) : 1; }
+function modeGoldMult(state) { return isRebirth(state) ? 1 + rbEffect('blood', rbLv(state, 'blood')) : 1; }
+function modeAutoMult(state) { return isRebirth(state) ? 1 + rbEffect('gale', rbLv(state, 'gale')) : 1; }
+function modeLuck(state) { return isRebirth(state) ? rbEffect('craft', rbLv(state, 'craft')) : 0; }
+
+// Look of an endless stage: the five zones repeat every 50 stages; each lap (1 = stages
+// 51..100, ...) gets its own tint and a name prefix. Lap 0 = the original stages 1..50.
+const REBIRTH_LAPS = [
+  null,
+  { name: '심연의', tint: '#3a6aff' },
+  { name: '핏빛', tint: '#ff2a3a' },
+  { name: '황혼의', tint: '#ffb02a' },
+  { name: '독무의', tint: '#3aff7a' },
+  { name: '공허의', tint: '#c04aff' },
+];
+function rbLap(stage) { return stage > STAGES ? Math.floor((stage - 1) / STAGES) : 0; }
+function rbLapLook(stage) {
+  const lap = rbLap(stage);
+  if (!lap) return null;
+  const L = REBIRTH_LAPS[1 + ((lap - 1) % (REBIRTH_LAPS.length - 1))];
+  return { lap, name: L.name, tint: L.tint };
+}
+// Stage the zone art of `stage` repeats (1..STAGES).
+function rbZoneStage(stage) { return stage > STAGES ? ((stage - 1) % STAGES) + 1 : stage; }
+
 // ---- format.js ----
-const UNITS = [[1e20, '해'], [1e16, '경'], [1e12, '조'], [1e8, '억'], [1e4, '만']];
+// 자 and above only show up in the rebirth mode's endless stages.
+const UNITS = [[1e48, '극'], [1e44, '재'], [1e40, '정'], [1e36, '간'], [1e32, '구'], [1e28, '양'], [1e24, '자'], [1e20, '해'], [1e16, '경'], [1e12, '조'], [1e8, '억'], [1e4, '만']];
 
 function formatNum(n) {
   if (Number.isNaN(n) || typeof n !== 'number') return '0';
@@ -912,8 +1193,9 @@ function makeRng(seed) {
 }
 
 // ---- logic.js ----
-function newState() {
-  return {
+// mode: 'speedrun' (default; the original game) or 'rebirth' (adds state.rb, see mode.js).
+function newState(mode = 'speedrun') {
+  const s = {
     gold: 0, shards: 0, tickets: 1, pity: 0, ticketsBought: 0,
     inv: [], equip: null, nextUid: 1,
     bestLv: 0, protect: 0, useProtect: true,
@@ -930,7 +1212,10 @@ function newState() {
     // clearWeapon: the equipped weapon { id, lv } when the stage 50 boss fell ({ id: 'fist', lv: 0 }
     // when bare-handed; null before the clear, or for a save from before content2)
     cleared: false, clearWeapon: null, rankSubmitted: false, version: 2,
+    mode: mode === 'rebirth' ? 'rebirth' : 'speedrun',
   };
+  if (s.mode === 'rebirth') s.rb = rbNew();
+  return s;
 }
 
 // ---- Weapons / inventory ----
@@ -1030,7 +1315,7 @@ function effectiveOdds(state) {
   const o = enhanceOdds(curLv(state));
   const luck = state.perm.luck || 0;
   const destroy = Math.max(o.destroy * 0.5, o.destroy - luck - traitTotal(state, 'safe'));
-  const up = luck + traitTotal(state, 'luck');
+  const up = luck + traitTotal(state, 'luck') + modeLuck(state); // 장인의 손 (rebirth): success only
   if (o.success + up >= 1 - destroy) return { success: 1 - destroy, down: 0, destroy };
   const success = o.success + up;
   return { success, down: Math.max(0, 1 - success - destroy), destroy };
@@ -1064,8 +1349,8 @@ function tryEnhance(state, rng) {
   state.shards += Math.floor(shardsOnDestroy(item.lv) * (1 + traitTotal(state, 'shard')));
   state.stats.destroys++;
   state.inv.splice(state.inv.indexOf(item), 1);
-  const next = autoEquipBest(state);
-  return { result: 'destroy', lv: 0, lost: { id: item.id, lv: item.lv }, equipped: next };
+  state.equip = null; // no auto-equip: the player picks the next weapon in the 보관함
+  return { result: 'destroy', lv: 0, lost: { id: item.id, lv: item.lv }, equipped: null };
 }
 
 // ---- Hunting ----
@@ -1079,14 +1364,14 @@ function spawnMonster(state, isBoss = false) {
 // Base hit of the equipped weapon (bare hands if none), with the atk upgrade and the codex bonus.
 function baseHit(state) {
   const it = equipped(state);
-  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk) * (1 + codexBonus(state).atk);
+  return (it ? weaponPower(it) : BARE_ATK) * (1 + state.perm.atk) * (1 + codexBonus(state).atk) * modeAtkMult(state);
 }
 function clickDamage(state) {
   return baseHit(state) * CLICK_MULT;
 }
 // Auto attacks per second, with the weapon's rapid trait.
 function autoSpeed(state) {
-  return autoRate(state.autoLv) * (1 + traitTotal(state, 'rapid'));
+  return autoRate(state.autoLv) * (1 + traitTotal(state, 'rapid')) * modeAutoMult(state);
 }
 function autoDps(state) {
   return autoSpeed(state) * baseHit(state);
@@ -1103,12 +1388,13 @@ function advanceStage(state, events) {
   state.stage++;
   state.kills = 0;
   if (state.stage > (state.maxStage || 1)) state.maxStage = state.stage;
+  if (isRebirth(state) && state.rb && state.stage > state.rb.bestStage) state.rb.bestStage = state.stage;
   events.push({ type: 'stage', stage: state.stage });
 }
 
 // Gold multiplier of a kill: shard shop, weapon trait and the gold shop's 부자의 손길.
 function goldMult(state) {
-  return 1 + state.perm.gold + traitTotal(state, 'gold') + goldShopEffect('hand', gsLv(state, 'hand'));
+  return (1 + state.perm.gold + traitTotal(state, 'gold') + goldShopEffect('hand', gsLv(state, 'hand'))) * modeGoldMult(state);
 }
 // Chance that a kill pays JACKPOT_MULT x gold (행운의 주머니).
 function jackpotChance(state) { return goldShopEffect('pouch', gsLv(state, 'pouch')); }
@@ -1131,7 +1417,14 @@ function kill(state, events, rng) {
   state.monster = null;
   if (m.isBoss) {
     state.stats.bosses++;
-    if (state.stage >= STAGES) {
+    if (isRebirth(state)) {
+      // 환생모드: no ending. The 마왕 (stage REBIRTH_FROM boss) pays 환생석 at the next 환생.
+      if (state.stage === REBIRTH_FROM && first && state.rb) {
+        events.push({ type: 'demon', first: !state.rb.demonPaid && !state.rb.demonRun });
+        state.rb.demonRun = true;
+      }
+      if (state.stage < stageCap(state)) advanceStage(state, events);
+    } else if (state.stage >= STAGES) {
       state.cleared = true;
       const it = equipped(state);
       state.clearWeapon = it ? { id: it.id, lv: it.lv } : { id: 'fist', lv: 0 };
@@ -1141,7 +1434,7 @@ function kill(state, events, rng) {
     }
   } else {
     state.kills = Math.min(KILLS_PER_STAGE, state.kills + 1);
-    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0 && state.autoAdvance) {
+    if (state.kills >= KILLS_PER_STAGE && state.stage % 10 !== 0 && state.autoAdvance && state.stage < stageCap(state)) {
       advanceStage(state, events);
     }
   }
@@ -1237,7 +1530,7 @@ const RECOMMEND_HITS = 5;
 // dies in <= RECOMMEND_HITS clicks (at least 1). The UI's 추천 button and the
 // balance sim both use this rule.
 function recommendedStage(state) {
-  for (let st = Math.min(STAGES, state.maxStage || 1); st > 1; st--) {
+  for (let st = Math.min(stageCap(state), state.maxStage || 1); st > 1; st--) {
     if (hitsToKill(state, st) <= RECOMMEND_HITS) return st;
   }
   return 1;
@@ -1304,6 +1597,8 @@ function pull(state, n, rng) {
   const count = pullCount(n);
   if (INV_MAX - state.inv.length < count) return { ok: false, reason: 'full' };
   state.tickets -= n;
+  // Auto-equip only on a truly fresh start: nothing equipped and no weapon in the 보관함.
+  const autoEquip = !state.inv.some((it) => it.uid === state.equip) && state.inv.length === 0;
   const rolled = [];
   for (let i = 0; i < count; i++) {
     const pityHit = state.pity >= PITY - 1;
@@ -1325,7 +1620,7 @@ function pull(state, n, rng) {
     if (rankOf(rid) >= rankOf('legend')) state.stats.legends++; // legend+
     return item;
   });
-  if (!state.inv.some((it) => it.uid === state.equip)) {
+  if (autoEquip) {
     let best = items[0];
     for (const it of items) if (weaponPower(it) > weaponPower(best)) best = it;
     state.equip = best.uid;
@@ -1382,8 +1677,121 @@ function needsConfirm(item) {
   return item.lv >= 10 || rankOf(weaponById(item.id).rarity) >= rankOf('epic');
 }
 
+// ---- rebirth.js ----
+// 환생모드 rules (pure, tested in node): when a 환생 is possible, the 환생석 it pays, the new
+// life it starts (what resets and what is kept) and the 환생 상점.
+// Top-level names are prefixed rebirth / REBIRTH / rb because the build concatenates every module.
+
+
+
+
+// 환생석 for a life that reached `maxStage`: 0 below REBIRTH_FROM, REBIRTH_STONE_BASE at it,
+// then x REBIRTH_STONE_GROWTH per stage past it (steep: deep lives pay much more).
+// Beating the 마왕 (reaching REBIRTH_FROM + 1) adds REBIRTH_DEMON_BONUS every life and
+// REBIRTH_DEMON_FIRST once ever.
+const REBIRTH_STONE_BASE = 10, REBIRTH_STONE_GROWTH = 1.08;
+const REBIRTH_DEMON_BONUS = 5, REBIRTH_DEMON_FIRST = 20;
+function rebirthStonesAt(maxStage) {
+  const n = Math.floor(maxStage) - REBIRTH_FROM;
+  if (!(n >= 0)) return 0;
+  return Math.floor(REBIRTH_STONE_BASE * Math.pow(REBIRTH_STONE_GROWTH, n) + 2 * n);
+}
+
+function canRebirth(state) { return isRebirth(state) && (state.maxStage || 1) >= REBIRTH_FROM; }
+
+// What a 환생 now would pay: { base, demon, first, total } (all 0 when it is not possible).
+function rebirthGain(state) {
+  if (!canRebirth(state)) return { base: 0, demon: 0, first: 0, total: 0 };
+  const rb = state.rb || {};
+  const demon = rb.demonRun ? REBIRTH_DEMON_BONUS : 0;
+  const first = rb.demonRun && !rb.demonPaid ? REBIRTH_DEMON_FIRST : 0;
+  const base = rebirthStonesAt(state.maxStage);
+  return { base, demon, first, total: base + demon + first };
+}
+function rebirthStones(state) { return rebirthGain(state).total; }
+
+// What a 환생 resets and keeps (shown in the confirm dialog; doRebirth follows it).
+const REBIRTH_RESETS = ['스테이지', '골드', '무기·보관함·장착', '뽑기권과 가격', '골드 강화', '자동 공격', '파편·파편 상점', '파괴 방지권'];
+const REBIRTH_KEEPS = ['도감 (발견·보상·세트)', '환생석·환생 상점', '환생 횟수·최고 스테이지'];
+
+// The start of a new life from the 환생 상점: start gold (유산), tickets (1 + 축복) and the
+// share of the previous gold-shop levels kept (계승).
+function rebirthApplyStart(state, prevGoldShop = {}) {
+  const lv = (id) => state.rb.shop[id] || 0;
+  state.gold = rbEffect('legacy', lv('legacy'));
+  state.tickets = 1 + rbEffect('bless', lv('bless'));
+  const keep = rbEffect('inherit', lv('inherit'));
+  for (const g of GOLD_SHOP) {
+    const prev = Math.max(0, Math.floor(Number(prevGoldShop[g.id]) || 0));
+    state.goldShop[g.id] = Math.min(goldShopMaxLv(g.id), Math.floor(prev * keep + 1e-9));
+  }
+  return state;
+}
+
+// A fresh 환생모드 game (first time in the mode): rb defaults, no shop effects yet.
+function newRebirthGame() { return newState('rebirth'); }
+
+// 환생: returns the new life's state (the old state is not changed), or null if not possible.
+// Resets everything of the run (REBIRTH_RESETS); keeps the 도감, the rb record (+1 count,
+// + the stones of rebirthGain) and the two player settings (protect toggle, auto advance).
+function doRebirth(state) {
+  if (!canRebirth(state)) return null;
+  const gain = rebirthGain(state);
+  const old = state.rb || rbNew();
+  const n = newState('rebirth');
+  n.rb = Object.assign(rbNew(), {
+    count: (old.count || 0) + 1,
+    stones: (old.stones || 0) + gain.total,
+    bestStage: Math.max(old.bestStage || 1, state.maxStage || 1),
+    shop: Object.fromEntries(REBIRTH_SHOP_IDS.map((id) => [id, (old.shop && old.shop[id]) || 0])),
+    demonRun: false,
+    demonPaid: !!(old.demonPaid || old.demonRun),
+    totalTime: (old.totalTime || 0) + (state.playTime || 0),
+    stonesEarned: (old.stonesEarned || 0) + gain.total,
+    lastStones: gain.total,
+    lastStage: state.maxStage || 1,
+    rankStage: old.rankStage || 0,
+    rankRebirths: old.rankRebirths || 0,
+  });
+  n.codex = JSON.parse(JSON.stringify(state.codex || {}));
+  n.useProtect = state.useProtect !== false;
+  n.autoAdvance = state.autoAdvance !== false;
+  rebirthApplyStart(n, state.goldShop || {});
+  return n;
+}
+
+// 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown or too few stones.
+function buyRebirthShop(state, id) {
+  if (!isRebirth(state) || !state.rb || !rbShopItem(id)) return false;
+  const lv = state.rb.shop[id] || 0, cost = rbCost(id, lv);
+  if (!(state.rb.stones >= cost)) return false;
+  state.rb.stones -= cost;
+  state.rb.shop[id] = lv + 1;
+  return true;
+}
+
+// Text of an item's effect at `lv` for the shop: '공격력 +25%', '시작 골드 7,500' (fmt formats numbers).
+function rebirthShopLine(id, lv, fmt = String) {
+  const pct = (v) => `${Math.round(v * 1000) / 10}%`;
+  const v = rbEffect(id, lv);
+  switch (id) {
+    case 'train': return `공격력 +${pct(v)}`;
+    case 'blood': return `골드 +${pct(v)}`;
+    case 'gale': return `자동 공격 +${pct(v)}`;
+    case 'craft': return `성공 +${Math.round(v * 1000) / 10}%p`;
+    case 'legacy': return `시작 골드 ${fmt(v)}`;
+    case 'bless': return `시작 뽑기권 +${fmt(v)}장`;
+    case 'inherit': return `골드 강화 ${pct(v)} 유지`;
+    default: return '';
+  }
+}
+
 // ---- save.js ----
+// One save per mode: the speedrun keeps the original key (old saves continue there).
 const SAVE_KEY = 'swordforge.v2';
+const REBIRTH_SAVE_KEY = 'swordforge.rebirth.v1';
+const MODE_KEY = 'swordforge.mode'; // the last mode played ('speedrun' | 'rebirth')
+function saveKeyFor(mode) { return mode === 'rebirth' ? REBIRTH_SAVE_KEY : SAVE_KEY; }
 const SAVE_GS_HAND_MAX = 1000;
 
 // Pre-content2 attack curve (1000 x 2.2^lv), kept only for migrating old saves.
@@ -1409,13 +1817,14 @@ function merge(def, src) {
   return def;
 }
 
-function deserialize(str) {
-  const out = newState();
+// mode: which game the save belongs to (the key it was read from); the state gets that mode.
+function deserialize(str, mode = 'speedrun') {
+  const out = newState(mode === 'rebirth' ? 'rebirth' : 'speedrun');
   let d;
   try { d = JSON.parse(str); } catch { return out; }
   if (!isObj(d) || d.version !== 2) return out; // v1 saves start a new game
   for (const k of Object.keys(out)) {
-    if (k === 'version' || !(k in d)) continue;
+    if (k === 'version' || k === 'mode' || k === 'rb' || !(k in d)) continue;
     const v = d[k], def = out[k];
     if (k === 'monster') {
       if (v === null) out.monster = null;
@@ -1433,8 +1842,8 @@ function deserialize(str) {
     }
   }
   const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(v)));
-  out.stage = clampInt(out.stage, 1, STAGES);
-  out.maxStage = clampInt(out.maxStage, 1, STAGES);
+  out.stage = clampInt(out.stage, 1, stageCap(out));
+  out.maxStage = clampInt(out.maxStage, 1, stageCap(out));
   out.tickets = clampInt(out.tickets, 0, Number.MAX_SAFE_INTEGER);
   out.pity = clampInt(out.pity, 0, PITY - 1);
   out.ticketsBought = clampInt(out.ticketsBought, 0, Number.MAX_SAFE_INTEGER); // missing in older saves: 0
@@ -1450,8 +1859,7 @@ function deserialize(str) {
       out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, MAX_LV) });
     }
   }
-  out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null;
-  if (out.equip == null && out.inv.length) autoEquipBest(out);
+  out.equip = out.inv.some((it) => it.uid === d.equip) ? d.equip : null; // null stays null (no auto-equip)
   out.nextUid = Math.max(clampInt(out.nextUid, 1, Number.MAX_SAFE_INTEGER), ...out.inv.map((it) => it.uid + 1));
   out.bestLv = clampInt(out.bestLv, 0, MAX_LV);
   // Saves without a codex predate the content update's attack curve: remap levels so the
@@ -1494,19 +1902,57 @@ function deserialize(str) {
     out.goldShop[it.id] = isNum(v) && v > 0 ? clampInt(v, 0, Math.min(goldShopMaxLv(it.id), SAVE_GS_HAND_MAX)) : 0;
   }
   if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
+  if (out.mode === 'rebirth') out.rb = svRebirth(d.rb, out.maxStage);
   return out;
 }
 
+// The rebirth record (state.rb, see rbNew) from a save: counts are integers >= 0, shop levels
+// of known items only, booleans as booleans; bestStage at least the life's maxStage.
+function svRebirth(v, maxStage) {
+  const rb = rbNew();
+  if (!isObj(v)) { rb.bestStage = maxStage; return rb; }
+  const int = (x, hi = Number.MAX_SAFE_INTEGER) => (isNum(x) && x > 0 ? Math.min(hi, Math.floor(x)) : 0);
+  rb.count = int(v.count);
+  rb.stones = isNum(v.stones) && v.stones > 0 ? Math.min(Number.MAX_VALUE, Math.floor(v.stones)) : 0;
+  rb.bestStage = Math.max(maxStage, Math.min(REBIRTH_MAX_STAGE, int(v.bestStage) || 1));
+  if (isObj(v.shop)) for (const id of REBIRTH_SHOP_IDS) rb.shop[id] = int(v.shop[id], 100000);
+  rb.demonRun = v.demonRun === true;
+  rb.demonPaid = v.demonPaid === true;
+  rb.totalTime = isNum(v.totalTime) && v.totalTime > 0 ? v.totalTime : 0;
+  rb.stonesEarned = isNum(v.stonesEarned) && v.stonesEarned > 0 ? Math.floor(v.stonesEarned) : 0;
+  rb.lastStones = int(v.lastStones);
+  rb.lastStage = int(v.lastStage, REBIRTH_MAX_STAGE);
+  rb.rankStage = int(v.rankStage, REBIRTH_MAX_STAGE);
+  rb.rankRebirths = int(v.rankRebirths);
+  return rb;
+}
+
+// Writes the state under its own mode's key (a rebirth state never touches the speedrun save).
 function saveToStorage(state) {
-  try { globalThis.localStorage.setItem(SAVE_KEY, serialize(state)); return true; }
+  try { globalThis.localStorage.setItem(saveKeyFor(state && state.mode), serialize(state)); return true; }
   catch { return false; }
 }
 
-function loadFromStorage() {
+function loadFromStorage(mode = 'speedrun') {
+  const m = mode === 'rebirth' ? 'rebirth' : 'speedrun';
   try {
-    const raw = globalThis.localStorage.getItem(SAVE_KEY);
-    return raw == null ? newState() : deserialize(raw);
-  } catch { return newState(); }
+    const raw = globalThis.localStorage.getItem(saveKeyFor(m));
+    return raw == null ? newState(m) : deserialize(raw, m);
+  } catch { return newState(m); }
+}
+
+// The last mode played, or null on the very first visit (the mode-select screen shows then).
+function loadMode() {
+  try { const m = globalThis.localStorage.getItem(MODE_KEY); return MODE_IDS.includes(m) ? m : null; }
+  catch { return null; }
+}
+function saveMode(mode) {
+  try { globalThis.localStorage.setItem(MODE_KEY, mode === 'rebirth' ? 'rebirth' : 'speedrun'); return true; }
+  catch { return false; }
+}
+// Removes one mode's save (처음부터 다시); the other mode's save is untouched.
+function clearSave(mode) {
+  try { globalThis.localStorage.removeItem(saveKeyFor(mode)); return true; } catch { return false; }
 }
 
 // ---- ranking.js ----
@@ -1514,6 +1960,8 @@ function loadFromStorage() {
 // record and the nickname (tested in node) plus fetch wrappers with a timeout.
 // The publishable key is public by design: the table only allows select/insert (RLS).
 // Top-level names are prefixed rank / RANK because the build concatenates every module.
+
+
 
 
 const RANK_URL = 'https://ezzrzmfpdhyjqtrdpapo.supabase.co';
@@ -1723,6 +2171,77 @@ function rankClearText(row) {
 
 // Rarity of a row ({ name, color, id } of RARITIES), or null if unknown.
 function rankRarity(id) { return RARITIES.find((r) => r.id === id) || null; }
+
+// ---- 환생모드 ranking (table public.rebirth_rankings, see .superpowers/rebirth-report.md) ----
+// Best stage ever (desc), then fewer rebirths first. Records are sent any time from the 환생
+// panel; the list keeps each nickname's best row only (the table may hold several).
+const RB_RANK_TABLE = 'rebirth_rankings';
+const RB_RANK_COLS = 'nickname,best_stage,rebirths,codex,created_at';
+// "relation/table does not exist": PostgREST schema cache / Postgres.
+const RB_RANK_MISSING_TABLE = ['PGRST205', '42P01'];
+const RB_RANK_NOT_READY = '환생 랭킹 준비 중 — 곧 열려요';
+// The row this state would send: best stage ever, rebirths done, weapons in the 도감.
+function rbRankRecord(state, nickname) {
+  const rb = state.rb || {};
+  return {
+    nickname: String(nickname),
+    best_stage: rankClamp(Math.max(rb.bestStage || 1, state.maxStage || 1), 1, REBIRTH_MAX_STAGE),
+    rebirths: rankClamp(rb.count, 0, 100000),
+    codex: rankClamp(codexProgress(state).found, 0, WEAPONS.length),
+  };
+}
+// A better record than the last one sent (higher stage, or the same stage with fewer rebirths)?
+function rbRankIsBetter(rec, sentStage, sentRebirths) {
+  if (!(sentStage > 0)) return true;
+  return rec.best_stage > sentStage || (rec.best_stage === sentStage && rec.rebirths < sentRebirths);
+}
+// Order: best_stage desc, rebirths asc, older first; then one row per nickname (its best).
+function rbRankSort(rows) {
+  return rows.slice().sort((a, b) => b.best_stage - a.best_stage || a.rebirths - b.rebirths || String(a.created_at).localeCompare(String(b.created_at)));
+}
+function rbRankDedupe(rows, top = RANK_TOP) {
+  const seen = new Set(), out = [];
+  for (const r of rbRankSort(rows)) {
+    if (seen.has(r.nickname)) continue;
+    seen.add(r.nickname); out.push(r);
+    if (out.length >= top) break;
+  }
+  return out;
+}
+function rbRankCleanRow(r) {
+  if (!r || typeof r !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return { nickname: String(r.nickname == null ? '' : r.nickname), best_stage: n(r.best_stage), rebirths: n(r.rebirths), codex: n(r.codex),
+    created_at: r.created_at == null ? '' : String(r.created_at) };
+}
+// Friendly error for a failed rebirth-ranking request; a missing table says the ranking is not ready.
+async function rbRankError(res) {
+  const code = await rankErrorCode(res);
+  if (RB_RANK_MISSING_TABLE.includes(code)) return { error: RB_RANK_NOT_READY, missing: true };
+  return { error: await rankHttpError(res) };
+}
+async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const { res, error } = await rankFetch('/rest/v1/' + RB_RANK_TABLE, {
+    method: 'POST',
+    headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+    body: JSON.stringify(record),
+  }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return Object.assign({ ok: false }, await rbRankError(res));
+  return { ok: true };
+}
+// TOP `limit` nicknames (each at its best): reads RB_RANK_FETCH rows and dedupes them.
+const RB_RANK_FETCH = 100;
+async function fetchRebirthRankings({ limit = RANK_TOP, timeoutMs = RANK_TIMEOUT_MS } = {}) {
+  const q = `?select=${RB_RANK_COLS}&order=best_stage.desc,rebirths.asc,created_at.asc&limit=${RB_RANK_FETCH}`;
+  const { res, error } = await rankFetch('/rest/v1/' + RB_RANK_TABLE + q, { method: 'GET', headers: rankHeaders() }, timeoutMs);
+  if (error) return { ok: false, error };
+  if (!res.ok) return Object.assign({ ok: false }, await rbRankError(res));
+  let data;
+  try { data = await res.json(); } catch { return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' }; }
+  if (!Array.isArray(data)) return { ok: false, error: '서버 오류 — 랭킹을 읽지 못했어요' };
+  return { ok: true, rows: rbRankDedupe(data.map(rbRankCleanRow).filter(Boolean), rankClamp(limit, 1, 100)) };
+}
 
 // ---- sprites.js ----
 // Pixel-art sprites. Every sprite is {w, h, rows: string[], pal: {[ch]: css}}
@@ -3511,6 +4030,7 @@ function monsterSpriteId(stage, isBoss) {
 
 
 
+
 const VIEW_W = 480, VIEW_H = 270;
 const SWORD_POS = { x: 140, y: 100 };
 const MONSTER_POS = { x: 360, y: 168 };
@@ -4550,7 +5070,7 @@ function createRenderer(canvas) {
   function drawMonster(c, state) {
     const m = state.monster;
     if (!m) return null;
-    const id = monsterSpriteId(state.stage, m.isBoss);
+    const id = monsterSpriteId(rbZoneStage(state.stage), m.isBoss); // endless stages repeat the zones
     if (m !== mon.ref) { // a new monster spawned
       if (mon.ref !== m) { mon.spawnT = now; mon.lag = m.hp / m.maxHp; }
       mon.ref = m; mon.id = id;
@@ -4607,8 +5127,8 @@ function createRenderer(canvas) {
     if (box) {
       const bw = m.isBoss ? 140 : 80, frac = Math.max(0, m.hp) / m.maxHp;
       rnd_bar(c, MONSTER_POS.x - bw / 2, RND_GROUND + 10, bw, 6, frac, m.isBoss ? ['#d81e3a', '#ff6a7a', '#8a0e22'] : ['#c8321c', '#ff7a4a', '#7a1a10'], '#1e0e10', mon.lag, '#ffe8c0');
-      const z = MONSTERS[monsterZone(state.stage) - 1];
-      rnd_text(c, `${m.isBoss ? z.boss.name : z.mob.name}  ${formatNum(Math.max(0, m.hp))}`, MONSTER_POS.x, RND_GROUND + 26,
+      const z = MONSTERS[monsterZone(rbZoneStage(state.stage)) - 1], lap = rbLapLook(state.stage);
+      rnd_text(c, `${lap ? lap.name + ' ' : ''}${m.isBoss ? z.boss.name : z.mob.name}  ${formatNum(Math.max(0, m.hp))}`, MONSTER_POS.x, RND_GROUND + 26,
         m.isBoss ? '#ff8a9a' : '#e8e0f0', 10);
       if (m.isBoss) rnd_text(c, 'BOSS', 300, 46, '#ff4a5a', 11, 'left');
     }
@@ -4662,7 +5182,7 @@ function createRenderer(canvas) {
     look = rnd_look(state);
     if (look.key !== sword.key) { if (sword.key != null) sword.popT = Math.max(now, sword.hiddenUntil); sword.key = look.key; sword.id = look.spriteId; }
     if (sword.hiddenUntil > now) sword.popT = sword.hiddenUntil;
-    const z = monsterZone(state.stage);
+    const z = monsterZone(rbZoneStage(state.stage)), lapLook = rbLapLook(state.stage);
 
     step(dt); emitAura(dt); ambient(z, dt);
     if (state.monster) mon.lag += (state.monster.hp / state.monster.maxHp - mon.lag) * Math.min(1, dt * 4);
@@ -4682,6 +5202,12 @@ function createRenderer(canvas) {
     const zb = zoneBgs[z] || (zoneBgs[z] = rnd_zoneBg(z));
     c.drawImage(forgeBg, 0, 0);
     c.drawImage(zb, 240, 0);
+    if (lapLook) { // endless lap: the zone art in its own colour
+      c.globalCompositeOperation = 'color'; c.globalAlpha = 0.55;
+      c.fillStyle = lapLook.tint; c.fillRect(240, 0, 240, VIEW_H);
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 0.12; c.fillRect(240, 0, 240, VIEW_H);
+      c.globalAlpha = 1;
+    }
 
     // forge fire + flickering light
     const fs = SPRITES.furnace, fx0 = -6, fy0 = RND_GROUND - fs.h * RND_PX + 4;
@@ -5036,9 +5562,28 @@ function uiSilhouetteURL(spriteId) {
 }
 function uiSpriteSize(spriteId) { const s = SPRITES[spriteId] || SPRITES.fist; return [s.w, s.h]; }
 
+// ---- anti-autoclicker: at most UI_CLICK_MAX attack clicks count in any UI_CLICK_WINDOW_MS.
+// times: the accepted clicks' timestamps (ms, oldest first; the caller keeps the array).
+// Returns true and records the click if it counts, false if it must be ignored (no damage,
+// no gold, no sound). Ignored clicks are not recorded, so holding a fast clicker still
+// lands exactly UI_CLICK_MAX hits per second.
+const UI_CLICK_MAX = 10, UI_CLICK_WINDOW_MS = 1000;
+function uiClickGate(times, now, max = UI_CLICK_MAX, windowMs = UI_CLICK_WINDOW_MS) {
+  if (!Number.isFinite(now)) return false;
+  while (times.length && !(now - times[0] < windowMs)) times.shift();
+  if (times.length >= max) return false;
+  times.push(now);
+  return true;
+}
+// "클릭이 너무 빨라요" at most once per UI_CLICK_HINT_MS.
+const UI_CLICK_HINT_MS = 4000;
+function uiClickHintDue(lastAt, now, every = UI_CLICK_HINT_MS) { return !(now - lastAt < every); }
+
 // ---- main.js ----
 // Screen wiring: DOM panels (tabs: 강화 / 뽑기 / 보관함 / 도감 / 상점), input, the rAF
 // loop, saving, sound, the gacha opening and the ending.
+
+
 
 
 
@@ -5059,6 +5604,8 @@ const UI_ICONS = {
     { k: '#0e2040', C: '#6ad8ff', W: '#e8fbff', c: '#2f6fe0' }],
   crown: [['k..kk..k', 'YkkYYkkY', 'YYYWYYYY', 'YYYYYYYy', 'kYRYYRyk', 'kyyyyyyk', 'kkkkkkkk', '........'],
     { k: '#5a3410', Y: '#ffd23a', W: '#fff6c0', y: '#c88a1a', R: '#ff4a5a' }],
+  stone: [['...kk...', '..kCCk..', '.kCWCck.', 'kCWCCcck', 'kCCCccck', '.kCcccK.', '..kcck..', '...kk...'],
+    { k: '#062a34', C: '#6af0e0', W: '#e8fffa', c: '#2aa8b8', K: '#062a34' }],
   ticket: [['........', 'kkkkkkkk', 'kPWPdPPk', '.PPPkPP.', '.PPPdPP.', 'kPPPkPPk', 'kpppdppk', 'kkkkkkkk'],
     { k: '#3a0a24', P: '#ff7ab8', W: '#ffe0f0', p: '#c03a80', d: '#ffd0e8' }],
 };
@@ -5113,7 +5660,11 @@ function ui_nameHtml(item) {
 function main_boot() {
   const $ = (id) => document.getElementById(id);
   const rng = Math.random;
-  let state = loadFromStorage();
+  // Game mode: the last one played (swordforge.mode), or none on the first visit: then the
+  // mode-select screen is shown and the game does not run (no play time) until one is picked.
+  let mode = loadMode();
+  let state = loadFromStorage(mode || 'speedrun');
+  let choosing = !mode;
 
   // ---- saving: a one-time write/read probe; if storage does not work (or a
   // later save fails) a persistent notice tells the player progress is lost.
@@ -5127,7 +5678,7 @@ function main_boot() {
       return ok;
     } catch { return false; }
   }
-  function save() { const ok = saveToStorage(state); if (!ok) warnSave(); return ok; }
+  function save() { if (choosing) return true; const ok = saveToStorage(state); if (!ok) warnSave(); return ok; }
   if (!storageWorks()) warnSave();
 
   const canvas = $('view');
@@ -5158,6 +5709,10 @@ function main_boot() {
   $('buy10Icon').innerHTML = ui_icon('coin', 12);
   $('sellIcon').innerHTML = ui_icon('coin', 12);
   $('endIcon').innerHTML = ui_icon('crown', 48);
+  $('rbStoneIcon').innerHTML = ui_icon('stone', 16);
+  $('rbcIcon').innerHTML = ui_icon('stone', 28);
+  $('msRbIcon').innerHTML = ui_icon('stone', 32);
+  $('msSpIcon').innerHTML = ui_icon('crown', 32);
 
   // ---- probability table (built once): every rarity, its colour and chance
   const maxRate = Math.max(...RARITIES.map((r) => r.rate));
@@ -5166,12 +5721,12 @@ function main_boot() {
     + `<span class="rp">${uiRatePct(r.rate)}</span>`).join('');
 
   // ---- tabs
-  const TABS = ['enhance', 'gacha', 'inv', 'codex', 'shop'];
+  const TABS = ['enhance', 'gacha', 'inv', 'codex', 'shop', 'rebirth'];
   let tab = '';
   const newUids = new Set(); // pulled since the inventory was last looked at
   const newCodex = new Set(); // weapon ids discovered since the 도감 was last looked at
   function setTab(t) {
-    if (!TABS.includes(t) || t === tab) return;
+    if (!TABS.includes(t) || t === tab || (t === 'rebirth' && !isRebirth(state))) return;
     if (tab === 'inv') newUids.clear(); // NEW marks were seen
     if (tab === 'codex') newCodex.clear();
     tab = t;
@@ -5180,7 +5735,7 @@ function main_boot() {
     update();
   }
   for (const k of TABS) $('tab_' + k).addEventListener('click', () => setTab(k));
-  $('goGacha').addEventListener('click', () => setTab('gacha'));
+  $('goGacha').addEventListener('click', () => setTab(state.inv.length ? 'inv' : 'gacha'));
 
   // ---- shop list (built once)
   const shopEls = {};
@@ -5303,7 +5858,7 @@ function main_boot() {
     note('gachaMsg', head + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
     if (run.first) {
       setTab('enhance');
-      setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 사냥해 골드를 모으고 강화하세요');
+      setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 클릭하거나 스페이스바로 사냥해 골드를 모으고 강화하세요');
     }
   }
   function skipGacha() {
@@ -5398,14 +5953,47 @@ function main_boot() {
   });
 
   // ---- input
+  const clickTimes = []; // accepted attack clicks (ms), see uiClickGate
+  let clickHintAt = -Infinity, attackClicks = 0; // attackClicks: accepted, for the smoke test
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     if (fx.gachaShown()) { e.preventDefault(); skipGacha(); return; } // click skips / closes the opening
-    if (gachaPending || state.cleared) return;
+    if (gachaPending || state.cleared || choosing) return;
     if (!renderer.monsterHitTest(e.clientX, e.clientY)) return;
     e.preventDefault();
-    push(click(state, rng).events, 'click');
+    attackInput(e);
   });
+  // One attack from a mouse click or the Space key: trusted events only, and both share
+  // the anti-autoclicker budget (UI_CLICK_MAX per second in all).
+  function attackInput(e) {
+    if (!e.isTrusted) return false; // script-made events never attack
+    const now = performance.now();
+    if (!uiClickGate(clickTimes, now)) {
+      if (uiClickHintDue(clickHintAt, now)) {
+        clickHintAt = now;
+        fx.floatText(MONSTER_POS.x, 250, '클릭이 너무 빨라요 (초당 10회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
+      }
+      return false;
+    }
+    attackClicks++;
+    push(click(state, rng).events, 'click');
+    return true;
+  }
+  // Space attacks like a click: not while typing, not under an overlay (its buttons keep Space),
+  // never on key repeat (holding Space is one attack). During a gacha reveal it skips it.
+  const isSpace = (e) => e.code === 'Space' || e.key === ' ';
+  const typing = (t) => !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+  const overlayOpen = () => ['modeSelect', 'rankModal', 'rbConfirm', 'ending'].some((id) => $(id).classList.contains('show'))
+    || $('settingsMenu').classList.contains('open');
+  document.addEventListener('keydown', (e) => {
+    if (!isSpace(e) || typing(e.target) || overlayOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); // no page scroll, no button activation
+    if (e.repeat || !e.isTrusted) return;
+    if (fx.gachaShown()) { skipGacha(); return; }
+    if (gachaPending || state.cleared || choosing) return;
+    attackInput(e);
+  });
+  document.addEventListener('keyup', (e) => { if (isSpace(e) && !typing(e.target) && !overlayOpen()) e.preventDefault(); });
   canvas.addEventListener('pointermove', (e) => {
     const hit = fx.gachaShown() || (!state.cleared && renderer.monsterHitTest(e.clientX, e.clientY));
     canvas.style.cursor = hit ? 'pointer' : 'default';
@@ -5429,8 +6017,8 @@ function main_boot() {
     else if (r.result === 'protected') setMsg(`방지권이 +${oldLv} ${w.name}을(를) 지켰다! (남은 ${state.protect}장)`, 'c-cyan');
     else {
       const head = `${w.name} +${oldLv}${uiJosa(oldLv)} 파괴됐어요` + (gained ? ` · 파편 +${gained}` : '');
-      const next = r.equipped;
-      if (next) setMsg(head, 'c-bad', `${weaponById(next.id).name} +${next.lv} 장착 · ◀ 추천 스테이지에서 다시 키우세요`);
+      // no auto-equip: the player picks the next weapon in the 보관함
+      if (state.inv.length) setMsg(head, 'c-bad', '보관함에서 무기를 장착하세요', '◀ 추천 스테이지에서 다시 키우세요');
       else setMsg(head, 'c-bad', '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요', '◀ 추천 스테이지에서 다시 키우세요');
       if (selUid != null && !state.inv.some((x) => x.uid === selUid)) selUid = null;
     }
@@ -5498,11 +6086,11 @@ function main_boot() {
   const hideEnding = () => $('ending').classList.remove('show');
   $('restartBtn').addEventListener('click', () => reset());
   $('endClose').addEventListener('click', hideEnding);
-  $('endRank').addEventListener('click', () => rankOpen());
+  $('endRank').addEventListener('click', () => rankOpen('speedrun'));
 
   // ---- online ranking: the TOP 20 modal (header 랭킹 button) and the ending's
   // submit form. Text from the server is only ever set with textContent.
-  let rankReq = 0, rankMine = null, rankBusy = false, rankDoneMsg = null;
+  let rankReq = 0, rankMine = null, rankBusy = false, rankDoneMsg = null, rankView = 'speedrun', rbRankMine = null;
   const rankShown = () => $('rankModal').classList.contains('show');
   function rankState(msg, bad = false) {
     const el = $('rankState');
@@ -5510,7 +6098,34 @@ function main_boot() {
     el.classList.toggle('show', !!msg);
     el.classList.toggle('bad', bad);
     $('rankTable').classList.toggle('empty', !!msg);
+    $('rbRankTable').classList.toggle('empty', !!msg);
   }
+  function rbRankRender(rows) {
+    const tb = $('rbRankRows');
+    tb.replaceChildren();
+    rows.forEach((r, i) => {
+      const tr = document.createElement('tr');
+      if (i < 3) tr.className = 'p' + (i + 1);
+      if (rbRankMine && r.nickname === rbRankMine.nickname && r.best_stage === rbRankMine.best_stage) tr.classList.add('me');
+      const td = (c, t) => { const e = document.createElement('td'); e.className = c; e.textContent = t; tr.appendChild(e); return e; };
+      td('pos', String(i + 1));
+      td('nick', r.nickname).title = r.nickname;
+      td('stg', String(r.best_stage));
+      td('rbn', `${formatNum(r.rebirths)}회`);
+      td('cdx', `${r.codex}/42`);
+      tb.appendChild(tr);
+    });
+  }
+  function rankSetView(v) {
+    rankView = v === 'rebirth' ? 'rebirth' : 'speedrun';
+    const rb = rankView === 'rebirth';
+    $('rankTabSpeed').classList.toggle('on', !rb); $('rankTabRebirth').classList.toggle('on', rb);
+    $('rankTabSpeed').setAttribute('aria-selected', String(!rb)); $('rankTabRebirth').setAttribute('aria-selected', String(rb));
+    $('rankTable').hidden = rb; $('rbRankTable').hidden = !rb;
+    $('rankSub').textContent = rb ? '최고 스테이지가 높은 순 · 같으면 환생이 적은 순' : '클리어 시간이 빠른 순';
+  }
+  $('rankTabSpeed').addEventListener('click', () => { if (rankView !== 'speedrun') { rankSetView('speedrun'); rankLoad(); } });
+  $('rankTabRebirth').addEventListener('click', () => { if (rankView !== 'rebirth') { rankSetView('rebirth'); rankLoad(); } });
   function rankRender(rows) {
     const tb = $('rankRows');
     tb.replaceChildren();
@@ -5545,8 +6160,18 @@ function main_boot() {
   async function rankLoad() {
     const id = ++rankReq;
     $('rankRows').replaceChildren();
+    $('rbRankRows').replaceChildren();
     rankState('랭킹을 불러오는 중…');
     $('rankRetry').disabled = true;
+    if (rankView === 'rebirth') {
+      const r = await fetchRebirthRankings();
+      if (id !== rankReq || !rankShown()) return;
+      $('rankRetry').disabled = false;
+      if (!r.ok) rankState(r.missing ? RB_RANK_NOT_READY : r.error, !r.missing);
+      else if (!r.rows.length) rankState('아직 등록된 환생 기록이 없어요 — 환생 탭에서 첫 기록을 올려 보세요!');
+      else { rankState(''); rbRankRender(r.rows); }
+      return;
+    }
     const r = await fetchRankings();
     if (id !== rankReq || !rankShown()) return;
     $('rankRetry').disabled = false;
@@ -5554,8 +6179,9 @@ function main_boot() {
     else if (!r.rows.length) rankState('아직 등록된 기록이 없어요 — 첫 번째 전설이 되어 보세요!');
     else { rankState(''); rankRender(r.rows); }
   }
-  function rankOpen() {
+  function rankOpen(view) {
     toggleMenu(false);
+    rankSetView(typeof view === 'string' ? view : modeOfState());
     $('rankModal').classList.add('show');
     $('rankClose').focus();
     rankLoad();
@@ -5605,9 +6231,9 @@ function main_boot() {
   $('rankSubmit').addEventListener('click', rankSubmitRun);
   $('rankName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rankSubmitRun(); } });
 
-  function reset() {
-    try { localStorage.removeItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
-    state = newState();
+  // Clears everything that belongs to the screen, not to the save (after a reset, a 환생 or
+  // a mode switch the state object is replaced).
+  function resetTransient() {
     queue.length = 0;
     banners.length = 0;
     clearTimeout(endTimer); endTimer = 0;
@@ -5618,12 +6244,164 @@ function main_boot() {
     newUids.clear(); selUid = null; disarmSell(); disarmBatch();
     notes.gachaMsg = null; notes.invMsg = null;
     rankBusy = false; rankDoneMsg = null; $('rankName').value = '';
+    rbRankBusy = false; rbConfirmClose();
     hideEnding();
+    lastTickets = state.tickets;
+  }
+  function reset() {
+    clearSave(modeOfState());
+    state = newState(modeOfState());
+    resetTransient();
     save();
-    setMsg('맨손으로 다시 시작!', 'c-dim');
+    setMsg('맨손으로 다시 시작!', 'c-dim', '몬스터를 클릭하거나 스페이스바로 공격해요');
     setTab('gacha');
     update();
   }
+  function modeOfState() { return isRebirth(state) ? 'rebirth' : 'speedrun'; }
+
+  // ---- game modes: mode-select screen (first visit, or 설정 → 모드 변경)
+  function applyMode() {
+    const rb = isRebirth(state);
+    document.body.classList.toggle('mode-rebirth', rb);
+    document.body.classList.toggle('mode-speedrun', !rb);
+    $('modeName').textContent = MODE_NAMES[modeOfState()];
+    $('modeName').classList.toggle('sp', !rb);
+    document.querySelector('h1 small').textContent = rb ? '환생모드 · REBIRTH' : 'SWORD · FORGE';
+    $('resetBtn').textContent = rb ? '환생모드 처음부터' : '처음부터 다시';
+    if (!rb && tab === 'rebirth') setTab('enhance');
+  }
+  function modeStatus(m) {
+    const s = m === modeOfState() && !choosing ? state : loadFromStorage(m);
+    if (m === 'rebirth') {
+      const best = Math.max(s.rb ? s.rb.bestStage : 1, s.maxStage || 1);
+      return s.rb && (s.rb.count || s.playTime > 0) ? `이어하기 · 환생 ${s.rb.count}회 · 최고 스테이지 ${best}` : '새로 시작';
+    }
+    if (s.cleared) return `클리어! · ${ui_time(s.playTime)}`;
+    return s.playTime > 0 || s.stats.pulls > 0 || s.maxStage > 1 ? `이어하기 · 스테이지 ${s.stage} · ${ui_time(s.playTime)}` : '새로 시작';
+  }
+  function showModeSelect(canClose) {
+    toggleMenu(false);
+    $('msRbState').textContent = modeStatus('rebirth');
+    $('msSpState').textContent = modeStatus('speedrun');
+    $('modeSelect').classList.toggle('canClose', !!canClose);
+    $('modeSelect').classList.add('show');
+    if (canClose) (isRebirth(state) ? $('modeRebirth') : $('modeSpeedrun')).focus(); // first visit: no default pick
+  }
+  const hideModeSelect = () => $('modeSelect').classList.remove('show');
+  function switchMode(m) {
+    m = m === 'rebirth' ? 'rebirth' : 'speedrun';
+    hideModeSelect();
+    if (!choosing && m === modeOfState()) return; // same mode: nothing to do
+    save(); // the mode we leave
+    choosing = false;
+    mode = m;
+    saveMode(m);
+    state = loadFromStorage(m);
+    resetTransient();
+    applyMode();
+    tab = '';
+    setTab(!equipped(state) && !state.inv.length && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
+    setMsg(m === 'rebirth' ? '환생모드! 50스테이지부터 환생할 수 있어요' : '스피드런 모드! 마왕을 가장 빠르게 쓰러뜨리세요', 'c-dim', '몬스터를 클릭하거나 스페이스바로 공격해요');
+    save();
+    update();
+    if (state.cleared) showEnding();
+  }
+  $('modeRebirth').addEventListener('click', () => switchMode('rebirth'));
+  $('modeSpeedrun').addEventListener('click', () => switchMode('speedrun'));
+  $('modeClose').addEventListener('click', () => { if (!choosing) hideModeSelect(); });
+  $('modeBtn').addEventListener('click', () => showModeSelect(true));
+
+  // ---- 환생 tab: 환생 button + confirm, 환생 상점, 환생 ranking submit
+  const rbShopEls = {};
+  for (const item of REBIRTH_SHOP) {
+    const row = document.createElement('div');
+    row.className = 'item rbItem';
+    row.title = item.desc;
+    row.innerHTML = `<div class="iname">${item.name}<span class="ilv"></span>${item.next === 'life' ? '<span class="tg">다음 삶부터</span>' : ''}</div>
+      <div class="idesc"></div><button class="btn">${ui_icon('stone', 14)}<span></span></button>`;
+    $('rbShopList').appendChild(row);
+    const btn = row.querySelector('button');
+    btn.id = 'rbshop_' + item.id;
+    const lv = row.querySelector('.ilv'), eff = row.querySelector('.idesc'), cost = btn.querySelector('span');
+    rbShopEls[item.id] = { btn, lv, eff, cost };
+    btn.addEventListener('click', () => {
+      if (buyRebirthShop(state, item.id)) { audio.sfx('buy'); setMsg(`${item.name} Lv ${state.rb.shop[item.id]}!`, 'c-cyan'); save(); update(); }
+    });
+  }
+  let rbArm = 0;
+  const rbConfirmShown = () => $('rbConfirm').classList.contains('show');
+  function rbDisarm() { clearTimeout(rbArm); rbArm = 0; const b = $('rbcGo'); b.textContent = '환생하기'; b.classList.remove('danger'); }
+  function rbConfirmClose() { rbDisarm(); $('rbConfirm').classList.remove('show'); }
+  function rbConfirmOpen() {
+    if (!canRebirth(state)) return;
+    const g = rebirthGain(state), next = doRebirth(state); // doRebirth is pure: a preview of the new life
+    $('rbcGain').textContent = formatNum(g.total);
+    $('rbcBreak').textContent = `환생석: 최고 스테이지 ${state.maxStage} → ${formatNum(g.base)}`
+      + (g.demon ? ` · 마왕 격파 +${g.demon}` : '') + (g.first ? ` · 첫 격파 +${g.first}` : '');
+    const li = (arr) => arr.map((t) => { const e = document.createElement('li'); e.textContent = t; return e; });
+    $('rbcReset').replaceChildren(...li(REBIRTH_RESETS));
+    $('rbcKeep').replaceChildren(...li(REBIRTH_KEEPS));
+    $('rbcStart').textContent = `새 삶 시작: 골드 ${formatNum(next.gold)} · 뽑기권 ${next.tickets}장`
+      + ` · 골드 강화 ${Math.round(rbEffect('inherit', state.rb.shop.inherit) * 100)}% 유지 · 환생 ${next.rb.count}회째`;
+    rbDisarm();
+    toggleMenu(false);
+    $('rbConfirm').classList.add('show');
+    $('rbcCancel').focus();
+  }
+  function rbDo() {
+    if (!canRebirth(state)) { rbConfirmClose(); return; }
+    if (!rbArm) { // two clicks: the first only asks
+      rbArm = setTimeout(rbDisarm, 3000);
+      $('rbcGo').textContent = '정말 환생할까요? 한 번 더 클릭';
+      $('rbcGo').classList.add('danger');
+      return;
+    }
+    const gain = rebirthGain(state).total, next = doRebirth(state);
+    rbConfirmClose();
+    if (!next) return;
+    state = next;
+    resetTransient();
+    save();
+    audio.sfx('ending');
+    fx.flash(1, '#bff8ff');
+    banner(80, `환생! ${state.rb.count}회째 삶`, { color: '#9af4ff', size: 18, pop: true, rise: 8, life: 2 }, 1.2,
+      { text: `환생석 +${formatNum(gain)} · 환생 탭의 상점에서 쓰세요`, color: '#bff4ff', size: 12, pop: true });
+    setMsg(`환생! 환생석 +${formatNum(gain)}`, 'c-cyan', '환생 상점에서 영구 강화를 사세요');
+    tab = '';
+    setTab('rebirth');
+    update();
+  }
+  $('rebirthBtn').addEventListener('click', rbConfirmOpen);
+  $('rbcGo').addEventListener('click', rbDo);
+  $('rbcCancel').addEventListener('click', rbConfirmClose);
+  $('rbConfirm').addEventListener('click', (e) => { if (e.target === $('rbConfirm')) rbConfirmClose(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rbConfirmShown()) rbConfirmClose(); });
+
+  let rbRankBusy = false;
+  function rbRankMsg(msg, kind = '') { const el = $('rbRankMsg'); el.textContent = msg; el.className = 'rankMsg ' + kind; }
+  async function rbRankSubmit() {
+    if (rbRankBusy || !isRebirth(state)) return;
+    const v = validateNickname($('rbRankName').value);
+    if (!v.ok) { rbRankMsg(v.reason, 'bad'); $('rbRankName').focus(); return; }
+    $('rbRankName').value = v.value;
+    const rec = rbRankRecord(state, v.value);
+    if (!rbRankIsBetter(rec, state.rb.rankStage, state.rb.rankRebirths)) { rbRankMsg('이미 등록한 기록이에요 — 더 높이 올라가면 다시 등록할 수 있어요'); return; }
+    rbRankBusy = true;
+    rbRankMsg('등록하는 중…', 'busy');
+    update();
+    const r = await submitRebirthRanking(rec);
+    rbRankBusy = false;
+    if (!isRebirth(state)) return; // the mode was switched meanwhile
+    if (!r.ok) { rbRankMsg(r.error, r.missing ? '' : 'bad'); update(); return; }
+    state.rb.rankStage = rec.best_stage; state.rb.rankRebirths = rec.rebirths;
+    rbRankMine = rec;
+    save();
+    rbRankMsg(`등록됐어요! 최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회`, 'ok');
+    update();
+  }
+  $('rbRankSubmit').addEventListener('click', rbRankSubmit);
+  $('rbRankName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rbRankSubmit(); } });
+  $('rbRankOpen').addEventListener('click', () => rankOpen('rebirth'));
 
   // ---- canvas banners: one at a time; a held banner (보스 격파!, 시간 초과!)
   // stays up for `hold` seconds before the next one replaces it.
@@ -5645,7 +6423,8 @@ function main_boot() {
 
   // ---- fx mapping (called only from inside the frame)
   function flush() {
-    for (const ev of queue.splice(0)) {
+    const evs = queue.splice(0), demon = evs.some((e) => e.type === 'demon');
+    for (const ev of evs) {
       switch (ev.type) {
         case 'hit':
           fx.damage(ev.dmg, ev.crit); fx.hitMonster();
@@ -5658,7 +6437,15 @@ function main_boot() {
             fx.jackpot(ev.gold);
             audio.sfx('jackpot');
           }
-          if (ev.isBoss) {
+          if (ev.isBoss && demon) { // 환생모드 stage 50: the 마왕 banner carries the gifts too
+            const gift = [ev.tickets ? `뽑기권 +${ev.tickets}` : '', ev.protect ? `방지권 +${ev.protect}` : ''].filter(Boolean).join(' · ');
+            const d = evs.find((e) => e.type === 'demon');
+            const bonus = `환생석 +${REBIRTH_DEMON_BONUS + (d.first ? REBIRTH_DEMON_FIRST : 0)} (환생할 때)`;
+            banner(88, '마왕 격파!', { color: '#9af4ff', size: 20, pop: true, rise: 10, life: 2.2 }, 1.6,
+              { text: gift ? `${bonus} · ${gift}` : bonus, color: '#bff4ff', size: 13, pop: true, dy: 4 });
+            fx.flash(1, '#bff8ff'); fx.shake(0.8);
+            if (ev.tickets) setTimeout(() => audio.sfx('ticket'), 450);
+          } else if (ev.isBoss) {
             const gift = [ev.tickets ? `뽑기권 +${ev.tickets}` : '', ev.protect ? `방지권 +${ev.protect}` : ''].filter(Boolean).join(' · ');
             const sub = gift ? { text: gift, color: '#ff9ad0', size: 15, pop: true, dy: 4 } : null;
             banner(92, '보스 격파!', { color: '#ffe84a', size: 18, pop: true, rise: 10, life: 1.6 }, 1.0, sub);
@@ -5666,7 +6453,8 @@ function main_boot() {
           }
           break;
         case 'stage':
-          banner(70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4 });
+          banner(70, `스테이지 ${ev.stage}`, { color: '#ffe6c0', size: 14, pop: true, rise: 8, life: 1.4 },
+            0, ev.stage % 50 === 1 && rbLapLook(ev.stage) ? { text: `${rbLapLook(ev.stage).name} 땅에 들어섰다`, color: rbLapLook(ev.stage).tint } : null);
           audio.sfx('stage');
           break;
         case 'bossFail':
@@ -5677,6 +6465,10 @@ function main_boot() {
           break;
         case 'retreat':
           banner(92, '후퇴…', { color: '#9ab0d0', size: 14, rise: 10, life: 1.2 });
+          break;
+        case 'demon':
+          audio.sfx('ending');
+          setMsg('마왕 격파! 51스테이지부터 끝없는 스테이지가 이어져요', 'c-cyan', `환생 탭에서 언제든 환생할 수 있어요 (환생석 +${REBIRTH_DEMON_BONUS + (ev.first ? REBIRTH_DEMON_FIRST : 0)} 보너스)`);
           break;
         case 'ending':
           audio.sfx('ending');
@@ -5746,6 +6538,9 @@ function main_boot() {
     rarityTag($('eqRarity'), eq);
     html($('eqTraits'), eq ? ui_traitChips(eq.id) : '<span class="trait" style="--tc:var(--dim)">무기를 뽑으면 강화할 수 있어요</span>');
     show($('bareNote'), !eq);
+    // nothing equipped: pick from the 보관함 if it has weapons (no auto-equip), else pull one
+    text($('bareText'), s.inv.length ? '장착한 무기가 없어요 — 보관함에서 무기를 장착하세요' : '맨손이에요 — 뽑기권을 사서 무기를 뽑으세요');
+    text($('goGacha'), s.inv.length ? '보관함 ▶' : '뽑기 ▶');
     text($('best'), '+' + s.bestLv);
     text($('atk'), formatNum(clickDamage(s)));
     const lv = eq ? eq.lv : 0, atMax = lv >= MAX_LV, none = !eq || atMax;
@@ -5891,13 +6686,14 @@ function main_boot() {
     const bg = $('badge_gacha');
     text(bg, s.tickets > 0 ? String(s.tickets) : '');
     show(bg, s.tickets > 0 && tab !== 'gacha');
-    cls($('tab_gacha'), 'glow', tab !== 'gacha' && !eq && (s.tickets > 0 || s.gold >= c1));
+    cls($('tab_gacha'), 'glow', tab !== 'gacha' && !eq && !s.inv.length && (s.tickets > 0 || s.gold >= c1));
+    cls($('tab_inv'), 'glow', tab !== 'inv' && !eq && s.inv.length > 0);
     const strongerInInv = s.inv.some((it) => it.uid !== s.equip && weaponPower(it) > eqPower);
     const bi = $('badge_inv');
-    const invBadge = tab === 'inv' ? '' : newUids.size ? 'NEW' : free <= 0 ? '가득' : strongerInInv ? '▲' : '';
+    const invBadge = tab === 'inv' ? '' : !eq && s.inv.length ? '장착' : newUids.size ? 'NEW' : free <= 0 ? '가득' : strongerInInv ? '▲' : '';
     text(bi, invBadge);
     show(bi, !!invBadge);
-    cls(bi, 'warn', invBadge === '가득');
+    cls(bi, 'warn', invBadge === '가득' || invBadge === '장착');
     cls(bi, 'new', invBadge === 'NEW' || invBadge === '▲');
     const shopReady = SHOP.some((it) => !(it.id === 'protect' ? s.protect >= it.max : s.shopLv[it.id] >= it.max) && s.shards >= it.cost(s.shopLv[it.id]))
       || GOLD_SHOP.some((it) => s.goldShop[it.id] < goldShopMaxLv(it.id) && s.gold >= goldShopCost(it.id, s.goldShop[it.id]));
@@ -5910,6 +6706,9 @@ function main_boot() {
     const boss = !!(s.monster && s.monster.isBoss);
     const ready = bossReady(s);
     text($('stageLabel'), `스테이지 ${s.stage}`);
+    const lap = rbLapLook(s.stage);
+    put($('stageLabel'), ':title', lap ? lap.name : '', (v) => { $('stageLabel').title = v ? `${v} 땅 (끝없는 스테이지)` : ''; });
+    css($('stageLabel'), 'color', lap ? lap.tint : '');
     const rec = recommendedStage(s);
     // too strong: a normal monster here needs more than 10 clicks and a lower stage is recommended
     const tooHard = !boss && !s.cleared && rec < s.stage && hitsToKill(s, s.stage) > 10;
@@ -5944,6 +6743,44 @@ function main_boot() {
     text($('autoCost'), formatNum(ac) + 'G');
     text($('autoBtn').querySelector('.t'), s.autoLv ? '업그레이드' : '구매');
     dis($('autoBtn'), s.gold < ac || s.cleared);
+
+    // ---- 환생모드: header row, 환생 tab
+    if (isRebirth(s)) {
+      const rb = s.rb, best = Math.max(rb.bestStage, s.maxStage), can = canRebirth(s), g = rebirthGain(s);
+      text($('rbStones'), formatNum(rb.stones));
+      text($('rbCount'), formatNum(rb.count));
+      text($('rbBest'), String(best));
+      text($('rbLife'), String(s.maxStage));
+      text($('rbBest2'), String(best));
+      text($('rbGain'), can ? '+' + formatNum(g.total) : '—');
+      text($('rbStones2'), formatNum(rb.stones));
+      const rbb = $('rebirthBtn');
+      dis(rbb, !can || busy);
+      cls(rbb, 'ready', can);
+      text(rbb, can ? `환생하기 (환생석 +${formatNum(g.total)})` : `스테이지 ${REBIRTH_FROM}부터 환생`);
+      html($('rbHint'), can
+        ? `한 스테이지 더 가면 <b>+${formatNum(rebirthStonesAt(s.maxStage + 1) - g.base + (s.maxStage === REBIRTH_FROM ? REBIRTH_DEMON_BONUS + (rb.demonPaid ? 0 : REBIRTH_DEMON_FIRST) : 0))}</b> 더 · 깊이 갈수록 환생석이 크게 늘어요`
+        : `이번 삶 최고 <b>${s.maxStage}</b> · 스테이지 ${REBIRTH_FROM}의 마왕 앞에 서면 환생할 수 있어요`);
+      for (const item of REBIRTH_SHOP) {
+        const e = rbShopEls[item.id], n = rb.shop[item.id], c = rbCost(item.id, n);
+        text(e.lv, `Lv ${formatNum(n)}`);
+        let k = n + 1; // the next level that changes the effect (축복 adds a ticket every 2 levels)
+        while (rbEffect(item.id, k) === rbEffect(item.id, n) && k < n + 10) k++;
+        html(e.eff, `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${k > n + 1 ? `Lv ${k}: ` : ''}${ui_esc(rebirthShopLine(item.id, k, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
+        text(e.cost, formatNum(c));
+        dis(e.btn, rb.stones < c);
+      }
+      const rec = rbRankRecord(s, 'x');
+      text($('rbRankMine'), `최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회 · 도감 ${rec.codex}/42`);
+      dis($('rbRankSubmit'), rbRankBusy || !rbRankIsBetter(rec, rb.rankStage, rb.rankRebirths));
+      dis($('rbRankName'), rbRankBusy);
+      if (!rbRankBusy && !$('rbRankMsg').textContent) rbRankMsg(rb.rankStage ? `등록한 기록: 스테이지 ${rb.rankStage} · 환생 ${rb.rankRebirths}회` : '닉네임을 적고 언제든 기록을 올리세요');
+      const shopBuy = REBIRTH_SHOP.some((it) => rb.stones >= rbCost(it.id, rb.shop[it.id]));
+      const br = $('badge_rebirth');
+      text(br, can ? '!' : shopBuy ? '+' : '');
+      show(br, (can || shopBuy) && tab !== 'rebirth');
+      cls(br, 'new', true);
+    }
 
     // ---- shop: gold upgrades
     for (const item of GOLD_SHOP) {
@@ -5997,7 +6834,7 @@ function main_boot() {
     const t = performance.now() / 1000;
     const dt = last == null ? 0 : t - last;
     last = t;
-    push(tick(state, dt, rng));
+    if (!choosing) push(tick(state, dt, rng)); // nothing runs behind the mode-select screen
     if (!drawn) { renderer.draw(state, t); drawn = true; } // gives the renderer a time base before any fx
     const boss = !!(state.monster && state.monster.isBoss);
     if (boss && !wasBoss) {
@@ -6031,6 +6868,27 @@ function main_boot() {
     reset,
     setTab,
     showEnding,
+    get mode() { return choosing ? null : modeOfState(); },
+    get attackClicks() { return attackClicks; },
+    switchMode,
+    showModeSelect,
+    // Test hook (smoke only): jump to stage n (reached), ready for its boss on a boss stage.
+    jumpStage(n) {
+      if (state.monster && state.monster.isBoss) return false;
+      state.stage = n; state.maxStage = Math.max(state.maxStage, n); state.kills = n % 10 === 0 ? KILLS_PER_STAGE : 0; state.monster = null;
+      if (isRebirth(state)) state.rb.bestStage = Math.max(state.rb.bestStage, n);
+      update();
+      return true;
+    },
+    // Test hook (smoke only): finish the current monster through the real kill logic (no DOM clicks).
+    killMonster() {
+      if (state.cleared) return null;
+      if (!state.monster) spawnMonster(state);
+      state.monster.hp = Math.min(state.monster.hp, 1e-9);
+      const r = click(state, () => 0.99);
+      push(r.events, 'click');
+      return r.events.map((e) => e.type);
+    },
     fx, // for the smoke test (banner and gacha checks)
     // Test hook (smoke test only): kill the current normal monster with a forced
     // 행운의 주머니 jackpot (through the real kill logic), so the fx can be checked.
@@ -6063,10 +6921,12 @@ function main_boot() {
     },
   };
 
-  setTab(!equipped(state) && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
+  applyMode();
+  setTab(!equipped(state) && !state.inv.length && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
   update();
-  if (state.cleared) showEnding();
-  if (location.hash === '#ranking') rankOpen(); // landing page: 게임에서 전체 랭킹 보기
+  if (choosing) showModeSelect(false);
+  else if (state.cleared) showEnding();
+  if (location.hash === '#ranking') rankOpen('speedrun'); // landing page: 게임에서 전체 랭킹 보기
   if (document.visibilityState !== 'hidden') start();
 }
 

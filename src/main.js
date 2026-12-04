@@ -283,7 +283,7 @@ function main_boot() {
     note('gachaMsg', head + (stronger ? ' · 보관함에서 장착하세요 ▲' : ''), R.color, 6000);
     if (run.first) {
       setTab('enhance');
-      setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 사냥해 골드를 모으고 강화하세요');
+      setMsg(`첫 무기 ${w.name} 장착!`, 'c-ok', '몬스터를 클릭하거나 스페이스바로 사냥해 골드를 모으고 강화하세요');
     }
   }
   function skipGacha() {
@@ -379,24 +379,46 @@ function main_boot() {
 
   // ---- input
   const clickTimes = []; // accepted attack clicks (ms), see uiClickGate
-  let clickHintAt = -Infinity;
+  let clickHintAt = -Infinity, attackClicks = 0; // attackClicks: accepted, for the smoke test
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     if (fx.gachaShown()) { e.preventDefault(); skipGacha(); return; } // click skips / closes the opening
     if (gachaPending || state.cleared || choosing) return;
     if (!renderer.monsterHitTest(e.clientX, e.clientY)) return;
     e.preventDefault();
-    if (!e.isTrusted) return; // script-made clicks never attack
+    attackInput(e);
+  });
+  // One attack from a mouse click or the Space key: trusted events only, and both share
+  // the anti-autoclicker budget (UI_CLICK_MAX per second in all).
+  function attackInput(e) {
+    if (!e.isTrusted) return false; // script-made events never attack
     const now = performance.now();
-    if (!uiClickGate(clickTimes, now)) { // anti-autoclicker: 10 attack clicks per second at most
+    if (!uiClickGate(clickTimes, now)) {
       if (uiClickHintDue(clickHintAt, now)) {
         clickHintAt = now;
-        fx.floatText(MONSTER_POS.x, 52, '클릭이 너무 빨라요 (초당 10회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
+        fx.floatText(MONSTER_POS.x, 250, '클릭이 너무 빨라요 (초당 10회까지)', { color: '#ffb0a0', size: 11, rise: 6, life: 1.4, slot: 'clickHint', z: 2 });
       }
-      return;
+      return false;
     }
+    attackClicks++;
     push(click(state, rng).events, 'click');
+    return true;
+  }
+  // Space attacks like a click: not while typing, not under an overlay (its buttons keep Space),
+  // never on key repeat (holding Space is one attack). During a gacha reveal it skips it.
+  const isSpace = (e) => e.code === 'Space' || e.key === ' ';
+  const typing = (t) => !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+  const overlayOpen = () => ['modeSelect', 'rankModal', 'rbConfirm', 'ending'].some((id) => $(id).classList.contains('show'))
+    || $('settingsMenu').classList.contains('open');
+  document.addEventListener('keydown', (e) => {
+    if (!isSpace(e) || typing(e.target) || overlayOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); // no page scroll, no button activation
+    if (e.repeat || !e.isTrusted) return;
+    if (fx.gachaShown()) { skipGacha(); return; }
+    if (gachaPending || state.cleared || choosing) return;
+    attackInput(e);
   });
+  document.addEventListener('keyup', (e) => { if (isSpace(e) && !typing(e.target) && !overlayOpen()) e.preventDefault(); });
   canvas.addEventListener('pointermove', (e) => {
     const hit = fx.gachaShown() || (!state.cleared && renderer.monsterHitTest(e.clientX, e.clientY));
     canvas.style.cursor = hit ? 'pointer' : 'default';
@@ -656,7 +678,7 @@ function main_boot() {
     state = newState(modeOfState());
     resetTransient();
     save();
-    setMsg('맨손으로 다시 시작!', 'c-dim');
+    setMsg('맨손으로 다시 시작!', 'c-dim', '몬스터를 클릭하거나 스페이스바로 공격해요');
     setTab('gacha');
     update();
   }
@@ -680,7 +702,7 @@ function main_boot() {
       return s.rb && (s.rb.count || s.playTime > 0) ? `이어하기 · 환생 ${s.rb.count}회 · 최고 스테이지 ${best}` : '새로 시작';
     }
     if (s.cleared) return `클리어! · ${ui_time(s.playTime)}`;
-    return s.playTime > 0 || s.stats.pulls > 0 ? `이어하기 · 스테이지 ${s.stage} · ${ui_time(s.playTime)}` : '새로 시작';
+    return s.playTime > 0 || s.stats.pulls > 0 || s.maxStage > 1 ? `이어하기 · 스테이지 ${s.stage} · ${ui_time(s.playTime)}` : '새로 시작';
   }
   function showModeSelect(canClose) {
     toggleMenu(false);
@@ -704,7 +726,7 @@ function main_boot() {
     applyMode();
     tab = '';
     setTab(!equipped(state) && !state.inv.length && (state.tickets > 0 || state.stats.pulls === 0) ? 'gacha' : 'enhance');
-    setMsg(m === 'rebirth' ? '환생모드! 50스테이지부터 환생할 수 있어요' : '스피드런 모드! 마왕을 가장 빠르게 쓰러뜨리세요', 'c-dim');
+    setMsg(m === 'rebirth' ? '환생모드! 50스테이지부터 환생할 수 있어요' : '스피드런 모드! 마왕을 가장 빠르게 쓰러뜨리세요', 'c-dim', '몬스터를 클릭하거나 스페이스바로 공격해요');
     save();
     update();
     if (state.cleared) showEnding();
@@ -1167,7 +1189,9 @@ function main_boot() {
       for (const item of REBIRTH_SHOP) {
         const e = rbShopEls[item.id], n = rb.shop[item.id], c = rbCost(item.id, n);
         text(e.lv, `Lv ${formatNum(n)}`);
-        html(e.eff, `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${ui_esc(rebirthShopLine(item.id, n + 1, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
+        let k = n + 1; // the next level that changes the effect (축복 adds a ticket every 2 levels)
+        while (rbEffect(item.id, k) === rbEffect(item.id, n) && k < n + 10) k++;
+        html(e.eff, `${ui_esc(rebirthShopLine(item.id, n, formatNum))} → <b>${k > n + 1 ? `Lv ${k}: ` : ''}${ui_esc(rebirthShopLine(item.id, k, formatNum).replace(/^[^+0-9]*/, ''))}</b>`);
         text(e.cost, formatNum(c));
         dis(e.btn, rb.stones < c);
       }
@@ -1270,6 +1294,7 @@ function main_boot() {
     setTab,
     showEnding,
     get mode() { return choosing ? null : modeOfState(); },
+    get attackClicks() { return attackClicks; },
     switchMode,
     showModeSelect,
     // Test hook (smoke only): jump to stage n (reached), ready for its boss on a boss stage.
