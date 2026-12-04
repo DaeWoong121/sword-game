@@ -58,10 +58,10 @@ import { makeRng } from '../src/rng.js';
 import { newState, curLv, equipped, weaponPower, traitTotal, tryEnhance, click, tick, buyAuto, buyShop, retreat, buyGoldShop, codexProgress, codexBonus,
   setStage, clickDamage, autoDps, hitsToKill, recommendedStage, bossReady, challengeBoss } from '../src/logic.js';
 import { pull, pullCount, buyTickets, ticketCost, sell, equip } from '../src/gacha.js';
-import { GOLD_SHOP, goldShopCost, goldShopMaxLv, enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, INV_MAX, weaponById, weaponTrait, RARITIES, swordAtk,
+import { GOLD_SHOP, goldShopCost, goldShopMaxLv, enhanceCost, autoCost, autoRate, SHOP, MAX_LV, BOSS_TIME, weaponById, weaponTrait, RARITIES, swordAtk,
   CRIT_CHANCE, CRIT_MULT, ticketPrice } from '../src/balance.js';
 import { formatNum } from '../src/format.js';
-import { maxLvOf } from '../src/mode.js';
+import { maxLvOf, invMax, modeCrit, modeCritMult } from '../src/mode.js';
 
 const SEEDS = Number(process.env.SIM_SEEDS) || 200;
 const OFFSET = Number(process.env.SIM_OFFSET) || 0;
@@ -87,7 +87,7 @@ let CPS_NOW = 3; // click rate of the run in progress (the score depends on it)
 // Level-free part of a weapon's score in state s (see policy header); boss: vs bosses.
 const factor = (s, it, boss = false) => {
   const t = (k) => weaponTrait(it.id, k);
-  const crit = 1 + (CRIT_MULT - 1) * (CRIT_CHANCE + t('crit'));
+  const crit = 1 + (CRIT_MULT * modeCritMult(s) - 1) * Math.min(1, CRIT_CHANCE + t('crit') + modeCrit(s)); // 환생 상점 crit items: 0 / x1 in the speedrun
   const speed = CPS_NOW + autoRate(s.autoLv) * (1 + t('rapid'));
   return weaponPower({ id: it.id, lv: 0 }) / swordAtk(0) * crit * speed * (boss ? 1 + t('boss') : 1 + 0.5 * t('gold'));
 };
@@ -134,7 +134,7 @@ function sellDown(s, p, keep) {
 }
 
 function doPull(s, rng, p, n, t) {
-  if (INV_MAX - s.inv.length < pullCount(n)) sellDown(s, p, INV_MAX - pullCount(n));
+  if (invMax(s) - s.inv.length < pullCount(n)) sellDown(s, p, invMax(s) - pullCount(n));
   const sold0 = p.sold;
   const r = pull(s, n, rng);
   if (!r.ok) return false;
@@ -242,7 +242,7 @@ export function runSeed(seed, CPS, opts = {}) {
   const rng = makeRng(seed);
   const s = opts.state || newState();
   const p = { relocate: false, moves: 0, destroyLvs: [], destroyZone: [0, 0, 0, 0, 0], bossTries: 0, bossFights: 0, bossSwaps: 0, reEquip: false, farmUid: null,
-    singles: 0, tens: 0, protShop: 0, protMile: 0, protSet: 0, protBoss: 0, sets: [], busyUntil: 0, snap: [], incAt: {}, priceAt: {}, priceT: [], gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
+    singles: 0, tens: 0, protShop: 0, protMile: 0, protSet: 0, protBoss: 0, sets: [], busyUntil: 0, snap: [], incAt: {}, priceAt: {}, priceT: [], gsBuys: 0, gsBy: { hand: 0, pouch: 0, merchant: 0, charm: 0 }, tpMin: [], logM: 0, pulls30: 0, pulls60: 0, purse: 0, killGold: 0, bossTk: 0, ticketGold: 0, pulls: 0, sold: 0, soldGold: 0, rebuilds: 0, bare: 0, bossHp: {} };
   const reach = {};
   let nextClick = 0, nextAct = 0, maxHit = 0;
   const bigAt = {};
@@ -394,7 +394,7 @@ function summary([cps, seeds]) {
     });
     return `${name.replace('stage ', '→')} med ${fmt(q(g, 0.5))} p90 ${fmt(q(g, 0.9))}`;
   }).join(' | '));
-  out.push(`gold shop purchases per run: median ${q(res.map((r) => r.gsBuys), 0.5)}, p10 ${q(res.map((r) => r.gsBuys), 0.1)}, p90 ${q(res.map((r) => r.gsBuys), 0.9)}; levels at the end median 황금 손길 ${q(res.map((r) => r.gsBy.hand), 0.5)}, 행운의 주머니 ${q(res.map((r) => r.gsBy.pouch), 0.5)}, 상인의 인맥 ${q(res.map((r) => r.gsBy.merchant), 0.5)}`);
+  out.push(`gold shop purchases per run: median ${q(res.map((r) => r.gsBuys), 0.5)}, p10 ${q(res.map((r) => r.gsBuys), 0.1)}, p90 ${q(res.map((r) => r.gsBuys), 0.9)}; levels at the end median 황금 손길 ${q(res.map((r) => r.gsBy.hand), 0.5)}, 행운의 주머니 ${q(res.map((r) => r.gsBy.pouch), 0.5)}, 상인의 인맥 ${q(res.map((r) => r.gsBy.merchant), 0.5)}, 미스틱 부적 ${q(res.map((r) => r.gsBy.charm), 0.5)} (bought in ${res.filter((r) => r.gsBy.charm > 0).length}/${seeds} runs)`);
   out.push(`avg boss timeouts per run: ${avg(res.map((r) => r.bossFails)).toFixed(1)}`);
   const eok = defd(res.map((r) => r.bigAt.eok)).map((x) => x / 60), jo = res.filter((r) => r.done && r.bigAt.jo !== undefined);
   out.push(`max hit median ${formatNum(q(res.map((r) => r.maxHit), 0.5))}; first ≥1억 at median ${fmt(q(eok, 0.5))} min (n=${eok.length}); ≥1조 at median ${fmt(q(jo.map((r) => r.bigAt.jo / 60), 0.5))} min (${jo.length}/${done.length} finished seeds before the ending)`);

@@ -4,7 +4,7 @@ import { MAX_LV, enhanceOdds, enhanceCost, shardsOnDestroy,
   RARITIES, BARE_ATK, weaponById, weaponTrait, bossTickets,
   JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv, goldShopItem,
   WEAPONS, BOSS_PROTECT, CODEX_FIND_ATK, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, CODEX_SET } from './balance.js';
-import { isRebirth, stageCap, rbNew, REBIRTH_FROM, modeAtkMult, modeGoldMult, modeAutoMult, modeLuck, maxLvOf, codexMilestonesFor } from './mode.js';
+import { isRebirth, stageCap, rbNew, REBIRTH_FROM, modeAtkMult, modeGoldMult, modeAutoMult, modeLuck, modeCrit, modeCritMult, maxLvOf, codexMilestonesFor } from './mode.js';
 
 // mode: 'speedrun' (default; the original game) or 'rebirth' (adds state.rb, see mode.js).
 export function newState(mode = 'speedrun') {
@@ -14,7 +14,7 @@ export function newState(mode = 'speedrun') {
     bestLv: 0, protect: 0, useProtect: true,
     perm: { atk: 0, gold: 0, luck: 0 },
     shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
-    goldShop: { hand: 0, pouch: 0, merchant: 0 },
+    goldShop: { hand: 0, pouch: 0, merchant: 0, charm: 0 },
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
     autoAdvance: true, playTime: 0,
     // bestRarity: highest rarity rank (0 common .. 6 mythic) ever pulled or held, -1 = none yet
@@ -254,10 +254,14 @@ function kill(state, events, rng) {
   return gold;
 }
 
+// Crit chance (base + crit trait + 급소 간파, at most 1) and crit damage multiplier (x3 x 치명 일격).
+export function critChance(state) { return Math.min(1, CRIT_CHANCE + traitTotal(state, 'crit') + modeCrit(state)); }
+export function critMult(state) { return CRIT_MULT * modeCritMult(state); }
+
 function attack(state, base, rng, events) {
   if (!state.monster) spawnMonster(state);
-  const crit = rng() < CRIT_CHANCE + traitTotal(state, 'crit');
-  const dmg = base * (crit ? CRIT_MULT : 1) * (state.monster.isBoss ? 1 + traitTotal(state, 'boss') : 1);
+  const crit = rng() < critChance(state);
+  const dmg = base * (crit ? critMult(state) : 1) * (state.monster.isBoss ? 1 + traitTotal(state, 'boss') : 1);
   state.monster.hp -= dmg;
   events.push({ type: 'hit', dmg, crit });
   let killed = false, gold = 0;
@@ -371,7 +375,7 @@ export function buyGoldShop(state, id) {
   const cost = goldShopCost(id, lv);
   if (!(state.gold >= cost)) return false;
   state.gold -= cost;
-  state.goldShop = Object.assign({ hand: 0, pouch: 0, merchant: 0 }, state.goldShop);
+  state.goldShop = Object.assign({ hand: 0, pouch: 0, merchant: 0, charm: 0 }, state.goldShop);
   state.goldShop[id] = lv + 1;
   return true;
 }

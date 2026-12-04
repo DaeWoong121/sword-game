@@ -28,6 +28,16 @@ ticket first (up to the 5-ticket holding cap); the 도감 needs no action (its a
   policy is far below that; the 10 clicks/s run below is the new effective maximum.
 - 환생모드 has its own sim (sim/rebirth.mjs, section at the end).
 
+## Update 2026-12-04: shop additions (환생 상점 보관함 확장 / 급소 간파 / 치명 일격, 골드 강화 미스틱 부적)
+- 골드 강화 (both modes) gets 미스틱 부적: +0.005%p mythic rate per level, taken from the common rate, at most
+  13 levels so the mythic rate never exceeds 0.1% (0.035% + 13 x 0.005%p = 0.1%). Cost 1조 x 4^lv (the 13th
+  level: ~1678경). The sim's gold-shop rule may buy it like any other level (cheapest level costing <= 60 s of
+  income), but in the speedrun it is never affordable that way (0 runs at 2, 3, 5 and 10 clicks/s), so every
+  speedrun number below is unchanged. In 환생모드 the deep endless stages pay for a few levels (life-end median 1,
+  max 5 of 13).
+- 환생 상점 (rebirth only): 급소 간파 crit +0.1%p/level (4 x 1.12^lv; crit chance capped at 100%), 치명 일격 crit
+  damage x(1 + 2%/level) on the base x3 (4 x 1.12^lv), 보관함 확장 +1 slot/level up to +80 (100 slots; 3 x 1.07^lv).
+
 ## Criteria (3 clicks/s unless noted; [before the no-auto-equip rule])
 - ending median 82-98 -> 86.0 [87.5] ✓ · p10 >= 60 -> 59.9 [61.4] (0.1 under, random stream only) · p90 <= 135 -> 114.3 [112.2] ✓ · unfinished 0 ✓
 - 2 clicks/s median <= 125 -> 100.5 [101.3] ✓ · 5 clicks/s median >= 60 -> 62.2 [60.7] ✓ (both 0 unfinished)
@@ -81,12 +91,12 @@ zone times per seed (boss to boss, min): Z1 (1-10) med 8.5 p90 14.9 | Z2 (11-20)
   longest zone: median 20.7, p90 33.3 min; per seed, the longest zone median 26.8 min
   of which at the boss stage (reach 10k -> beat its boss), med/p90: 10: 5.8/12.0, 20: 0.5/12.2, 30: 0.5/11.0, 40: 0.5/11.5, 50: 0.9/7.0
 milestone gaps per seed (min): →10 med 2.7 p90 2.9 | →20 med 19.3 p90 34.5 | →30 med 18.6 p90 29.8 | →40 med 19.7 p90 31.3 | →50 med 18.5 p90 37.3 | ending med 0.9 p90 7.0
-gold shop purchases per run: median 65, p10 64, p90 68; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10
+gold shop purchases per run: median 65, p10 64, p90 68; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10, 미스틱 부적 0 (bought in 0/200 runs)
 avg boss timeouts per run: 0.0
 max hit median 1.5조; first ≥1억 at median 32.8 min (n=200); ≥1조 at median 82.4 min (200/200 finished seeds before the ending)
 final autoLv median 42; perm atk median +250%, luck median +3%p; stage moves avg 561.5
 
-(sim took 73.3 s)
+(sim took 78.3 s)
 
 ## 2 clicks/s — 100 seeds, cap 300 min
 
@@ -124,12 +134,12 @@ zone times per seed (boss to boss, min): Z1 (1-10) med 13.8 p90 17.7 | Z2 (11-20
   longest zone: median 23.0, p90 36.9 min; per seed, the longest zone median 31.1 min
   of which at the boss stage (reach 10k -> beat its boss), med/p90: 10: 10.9/14.5, 20: 5.1/14.8, 30: 1.0/13.1, 40: 3.1/13.8, 50: 2.2/11.2
 milestone gaps per seed (min): →10 med 3.4 p90 3.7 | →20 med 24.5 p90 38.5 | →30 med 24.0 p90 33.0 | →40 med 21.2 p90 35.5 | →50 med 22.1 p90 37.9 | ending med 2.2 p90 11.2
-gold shop purchases per run: median 65, p10 64, p90 68; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10
+gold shop purchases per run: median 65, p10 64, p90 68; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10, 미스틱 부적 0 (bought in 0/100 runs)
 avg boss timeouts per run: 0.0
 max hit median 1.6조; first ≥1억 at median 41.9 min (n=100); ≥1조 at median 95.8 min (100/100 finished seeds before the ending)
 final autoLv median 42; perm atk median +250%, luck median +3%p; stage moves avg 571.8
 
-(sim took 43.2 s)
+(sim took 48.7 s)
 
 ## 5 clicks/s — 100 seeds, cap 300 min
 
@@ -167,12 +177,12 @@ zone times per seed (boss to boss, min): Z1 (1-10) med 2.9 p90 4.8 | Z2 (11-20) 
   longest zone: median 16.4, p90 27.3 min; per seed, the longest zone median 21.9 min
   of which at the boss stage (reach 10k -> beat its boss), med/p90: 10: 1.5/3.4, 20: 0.4/1.3, 30: 0.4/7.6, 40: 0.4/7.1, 50: 0.4/5.8
 milestone gaps per seed (min): →10 med 1.4 p90 1.5 | →20 med 11.4 p90 20.3 | →30 med 13.8 p90 22.0 | →40 med 16.0 p90 25.2 | →50 med 16.3 p90 28.1 | ending med 0.4 p90 5.8
-gold shop purchases per run: median 65, p10 64, p90 68; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10
+gold shop purchases per run: median 65, p10 64, p90 68; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10, 미스틱 부적 0 (bought in 0/100 runs)
 avg boss timeouts per run: 0.0
 max hit median 1.3조; first ≥1억 at median 18.0 min (n=100); ≥1조 at median 61.6 min (100/100 finished seeds before the ending)
 final autoLv median 42; perm atk median +225%, luck median +2%p; stage moves avg 570.1
 
-(sim took 24.1 s)
+(sim took 27.4 s)
 
 ## 10 clicks/s — 200 seeds, cap 300 min
 
@@ -210,19 +220,20 @@ zone times per seed (boss to boss, min): Z1 (1-10) med 1.0 p90 1.1 | Z2 (11-20) 
   longest zone: median 10.0, p90 18.7 min; per seed, the longest zone median 14.4 min
   of which at the boss stage (reach 10k -> beat its boss), med/p90: 10: 0.3/0.4, 20: 0.2/0.4, 30: 0.3/5.0, 40: 0.3/5.5, 50: 0.3/3.2
 milestone gaps per seed (min): →10 med 0.7 p90 0.8 | →20 med 6.8 p90 13.5 | →30 med 8.4 p90 14.8 | →40 med 9.7 p90 17.9 | →50 med 10.8 p90 18.3 | ending med 0.3 p90 3.2
-gold shop purchases per run: median 65, p10 64, p90 67; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10
+gold shop purchases per run: median 65, p10 64, p90 67; levels at the end median 황금 손길 42, 행운의 주머니 13, 상인의 인맥 10, 미스틱 부적 0 (bought in 0/200 runs)
 avg boss timeouts per run: 0.0
 max hit median 1.3조; first ≥1억 at median 10.9 min (n=200); ≥1조 at median 40.5 min (200/200 finished seeds before the ending)
 final autoLv median 42; perm atk median +225%, luck median +2%p; stage moves avg 541.8
 
-(sim took 33.1 s)
+(sim took 37.1 s)
 ```
 
 ## 환생모드 (rebirth) sim — `node sim/rebirth.mjs` (also run by `npm run sim`)
 
 Each seed plays 8 lives at 3 clicks/s with the speedrun policy inside a life (runSeed). Before each life every
 환생석 is spent in the 환생 상점 on the item with the lowest cost / weight (단련 1, 상인의 피 1, 질풍 0.6,
-장인의 손 0.5, 유산 0.6, 축복 0.35, 계승 0.6; 장인의 손 is skipped once at its full effect). 환생 rule: from stage
+장인의 손 0.5, 유산 0.6, 축복 0.35, 계승 0.6, 급소 간파 0.05, 치명 일격 0.25, 보관함 확장 0.05 (the sim's player
+sells down to 14 weapons, so extra slots do not help it); 장인의 손 and 보관함 확장 are skipped once at their cap). 환생 rule: from stage
 50 on the player keeps going while the best stage still rises and does the 환생 when it has not risen for
 5 minutes (progress below 0.2 stages per minute); a life is capped at 240 min.
 Past +30 (환생모드 only, 25% success / 25% down / 50% destroy) the policy enhances only with a 파괴 방지권 in
@@ -242,18 +253,19 @@ gold +5%, auto +3%, success +0.2%p (full effect at 36.5%p = lv 183), start gold 
 
 | life | time to 50 (min) med [p10-p90] | max stage med [p10-p90] | 환생석 med | life length (min) med | total time (min) med | codex med |
 |---|---|---|---|---|---|---|
-| 1 | 82.5 [58.8-107.3] | 60 [50-88] | 66 | 99.5 | 99.5 | 22 |
-| 2 | 50.1 [32.3-71.8] | 58 [50-86] | 59 | 66.7 | 161.8 | 26 |
-| 3 | 37.0 [26.6-62.4] | 65 [50-90] | 66 | 47.5 | 214.0 | 28 |
-| 4 | 30.9 [18.5-51.8] | 75 [54-98] | 123 | 43.7 | 259.2 | 30 |
-| 5 | 24.6 [17.2-36.3] | 82 [57-108] | 186 | 39.3 | 302.0 | 31 |
-| 6 | 22.7 [10.7-31.3] | 83 [53-102] | 197 | 34.7 | 331.0 | 33 |
-| 7 | 16.5 [11.9-26.5] | 86 [60-99] | 236 | 30.8 | 355.5 | 33 |
-| 8 | 14.0 [9.8-23.7] | 90 [72-112] | 302 | 26.5 | 393.7 | 34 |
+| 1 | 82.5 [58.8-107.3] | 60 [50-83] | 66 | 96.0 | 96.0 | 22 |
+| 2 | 54.8 [29.7-71.8] | 67 [50-83] | 76 | 66.7 | 159.8 | 25 |
+| 3 | 38.7 [24.0-60.9] | 75 [53-99] | 123 | 51.7 | 212.3 | 28 |
+| 4 | 32.2 [19.2-43.1] | 73 [53-95] | 123 | 42.7 | 259.8 | 30 |
+| 5 | 26.8 [16.3-35.7] | 82 [57-100] | 186 | 40.3 | 299.3 | 31 |
+| 6 | 23.0 [12.2-31.9] | 87 [59-103] | 251 | 36.7 | 335.8 | 32 |
+| 7 | 17.6 [9.1-28.6] | 88 [55-102] | 267 | 31.8 | 367.5 | 33 |
+| 8 | 14.2 [8.4-23.9] | 92 [79-103] | 342 | 28.2 | 399.7 | 34 |
 
-환생 상점 levels in the last life (median): 단련 19, 상인의 피 19, 질풍 12, 장인의 손 8, 유산 13, 축복 7, 계승 8
+환생 상점 levels in the last life (median): 단련 18, 상인의 피 18, 질풍 10, 급소 간파 1, 치명 일격 6, 장인의 손 7, 유산 12, 축복 5, 계승 7, 보관함 확장 2
+골드 강화 미스틱 부적 at the end of a life: median 1, p90 3, max 5 (of 13); last life median 2
 
-Targets: life 1 reaches 50 in 60-95 min -> 82.5 ✓ · time to 50 shrinks every life -> ✓ · life 5 reaches 50 in 15-35 min -> 24.6 ✓ · life 8 max stage >= life 3 + 10 -> 90 vs 65 ✓ · total time of 8 lives -> 393.7 min
+Targets: life 1 reaches 50 in 60-95 min -> 82.5 ✓ · time to 50 shrinks every life -> ✓ · life 5 reaches 50 in 15-35 min -> 26.8 ✓ · life 8 max stage >= life 3 + 10 -> 92 vs 75 ✓ · total time of 8 lives -> 399.7 min
 
-(rebirth sim took 48.5 s)
+(rebirth sim took 53.5 s)
 ```

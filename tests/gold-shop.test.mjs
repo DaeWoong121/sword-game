@@ -10,12 +10,13 @@ const arm = (s) => { s.inv = [{ uid: 1, id: 'wood_club', lv: 0 }]; s.equip = 1; 
 // A normal monster that dies on the next click.
 const weak = (s) => { s.monster = { hp: 1e-9, maxHp: 1, isBoss: false, timer: 0 }; return s; };
 
-test('GOLD_SHOP: three items with Korean names, hand has no cap', () => {
-  assert.deepEqual(GOLD_SHOP.map((x) => x.id), ['hand', 'pouch', 'merchant']);
+test('GOLD_SHOP: four items with Korean names, hand has no cap', () => {
+  assert.deepEqual(GOLD_SHOP.map((x) => x.id), ['hand', 'pouch', 'merchant', 'charm']);
   for (const x of GOLD_SHOP) assert.ok(/[가-힣]/.test(x.name) && /[가-힣]/.test(x.desc));
   assert.equal(goldShopMaxLv('hand'), Infinity);
   assert.equal(goldShopMaxLv('pouch'), 15);
   assert.equal(goldShopMaxLv('merchant'), 10);
+  assert.equal(goldShopMaxLv('charm'), 13);
 });
 
 test('goldShopCost grows every level (hand x1.6)', () => {
@@ -99,17 +100,17 @@ test('pulling +0 weapons to sell never pays even at the max merchant discount', 
 });
 
 test('save: goldShop roundtrips; a v2 save without it loads with zeros; bad values are repaired', () => {
-  const s = newState(); s.goldShop = { hand: 7, pouch: 3, merchant: 2 };
+  const s = newState(); s.goldShop = { hand: 7, pouch: 3, merchant: 2, charm: 4 };
   assert.deepEqual(deserialize(serialize(s)).goldShop, s.goldShop);
   const old = JSON.parse(serialize(newState())); delete old.goldShop; old.gold = 777;
   const o = deserialize(JSON.stringify(old));
-  assert.deepEqual(o.goldShop, { hand: 0, pouch: 0, merchant: 0 });
+  assert.deepEqual(o.goldShop, { hand: 0, pouch: 0, merchant: 0, charm: 0 });
   assert.equal(o.gold, 777);
   const bad = JSON.parse(serialize(newState()));
-  bad.goldShop = { hand: 2.7, pouch: 99, merchant: -3 };
-  assert.deepEqual(deserialize(JSON.stringify(bad)).goldShop, { hand: 2, pouch: 15, merchant: 0 });
+  bad.goldShop = { hand: 2.7, pouch: 99, merchant: -3, charm: 99 };
+  assert.deepEqual(deserialize(JSON.stringify(bad)).goldShop, { hand: 2, pouch: 15, merchant: 0, charm: 13 });
   bad.goldShop = 'x';
-  assert.deepEqual(deserialize(JSON.stringify(bad)).goldShop, { hand: 0, pouch: 0, merchant: 0 });
+  assert.deepEqual(deserialize(JSON.stringify(bad)).goldShop, { hand: 0, pouch: 0, merchant: 0, charm: 0 });
   bad.goldShop = { hand: 1e9, pouch: 'a', merchant: null };
   const d = deserialize(JSON.stringify(bad)).goldShop;
   assert.ok(d.hand <= 1000 && Number.isInteger(d.hand)); assert.equal(d.pouch, 0); assert.equal(d.merchant, 0);

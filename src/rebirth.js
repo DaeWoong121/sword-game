@@ -81,7 +81,7 @@ export function doRebirth(state) {
 }
 
 // 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown, too few stones, or
-// 장인의 손 already at its full effect (rbShopMaxed); every other item has no cap.
+// at its cap (rbShopMaxed: 장인의 손 at its full effect, 보관함 확장 at +80); the others have no cap.
 export function buyRebirthShop(state, id) {
   if (!isRebirth(state) || !state.rb || !rbShopItem(id)) return false;
   const lv = state.rb.shop[id] || 0, cost = rbCost(id, lv);
@@ -100,6 +100,9 @@ export function rebirthShopLine(id, lv, fmt = String) {
     case 'train': return `공격력 +${pct(v)}`;
     case 'blood': return `골드 +${pct(v)}`;
     case 'gale': return `자동 공격 +${pct(v)}`;
+    case 'crit': return `치명 확률 +${Math.round(v * 1000) / 10}%p`;
+    case 'critdmg': return `치명 피해 +${pct(v)}`;
+    case 'vault': return `보관함 +${fmt(v)}칸`;
     case 'craft': return `성공 +${Math.round(Math.min(v, RB_CRAFT_USEFUL) * 1000) / 10}%p`; // shown up to its full effect
     case 'legacy': return `시작 골드 ${fmt(v)}`;
     case 'bless': return `시작 뽑기권 +${fmt(v)}장`;

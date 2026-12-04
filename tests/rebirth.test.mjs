@@ -21,7 +21,7 @@ function playedLife() {
     stage: 57, maxStage: 61, kills: 3, bestLv: 24, playTime: 3600, useProtect: false, autoAdvance: false });
   s.perm = { atk: 0.5, gold: 0.4, luck: 0.03 };
   s.shopLv = { protect: 4, atk: 2, gold: 2, luck: 3 };
-  s.goldShop = { hand: 20, pouch: 6, merchant: 4 };
+  s.goldShop = { hand: 20, pouch: 6, merchant: 4, charm: 0 };
   s.stats.enhances = 400; s.stats.pulls = 90;
   s.codex = { flame_sword: { found: true, best: 24 }, iron_sword: { found: true, best: 10 }, rusty_sword: { found: true, best: 3 } };
   s.rb.stones = 7; s.rb.count = 2; s.rb.bestStage = 58; s.rb.demonRun = true; s.rb.totalTime = 500;
@@ -76,7 +76,7 @@ test('doRebirth resets the run, keeps the codex and the rebirth record; the old 
   assert.deepEqual(n.inv, []); assert.equal(n.equip, null); assert.equal(n.monster, null);
   assert.deepEqual(n.perm, fresh.perm); assert.deepEqual(n.shopLv, fresh.shopLv); assert.deepEqual(n.stats, fresh.stats);
   assert.equal(n.gold, 0, 'no 유산: no start gold'); assert.equal(n.tickets, 1, 'no 축복: the free ticket only');
-  assert.deepEqual(n.goldShop, { hand: 0, pouch: 0, merchant: 0 }, 'no 계승: gold shop reset');
+  assert.deepEqual(n.goldShop, { hand: 0, pouch: 0, merchant: 0, charm: 0 }, 'no 계승: gold shop reset');
   // keep list
   assert.deepEqual(n.codex, s.codex); assert.notEqual(n.codex, s.codex, 'codex copied');
   assert.equal(n.rb.count, 3); assert.equal(n.rb.stones, 7 + gain); assert.equal(n.rb.stonesEarned, gain);
@@ -94,7 +94,7 @@ test('new life start: 유산 gold, 축복 tickets, 계승 share of the gold shop
   assert.equal(n.gold, rbEffect('legacy', 4)); assert.equal(n.gold, 300 * 16);
   assert.equal(n.tickets, 1 + 2);
   const keep = 1 - Math.pow(0.97, 10);
-  assert.deepEqual(n.goldShop, { hand: Math.floor(20 * keep), pouch: Math.floor(6 * keep), merchant: Math.floor(4 * keep) });
+  assert.deepEqual(n.goldShop, { hand: Math.floor(20 * keep), pouch: Math.floor(6 * keep), merchant: Math.floor(4 * keep), charm: 0 });
   s.rb.shop.inherit = 100000;
   const m = doRebirth(s);
   for (const g of GOLD_SHOP) assert.ok(m.goldShop[g.id] <= Math.min(goldShopMaxLv(g.id), s.goldShop[g.id]));

@@ -1,6 +1,6 @@
 import { newState } from './logic.js';
-import { stageCap, rbNew, REBIRTH_SHOP_IDS, REBIRTH_MAX_STAGE, MODE_IDS, maxLvOf } from './mode.js';
-import { STAGES, MAX_LV, swordAtk, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, INV_MAX, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv, RARITIES } from './balance.js';
+import { stageCap, rbNew, REBIRTH_SHOP_IDS, REBIRTH_MAX_STAGE, MODE_IDS, maxLvOf, invMax, RB_VAULT_MAX } from './mode.js';
+import { STAGES, MAX_LV, swordAtk, CODEX_MILESTONES, CODEX_MILESTONE_PROTECT, PITY, KILLS_PER_STAGE, weaponById, GOLD_SHOP, goldShopMaxLv, RARITIES } from './balance.js';
 
 // One save per mode: the speedrun keeps the original key (old saves continue there).
 export const SAVE_KEY = 'swordforge.v2';
@@ -63,12 +63,15 @@ export function deserialize(str, mode = 'speedrun') {
   out.pity = clampInt(out.pity, 0, PITY - 1);
   out.ticketsBought = clampInt(out.ticketsBought, 0, Number.MAX_SAFE_INTEGER); // missing in older saves: 0
   out.kills = clampInt(out.kills, 0, KILLS_PER_STAGE);
-  // Inventory: keep at most INV_MAX well-formed items of known weapons with unique
+  if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
+  // The rebirth record first: its 보관함 확장 sets how many items the inventory keeps.
+  if (out.mode === 'rebirth') out.rb = svRebirth(d.rb, out.maxStage);
+  // Inventory: keep at most invMax (20, + 보관함 확장 in the rebirth mode) well-formed items of known weapons with unique
   // integer uids >= 1, clamp lv, keep equip only if it exists, repair nextUid.
   if (Array.isArray(d.inv)) {
     const uids = new Set();
     for (const it of d.inv) {
-      if (out.inv.length >= INV_MAX) break;
+      if (out.inv.length >= invMax(out)) break;
       if (!isObj(it) || it.uid < 1 || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
       uids.add(it.uid);
       out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, maxLvOf(out)) }); // rebirth: past +30
@@ -116,8 +119,6 @@ export function deserialize(str, mode = 'speedrun') {
     const v = out.goldShop[it.id];
     out.goldShop[it.id] = isNum(v) && v > 0 ? clampInt(v, 0, Math.min(goldShopMaxLv(it.id), SAVE_GS_HAND_MAX)) : 0;
   }
-  if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
-  if (out.mode === 'rebirth') out.rb = svRebirth(d.rb, out.maxStage);
   return out;
 }
 
@@ -130,7 +131,8 @@ function svRebirth(v, maxStage) {
   rb.count = int(v.count);
   rb.stones = isNum(v.stones) && v.stones > 0 ? Math.min(Number.MAX_VALUE, Math.floor(v.stones)) : 0;
   rb.bestStage = Math.max(maxStage, Math.min(REBIRTH_MAX_STAGE, int(v.bestStage) || 1));
-  if (isObj(v.shop)) for (const id of REBIRTH_SHOP_IDS) rb.shop[id] = int(v.shop[id], 100000);
+  // Items missing from older saves (급소 간파, 치명 일격, 보관함 확장) start at 0.
+  if (isObj(v.shop)) for (const id of REBIRTH_SHOP_IDS) rb.shop[id] = int(v.shop[id], id === 'vault' ? RB_VAULT_MAX : 100000);
   rb.demonRun = v.demonRun === true;
   rb.demonPaid = v.demonPaid === true;
   rb.totalTime = isNum(v.totalTime) && v.totalTime > 0 ? v.totalTime : 0;

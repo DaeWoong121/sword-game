@@ -314,14 +314,35 @@ export const CODEX_SET = {
 //  hand:     gold gain + effect (no cap)
 //  pouch:    chance per kill that its gold is multiplied by JACKPOT_MULT
 //  merchant: ticket price x (1 - effect); the bare-hands ticket cap stays as is
+//  charm:    the mythic gacha rate + effect (taken from the common rate). Its cap keeps the mythic
+//            rate at MYTHIC_RATE_MAX at most: (0.1% - 0.035%) / 0.005%p = 13 levels. Very dear and
+//            x4 per level, so a speedrun barely touches it (see gachaRatesFor).
 export const JACKPOT_MULT = 10;
+export const MYTHIC_RATE_MAX = 0.001; // 0.1%: the mythic rate can never be higher
+export const CHARM_STEP = 0.00005; // +0.005%p per 미스틱 부적 level
+const MYTHIC_BASE_RATE = RARITIES.find((r) => r.id === 'mythic').rate;
 export const GOLD_SHOP = [
   { id: 'hand', name: '부자의 손길', desc: '골드 획득량이 늘어나요', gain: 0.15, cap: Infinity, base: 300, growth: 1.6 },
   { id: 'pouch', name: '행운의 주머니', desc: `처치 시 확률로 골드 ×${JACKPOT_MULT} 대박!`, gain: 0.02, cap: 0.3, base: 1500, growth: 4 },
   { id: 'merchant', name: '상인의 인맥', desc: '뽑기권이 싸져요', gain: 0.04, cap: 0.4, base: 2000, growth: 5 },
+  { id: 'charm', name: '미스틱 부적', desc: '미스틱 확률이 올라요 (레벨당 +0.005%p, 최대 0.1%)', gain: CHARM_STEP,
+    cap: Math.round((MYTHIC_RATE_MAX - MYTHIC_BASE_RATE) * 1e9) / 1e9, base: 1e12, growth: 4 },
 ];
+export const GOLD_SHOP_IDS = GOLD_SHOP.map((x) => x.id);
 export function goldShopItem(id) { return GOLD_SHOP.find((x) => x.id === id); }
 // Levels that can be bought (Infinity for hand).
-export function goldShopMaxLv(id) { const it = goldShopItem(id); return it ? (it.cap === Infinity ? Infinity : Math.round(it.cap / it.gain)) : 0; }
+// floor (not round): a level may never take the effect past its cap (charm: the 0.1% mythic rule).
+export function goldShopMaxLv(id) { const it = goldShopItem(id); return it ? (it.cap === Infinity ? Infinity : Math.floor(it.cap / it.gain + 1e-9)) : 0; }
 export function goldShopCost(id, lv) { const it = goldShopItem(id); return it ? Math.round(it.base * Math.pow(it.growth, lv)) : Infinity; }
-export function goldShopEffect(id, lv) { const it = goldShopItem(id); return it ? Math.min(it.cap, Math.round(it.gain * (lv || 0) * 1e6) / 1e6) : 0; }
+export function goldShopEffect(id, lv) { const it = goldShopItem(id); return it ? Math.min(it.cap, Math.round(it.gain * (lv || 0) * 1e9) / 1e9) : 0; }
+// Gacha rates with `charmLv` 미스틱 부적 levels: [{ id, rate }] in RARITIES order, summing to 1.
+// The mythic rate gains goldShopEffect('charm') (never above MYTHIC_RATE_MAX), the common rate
+// pays for it; level 0 gives RARITIES' own rates untouched. rollRarity, the rate table and
+// the sim all read the rates from here (through gacha.js gachaRates).
+export function gachaRatesFor(charmLv) {
+  const lv = Math.max(0, Math.min(goldShopMaxLv('charm'), Math.floor(Number(charmLv) || 0)));
+  if (!lv) return RARITIES.map((r) => ({ id: r.id, rate: r.rate }));
+  const mythic = Math.min(MYTHIC_RATE_MAX, Math.round((MYTHIC_BASE_RATE + goldShopEffect('charm', lv)) * 1e9) / 1e9);
+  const add = mythic - MYTHIC_BASE_RATE;
+  return RARITIES.map((r) => ({ id: r.id, rate: r.id === 'mythic' ? mythic : r.id === 'common' ? Math.round((r.rate - add) * 1e9) / 1e9 : r.rate }));
+}

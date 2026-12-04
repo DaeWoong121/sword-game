@@ -1,17 +1,17 @@
 // Screen wiring: DOM panels (tabs: 강화 / 뽑기 / 보관함 / 도감 / 상점), input, the rAF
 // loop, saving, sound, the gacha opening and the ending.
-import { MAX_LV, SHOP, KILLS_PER_STAGE, INV_MAX, PITY, RARITIES, enhanceCost, autoCost, autoRate,
+import { MAX_LV, SHOP, KILLS_PER_STAGE, PITY, RARITIES, enhanceCost, autoCost, autoRate,
   shardsOnDestroy, weaponById, weaponTrait, sellPrice, GOLD_SHOP, JACKPOT_MULT, goldShopCost, goldShopEffect, goldShopMaxLv } from './balance.js';
 import { formatNum } from './format.js';
 import { newState, equipped, weaponPower, autoEquipBest, tryEnhance, effectiveOdds, click, tick, buyAuto, buyShop,
   setStage, retreat, clickDamage, autoDps, recommendedStage, hitsToKill, bossReady, challengeBoss, setAutoAdvance,
   buyGoldShop, spawnMonster, codexRecord } from './logic.js';
-import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm } from './gacha.js';
+import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm, gachaRates } from './gacha.js';
 import { SAVE_KEY, saveToStorage, loadFromStorage, loadMode, saveMode, clearSave } from './save.js';
 import { rankRecordFromState, validateNickname, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
   rankFormatTime, rankRarity, rankClearWeapon, rankBestRarity,
   rankPasswordProblem, rbRankRecord, rbRankIsBetter, rbRankCompare, submitRebirthRanking, fetchRebirthRankings, RB_RANK_NOT_READY } from './ranking.js';
-import { isRebirth, MODE_NAMES, REBIRTH_SHOP, REBIRTH_FROM, rbCost, rbEffect, rbLapLook, maxLvOf, lvLabel, rbShopMaxed } from './mode.js';
+import { isRebirth, MODE_NAMES, REBIRTH_SHOP, REBIRTH_FROM, rbCost, rbEffect, rbLapLook, maxLvOf, lvLabel, rbShopMaxed, invMax } from './mode.js';
 import { canRebirth, rebirthGain, rebirthStonesAt, doRebirth, buyRebirthShop, rebirthShopLine, REBIRTH_RESETS, REBIRTH_KEEPS,
   REBIRTH_DEMON_BONUS, REBIRTH_DEMON_FIRST } from './rebirth.js';
 import { createRenderer, MONSTER_POS, SWORD_POS } from './render.js';
@@ -50,8 +50,10 @@ function ui_pct(x) {
 function ui_goldShopLine(id, lv, full) {
   const pct = (v) => (Math.round(v * 1000) / 10) + '%';
   const now = goldShopEffect(id, lv), next = goldShopEffect(id, lv + 1);
-  const fmt = id === 'hand' ? (v) => `골드 +${pct(v)}` : id === 'pouch' ? (v) => `대박 확률 ${pct(v)}` : (v) => `뽑기권 −${pct(v)}`;
+  const fmt = id === 'hand' ? (v) => `골드 +${pct(v)}` : id === 'pouch' ? (v) => `대박 확률 ${pct(v)}`
+    : id === 'charm' ? (v) => `미스틱 ${uiRatePct(v + RARITIES[RARITIES.length - 1].rate)}` : (v) => `뽑기권 −${pct(v)}`;
   const tail = id === 'pouch' ? ` (골드 ×${JACKPOT_MULT})` : '';
+  if (id === 'charm') return full ? `${fmt(now)} · 최대` : `${fmt(now)} → ${fmt(next).replace(/^미스틱 /, '')}`;
   return full ? `${fmt(now)}${tail} · 최대` : `${fmt(now)} → ${fmt(next).replace(/^[^+−0-9]*/, '')}${tail}`;
 }
 function ui_time(sec) {
@@ -139,11 +141,14 @@ function main_boot() {
   $('msRbIcon').innerHTML = ui_icon('stone', 32);
   $('msSpIcon').innerHTML = ui_icon('crown', 32);
 
-  // ---- probability table (built once): every rarity, its colour and chance
-  const maxRate = Math.max(...RARITIES.map((r) => r.rate));
-  $('rateTable').innerHTML = RARITIES.map((r) => `<span class="rn" style="--rc:${r.color}">${r.name}</span>`
-    + `<span class="rb" style="--rc:${r.color}"><i style="width:${Math.max(1, Math.sqrt(r.rate / maxRate) * 100)}%"></i></span>`
-    + `<span class="rp">${uiRatePct(r.rate)}</span>`).join('');
+  // ---- probability table: every rarity, its colour and chance (gachaRates: with the 미스틱 부적).
+  // Rebuilt by update() whenever the 미스틱 부적 level changes.
+  function rateTableHtml(rates) {
+    const maxRate = Math.max(...rates.map((r) => r.rate));
+    return RARITIES.map((R, i) => { const r = rates[i].rate; return `<span class="rn" style="--rc:${R.color}">${R.name}</span>`
+      + `<span class="rb" style="--rc:${R.color}"><i style="width:${Math.max(1, Math.sqrt(r / maxRate) * 100)}%"></i></span>`
+      + `<span class="rp">${uiRatePct(r)}</span>`; }).join('');
+  }
 
   // ---- tabs
   const TABS = ['enhance', 'gacha', 'inv', 'codex', 'shop', 'rebirth'];
@@ -1029,7 +1034,8 @@ function main_boot() {
     text($('cost'), none ? '-' : formatNum(cost));
 
     // ---- gacha tab
-    const free = INV_MAX - s.inv.length;
+    const cap = invMax(s), free = cap - s.inv.length;
+    put($('rateTable'), ':rates', (s.goldShop && s.goldShop.charm) || 0, () => { $('rateTable').innerHTML = rateTableHtml(gachaRates(s)); });
     const c1 = ticketCost(s, 1), c10 = ticketCost(s, 10);
     text($('ticketCount'), formatNum(s.tickets));
     text($('invFree'), `보관함 빈칸 ${free}`);
@@ -1057,7 +1063,8 @@ function main_boot() {
     // ---- inventory tab
     const sorted = uiSortInv(s.inv, sortMode);
     const sel = selected();
-    text($('invCount'), `${s.inv.length}/${INV_MAX}`);
+    text($('invCount'), `${s.inv.length}/${cap}`);
+    cls($('invGrid'), 'scroll', cap > 25); // more than 5 rows: the grid scrolls inside its panel
     cls($('invCount'), 'full', free <= 0);
     if (tab === 'inv') {
       let cells = '';
@@ -1071,7 +1078,7 @@ function main_boot() {
           + (newUids.has(it.uid) ? '<span class="nw">NEW</span>' : '')
           + `<span class="lv">+${it.lv}</span></button>`;
       }
-      for (let i = sorted.length; i < INV_MAX; i++) cells += '<div class="cell empty"></div>';
+      for (let i = sorted.length; i < cap; i++) cells += '<div class="cell empty"></div>';
       html($('invGrid'), cells);
     }
     cls($('detEmpty'), 'show', !sel);
@@ -1224,7 +1231,7 @@ function main_boot() {
       for (const item of REBIRTH_SHOP) {
         const e = rbShopEls[item.id], n = rb.shop[item.id], c = rbCost(item.id, n);
         text(e.lv, `Lv ${formatNum(n)}`);
-        const maxed = rbShopMaxed(item.id, n); // 장인의 손 covering every level's down chance
+        const maxed = rbShopMaxed(item.id, n); // 장인의 손 covering every level's down chance, 보관함 확장 at +80
         let k = n + 1; // the next level that changes the effect (축복 adds a ticket every 2 levels)
         while (rbEffect(item.id, k) === rbEffect(item.id, n) && k < n + 10) k++;
         html(e.eff, maxed ? `${ui_esc(rebirthShopLine(item.id, n, formatNum))} · <b>최대 효과</b>`
@@ -1250,7 +1257,7 @@ function main_boot() {
       const n = s.goldShop[item.id], max = goldShopMaxLv(item.id), full = n >= max, c = goldShopCost(item.id, n);
       text(e.lv, max === Infinity ? `Lv ${n}` : `${n}/${max}`);
       text(e.eff, ui_goldShopLine(item.id, n, full));
-      text(e.cost, full ? 'MAX' : formatNum(c));
+      text(e.cost, full ? (item.id === 'charm' ? '최대' : 'MAX') : formatNum(c));
       dis(e.btn, full || s.gold < c);
     }
     // ---- shop: shard upgrades
@@ -1372,7 +1379,7 @@ function main_boot() {
       if (gachaBusy()) return null;
       const items = [], codex = [];
       for (const id of ids) {
-        if (!weaponById(id) || state.inv.length >= INV_MAX) break;
+        if (!weaponById(id) || state.inv.length >= invMax(state)) break;
         const it = { uid: state.nextUid++, id, lv: 0 };
         state.inv.push(it); items.push(it);
         codex.push(...codexRecord(state, id, 0));

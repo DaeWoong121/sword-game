@@ -26,7 +26,10 @@ const LIVES = Number(process.env.SIM_RB_LIVES) || 8;
 const CPS = Number(process.env.SIM_RB_CPS) || 3;
 const STALL_MIN = Number(process.env.SIM_RB_STALL) || 5;
 const RB_CAP_MIN = 240;
-export const RB_WEIGHT = { train: 1, blood: 1, gale: 0.6, craft: 0.5, legacy: 0.6, bless: 0.35, inherit: 0.6 };
+// crit / critdmg are weighted by their small effect (+0.1%p crit is ~1/30 of a 단련 level, +2% crit
+// damage ~1/5); 보관함 확장 does not help the sim's player (it sells down to 14 weapons anyway), so it
+// is bought only when it is very cheap next to the rest.
+export const RB_WEIGHT = { train: 1, blood: 1, gale: 0.6, crit: 0.05, critdmg: 0.25, craft: 0.5, legacy: 0.6, bless: 0.35, inherit: 0.6, vault: 0.05 };
 
 export function spendStones(s) {
   let n = 0;
@@ -57,7 +60,7 @@ export function runRebirthSeed(seed) {
     s = r.state;
     const stones = rebirthStones(s);
     lives.push({ t50: r.reach[50] === undefined ? undefined : r.reach[50] / 60, maxStage: s.maxStage, stones, time: s.playTime / 60,
-      shop, codex: codexProgress(s).found, bestLv: s.bestLv });
+      shop, codex: codexProgress(s).found, bestLv: s.bestLv, charm: s.goldShop.charm || 0 });
     const next = doRebirth(s);
     if (!next) break; // never reached 50 within the cap
     s = next;
@@ -88,6 +91,8 @@ export function rebirthSummary() {
   const shopEnd = all.map((x) => x[x.length - 1].shop);
   out.push('');
   out.push('환생 상점 levels in the last life (median): ' + REBIRTH_SHOP.map((it) => `${it.name} ${q(shopEnd.map((s) => s[it.id]), 0.5)}`).join(', '));
+  const charm = all.flatMap((x) => x.map((l) => l.charm));
+  out.push(`골드 강화 미스틱 부적 at the end of a life: median ${q(charm, 0.5)}, p90 ${q(charm, 0.9)}, max ${Math.max(...charm)} (of 13); last life median ${q(all.map((x) => x[x.length - 1].charm), 0.5)}`);
   const r = rows;
   const shrink = r.every((x, i) => i === 0 || x.t50 < r[i - 1].t50);
   out.push('');

@@ -652,9 +652,9 @@ with sync_playwright() as p:
     # ---- gold shop (상점 탭): visible, buying spends gold and raises the level
     pg.click('#tab_shop')
     pg.wait_for_timeout(150)
-    check(pg.is_visible('#goldShopList') and pg.locator('#goldShopList .item').count() == 3 and '골드 강화' in pg.inner_text('#shop'),
+    check(pg.is_visible('#goldShopList') and pg.locator('#goldShopList .item').count() == 4 and '골드 강화' in pg.inner_text('#shop'),
           'gold shop visible on the 상점 tab')
-    pg.evaluate('() => { const s = window.__game.state; s.gold = 0; s.goldShop = { hand: 0, pouch: 0, merchant: 0 }; }')
+    pg.evaluate('() => { const s = window.__game.state; s.gold = 0; s.goldShop = { hand: 0, pouch: 0, merchant: 0, charm: 0 }; }')
     pg.wait_for_timeout(120)
     check(pg.is_disabled('#gshop_hand') and pg.is_disabled('#gshop_pouch'), 'gold shop buttons disabled without gold')
     pg.evaluate('() => { window.__game.state.gold = 1e7; }')
@@ -670,7 +670,28 @@ with sync_playwright() as p:
     check(S(pg, 'goldShop.pouch') == 1 and S(pg, 'goldShop.merchant') == 1, 'buying 행운의 주머니 / 상인의 인맥 works')
     ok, d = no_scroll(pg, 1280, 800)
     check(ok, f'no scroll at 1280x800 on the shop tab ({d})')
+    # 미스틱 부적: dear; each level +0.005%p mythic; at 13/13 the button says 최대 and the rate table shows 0.1%
+    check('0.035%' in pg.inner_text('#gshopeff_charm') and '0.04%' in pg.inner_text('#gshopeff_charm') and pg.is_disabled('#gshop_charm'),
+          f'미스틱 부적 row: now -> next, too dear ({pg.inner_text("#gshopeff_charm")!r})')
+    pg.evaluate('() => { window.__game.state.gold = 1e30; }')
+    pg.wait_for_timeout(120)
+    pg.click('#gshop_charm')
+    pg.wait_for_timeout(120)
+    check(S(pg, 'goldShop.charm') == 1, '미스틱 부적 bought')
+    pg.evaluate('() => { const s = window.__game.state; s.goldShop.charm = 12; }')
+    pg.wait_for_timeout(120)
+    pg.click('#gshop_charm')
+    pg.wait_for_timeout(150)
+    crow = pg.locator('#gshop_charm').locator('xpath=..').inner_text()
+    check(S(pg, 'goldShop.charm') == 13 and '최대' in pg.inner_text('#gshop_charm') and pg.is_disabled('#gshop_charm') and '13/13' in crow and '0.1%' in crow,
+          f'미스틱 부적 at 13/13: 최대, not sold ({crow!r})')
+    rt = pg.inner_text('#rateTable')
+    check('0.1%' in rt and '0.035%' not in rt and '62.000%' not in rt and '62%' in rt, f'rate table follows the 미스틱 부적 ({rt!r})')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'no scroll at 1280x800 on the shop tab with 4 gold items ({d})')
     pg.screenshot(path=os.path.join(DIST, 'shot-shop.png'))
+    pg.evaluate('() => { const s = window.__game.state; s.goldShop.charm = 0; s.gold = 1e7; }')
+    pg.wait_for_timeout(120)
     # jackpot: forced through the real kill logic -> "대박!" float text
     r = pg.evaluate('() => window.__game.forceJackpot()')
     pg.wait_for_timeout(120)
@@ -1023,6 +1044,35 @@ with sync_playwright() as p:
     crow = pg5.locator('#rbshop_craft').locator('xpath=..').inner_text()
     check('최대 효과' in crow and '36.5%p' in crow and pg5.is_disabled('#rbshop_craft'), f'장인의 손: 최대 효과 ({crow!r})')
     pg5.evaluate('() => { const s = window.__game.state; s.rb.shop.craft = 0; s.rb.stones -= 1e6; }')
+    # new items: 급소 간파 / 치명 일격 / 보관함 확장 (+80 cap shows 최대)
+    pg5.evaluate('() => { window.__game.state.rb.stones += 1e6; }')
+    pg5.wait_for_timeout(120)
+    for bid in ['crit', 'critdmg', 'vault']:
+        pg5.click('#rbshop_' + bid)
+    pg5.wait_for_timeout(150)
+    rows = pg5.inner_text('#rbShopList')
+    check(S(pg5, 'rb.shop.crit') == 1 and S(pg5, 'rb.shop.critdmg') == 1 and S(pg5, 'rb.shop.vault') == 1
+          and '치명 확률 +0.1%p' in rows and '치명 피해 +2%' in rows and '보관함 +1칸' in rows, f'환생 상점: crit / crit damage / vault bought ({rows[-200:]!r})')
+    pg5.evaluate('() => { window.__game.state.rb.shop.vault = 79; }')
+    pg5.wait_for_timeout(120)
+    pg5.click('#rbshop_vault')
+    pg5.wait_for_timeout(150)
+    vrow = pg5.locator('#rbshop_vault').locator('xpath=..').inner_text()
+    check(S(pg5, 'rb.shop.vault') == 80 and pg5.is_disabled('#rbshop_vault') and '최대' in vrow and '+80칸' in vrow, f'보관함 확장 at +80: 최대 ({vrow!r})')
+    ok5, d5 = no_scroll(pg5, 1280, 800)
+    check(ok5, f'rebirth tab with the new items: no scroll at 1280x800 ({d5})')
+    pg5.locator('#rbShopList').scroll_into_view_if_needed()
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-shop.png'))
+    # 100-slot 보관함: the grid scrolls inside its panel, the count says /100
+    pg5.evaluate('''() => { const g = window.__game, s = g.state; for (let i = 0; i < 60; i++) s.inv.push({ uid: s.nextUid++, id: 'rusty_sword', lv: 0 }); g.setTab('inv'); }''')
+    pg5.wait_for_timeout(300)
+    gi = pg5.evaluate('''() => { const e = document.querySelector('#invGrid'); return { sh: e.scrollHeight, ch: e.clientHeight,
+        cells: e.querySelectorAll('.cell').length, cls: e.className }; }''')
+    check(gi['cells'] == 100 and gi['sh'] > gi['ch'] + 50 and 'scroll' in gi['cls'] and '/100' in pg5.inner_text('#invCount'), f'100-slot grid scrolls ({gi})')
+    ok5, d5 = no_scroll(pg5, 1280, 800)
+    check(ok5, f'100-slot 보관함: no page scroll at 1280x800 ({d5})')
+    pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-inv100.png'))
+    pg5.evaluate('''() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.id !== 'rusty_sword' || it.lv !== 0); s.rb.shop.crit = 0; s.rb.shop.critdmg = 0; s.rb.shop.vault = 0; }''')
     # past +30 in 환생모드: +42 ★, 25/25/50 odds, an attempt is allowed
     pg5.evaluate('''() => { const g = window.__game, s = g.state; s.inv.push({ uid: s.nextUid, id: 'genesis_blade', lv: 42 }); s.equip = s.nextUid++;
         s.protect = 3; s.gold = 1e20; g.setTab('enhance'); }''')

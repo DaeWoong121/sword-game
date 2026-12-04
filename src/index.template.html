@@ -280,6 +280,8 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #invCount { font-family: var(--mono); color: var(--text); letter-spacing: 0; }
 #invCount.full { color: var(--bad); }
 .invGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+/* 보관함 확장 (환생 상점): past 25 slots the grid scrolls inside the panel, about 5 rows visible */
+.invGrid.scroll { max-height: 300px; overflow-y: auto; scrollbar-width: thin; padding-right: 3px; }
 .cell { aspect-ratio: 1; position: relative; border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(to top, color-mix(in srgb, var(--rc) 22%, #120d14), #120d14 70%); box-shadow: inset 0 0 0 2px var(--rc); min-width: 0; }
 .cell img { image-rendering: pixelated; max-width: 90%; }

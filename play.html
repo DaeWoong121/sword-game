@@ -280,6 +280,8 @@ h1 small { display: block; font: 700 9px var(--mono); letter-spacing: .32em; col
 #invCount { font-family: var(--mono); color: var(--text); letter-spacing: 0; }
 #invCount.full { color: var(--bad); }
 .invGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+/* 보관함 확장 (환생 상점): past 25 slots the grid scrolls inside the panel, about 5 rows visible */
+.invGrid.scroll { max-height: 300px; overflow-y: auto; scrollbar-width: thin; padding-right: 3px; }
 .cell { aspect-ratio: 1; position: relative; border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(to top, color-mix(in srgb, var(--rc) 22%, #120d14), #120d14 70%); box-shadow: inset 0 0 0 2px var(--rc); min-width: 0; }
 .cell img { image-rendering: pixelated; max-width: 90%; }
@@ -1070,17 +1072,38 @@ const CODEX_SET = {
 //  hand:     gold gain + effect (no cap)
 //  pouch:    chance per kill that its gold is multiplied by JACKPOT_MULT
 //  merchant: ticket price x (1 - effect); the bare-hands ticket cap stays as is
+//  charm:    the mythic gacha rate + effect (taken from the common rate). Its cap keeps the mythic
+//            rate at MYTHIC_RATE_MAX at most: (0.1% - 0.035%) / 0.005%p = 13 levels. Very dear and
+//            x4 per level, so a speedrun barely touches it (see gachaRatesFor).
 const JACKPOT_MULT = 10;
+const MYTHIC_RATE_MAX = 0.001; // 0.1%: the mythic rate can never be higher
+const CHARM_STEP = 0.00005; // +0.005%p per 미스틱 부적 level
+const MYTHIC_BASE_RATE = RARITIES.find((r) => r.id === 'mythic').rate;
 const GOLD_SHOP = [
   { id: 'hand', name: '부자의 손길', desc: '골드 획득량이 늘어나요', gain: 0.15, cap: Infinity, base: 300, growth: 1.6 },
   { id: 'pouch', name: '행운의 주머니', desc: `처치 시 확률로 골드 ×${JACKPOT_MULT} 대박!`, gain: 0.02, cap: 0.3, base: 1500, growth: 4 },
   { id: 'merchant', name: '상인의 인맥', desc: '뽑기권이 싸져요', gain: 0.04, cap: 0.4, base: 2000, growth: 5 },
+  { id: 'charm', name: '미스틱 부적', desc: '미스틱 확률이 올라요 (레벨당 +0.005%p, 최대 0.1%)', gain: CHARM_STEP,
+    cap: Math.round((MYTHIC_RATE_MAX - MYTHIC_BASE_RATE) * 1e9) / 1e9, base: 1e12, growth: 4 },
 ];
+const GOLD_SHOP_IDS = GOLD_SHOP.map((x) => x.id);
 function goldShopItem(id) { return GOLD_SHOP.find((x) => x.id === id); }
 // Levels that can be bought (Infinity for hand).
-function goldShopMaxLv(id) { const it = goldShopItem(id); return it ? (it.cap === Infinity ? Infinity : Math.round(it.cap / it.gain)) : 0; }
+// floor (not round): a level may never take the effect past its cap (charm: the 0.1% mythic rule).
+function goldShopMaxLv(id) { const it = goldShopItem(id); return it ? (it.cap === Infinity ? Infinity : Math.floor(it.cap / it.gain + 1e-9)) : 0; }
 function goldShopCost(id, lv) { const it = goldShopItem(id); return it ? Math.round(it.base * Math.pow(it.growth, lv)) : Infinity; }
-function goldShopEffect(id, lv) { const it = goldShopItem(id); return it ? Math.min(it.cap, Math.round(it.gain * (lv || 0) * 1e6) / 1e6) : 0; }
+function goldShopEffect(id, lv) { const it = goldShopItem(id); return it ? Math.min(it.cap, Math.round(it.gain * (lv || 0) * 1e9) / 1e9) : 0; }
+// Gacha rates with `charmLv` 미스틱 부적 levels: [{ id, rate }] in RARITIES order, summing to 1.
+// The mythic rate gains goldShopEffect('charm') (never above MYTHIC_RATE_MAX), the common rate
+// pays for it; level 0 gives RARITIES' own rates untouched. rollRarity, the rate table and
+// the sim all read the rates from here (through gacha.js gachaRates).
+function gachaRatesFor(charmLv) {
+  const lv = Math.max(0, Math.min(goldShopMaxLv('charm'), Math.floor(Number(charmLv) || 0)));
+  if (!lv) return RARITIES.map((r) => ({ id: r.id, rate: r.rate }));
+  const mythic = Math.min(MYTHIC_RATE_MAX, Math.round((MYTHIC_BASE_RATE + goldShopEffect('charm', lv)) * 1e9) / 1e9);
+  const add = mythic - MYTHIC_BASE_RATE;
+  return RARITIES.map((r) => ({ id: r.id, rate: r.id === 'mythic' ? mythic : r.id === 'common' ? Math.round((r.rate - add) * 1e9) / 1e9 : r.rate }));
+}
 
 // ---- mode.js ----
 // Game modes: 'speedrun' (the original game: stages 1..50, the ending, clear-time ranking)
@@ -1126,16 +1149,23 @@ function lvLabel(lv) { const s = lvStars(lv); return `+${lv}${s ? ' ' + s : ''}`
 //           50%-of-base destroy floor holds; success never exceeds 1 - destroy)
 //  gale:    auto attack speed x (1 + 3% x lv)
 //  inherit: share of each gold-shop level kept into a new life: 1 - 0.97^lv (-> 100%)
+//  crit:    crit chance +0.1%p x lv (small on purpose; the total crit chance stops at 100%)
+//  critdmg: crit damage x (1 + 2% x lv) on top of the base x3
+//  vault:   보관함 +1 slot x lv, at most RB_VAULT_MAX levels (20 -> 100 slots; the grid scrolls)
 // next: when the effect applies ('now' at once, 'life' from the next life on).
 const REBIRTH_SHOP = [
   { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.13, next: 'now' },
   { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.13, next: 'now' },
   { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.15, next: 'now' },
+  { id: 'crit', name: '급소 간파', desc: '치명타 확률이 조금 올라요', base: 4, growth: 1.12, next: 'now' },
+  { id: 'critdmg', name: '치명 일격', desc: '치명타 피해가 올라요', base: 4, growth: 1.12, next: 'now' },
   { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.17, next: 'now' },
   { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.17, next: 'life' },
   { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.21, next: 'life' },
   { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.18, next: 'life' },
+  { id: 'vault', name: '보관함 확장', desc: '보관함 칸이 늘어나요 (최대 +80칸)', base: 3, growth: 1.07, next: 'now' },
 ];
+const RB_VAULT_MAX = 80;
 const REBIRTH_SHOP_IDS = REBIRTH_SHOP.map((x) => x.id);
 function rbShopItem(id) { return REBIRTH_SHOP.find((x) => x.id === id); }
 const rbFin = (v) => (Number.isFinite(v) ? v : Number.MAX_VALUE);
@@ -1153,6 +1183,9 @@ function rbEffect(id, lv) {
     case 'train': case 'blood': return Math.round(0.05 * n * 1e6) / 1e6;
     case 'gale': return Math.round(0.03 * n * 1e6) / 1e6;
     case 'craft': return Math.round(0.002 * n * 1e6) / 1e6;
+    case 'crit': return Math.round(0.001 * n * 1e6) / 1e6;
+    case 'critdmg': return Math.round(0.02 * n * 1e6) / 1e6;
+    case 'vault': return Math.min(RB_VAULT_MAX, n);
     case 'legacy': return 300 * n * n;
     case 'bless': return Math.floor(n / 2);
     case 'inherit': return 1 - Math.pow(0.97, n);
@@ -1163,7 +1196,11 @@ function rbEffect(id, lv) {
 // 장인의 손 only turns 'down' into 'success', so it stops mattering once it covers the largest
 // down chance of any level (36.5%p at +15): from there it is at its full effect and not sold.
 const RB_CRAFT_USEFUL = Math.max(...Array.from({ length: MAX_LV + 2 }, (_, lv) => enhanceOdds(lv).down));
-function rbShopMaxed(id, lv) { return id === 'craft' && rbEffect('craft', lv) >= RB_CRAFT_USEFUL - 1e-9; }
+// 보관함 확장 stops at RB_VAULT_MAX levels. Every other item has no cap.
+function rbShopMaxed(id, lv) {
+  if (id === 'vault') return (lv || 0) >= RB_VAULT_MAX;
+  return id === 'craft' && rbEffect('craft', lv) >= RB_CRAFT_USEFUL - 1e-9;
+}
 
 // The rebirth-only part of a state (state.rb): kept across lives.
 //  count: rebirths done · stones: 환생석 held · bestStage: highest stage ever reached
@@ -1185,6 +1222,10 @@ function modeAtkMult(state) { return isRebirth(state) ? 1 + rbEffect('train', rb
 function modeGoldMult(state) { return isRebirth(state) ? 1 + rbEffect('blood', rbLv(state, 'blood')) : 1; }
 function modeAutoMult(state) { return isRebirth(state) ? 1 + rbEffect('gale', rbLv(state, 'gale')) : 1; }
 function modeLuck(state) { return isRebirth(state) ? rbEffect('craft', rbLv(state, 'craft')) : 0; }
+function modeCrit(state) { return isRebirth(state) ? rbEffect('crit', rbLv(state, 'crit')) : 0; }
+function modeCritMult(state) { return isRebirth(state) ? 1 + rbEffect('critdmg', rbLv(state, 'critdmg')) : 1; }
+// 보관함 size: INV_MAX, plus the 보관함 확장 levels in the rebirth mode.
+function invMax(state) { return INV_MAX + (isRebirth(state) ? rbEffect('vault', rbLv(state, 'vault')) : 0); }
 
 // Look of an endless stage: the five zones repeat every 50 stages; each lap (1 = stages
 // 51..100, ...) gets its own tint and a name prefix. Lap 0 = the original stages 1..50.
@@ -1244,7 +1285,7 @@ function newState(mode = 'speedrun') {
     bestLv: 0, protect: 0, useProtect: true,
     perm: { atk: 0, gold: 0, luck: 0 },
     shopLv: { protect: 0, atk: 0, gold: 0, luck: 0 },
-    goldShop: { hand: 0, pouch: 0, merchant: 0 },
+    goldShop: { hand: 0, pouch: 0, merchant: 0, charm: 0 },
     autoLv: 0, autoAcc: 0, stage: 1, maxStage: 1, kills: 0, monster: null,
     autoAdvance: true, playTime: 0,
     // bestRarity: highest rarity rank (0 common .. 6 mythic) ever pulled or held, -1 = none yet
@@ -1484,10 +1525,14 @@ function kill(state, events, rng) {
   return gold;
 }
 
+// Crit chance (base + crit trait + 급소 간파, at most 1) and crit damage multiplier (x3 x 치명 일격).
+function critChance(state) { return Math.min(1, CRIT_CHANCE + traitTotal(state, 'crit') + modeCrit(state)); }
+function critMult(state) { return CRIT_MULT * modeCritMult(state); }
+
 function attack(state, base, rng, events) {
   if (!state.monster) spawnMonster(state);
-  const crit = rng() < CRIT_CHANCE + traitTotal(state, 'crit');
-  const dmg = base * (crit ? CRIT_MULT : 1) * (state.monster.isBoss ? 1 + traitTotal(state, 'boss') : 1);
+  const crit = rng() < critChance(state);
+  const dmg = base * (crit ? critMult(state) : 1) * (state.monster.isBoss ? 1 + traitTotal(state, 'boss') : 1);
   state.monster.hp -= dmg;
   events.push({ type: 'hit', dmg, crit });
   let killed = false, gold = 0;
@@ -1601,7 +1646,7 @@ function buyGoldShop(state, id) {
   const cost = goldShopCost(id, lv);
   if (!(state.gold >= cost)) return false;
   state.gold -= cost;
-  state.goldShop = Object.assign({ hand: 0, pouch: 0, merchant: 0 }, state.goldShop);
+  state.goldShop = Object.assign({ hand: 0, pouch: 0, merchant: 0, charm: 0 }, state.goldShop);
   state.goldShop[id] = lv + 1;
   return true;
 }
@@ -1611,19 +1656,22 @@ const RARITY_IDS = RARITIES.map((r) => r.id);
 
 // Rarity by cumulative rate from the top (mythic first); the last band is common.
 // pityHit restricts to unique+, guaranteeRare to rare+ (rescaling r into that band).
+// rates: [{ id, rate }] in RARITIES order (gachaRates(state): the 미스틱 부적); default the base rates.
 const PITY_RARITY = 'unique';
-function rollRarity(rng, { pityHit = false, guaranteeRare = false } = {}) {
+function rollRarity(rng, { pityHit = false, guaranteeRare = false, rates = RARITIES } = {}) {
   const minIdx = pityHit ? RARITY_IDS.indexOf(PITY_RARITY) : guaranteeRare ? RARITY_IDS.indexOf('rare') : 0;
-  const allowed = RARITIES.slice(minIdx);
+  const allowed = rates.slice(minIdx);
   const total = allowed.reduce((a, r) => a + r.rate, 0);
   const r = rng() * (minIdx > 0 ? total : 1);
   let acc = 0;
-  for (let i = RARITIES.length - 1; i > minIdx; i--) {
-    acc += RARITIES[i].rate;
-    if (r < acc) return RARITIES[i].id;
+  for (let i = rates.length - 1; i > minIdx; i--) {
+    acc += rates[i].rate;
+    if (r < acc) return rates[i].id;
   }
-  return RARITIES[minIdx].id;
+  return rates[minIdx].id;
 }
+// The gacha rates of a state: base rates plus its 미스틱 부적 (gold shop) levels.
+function gachaRates(state) { return gachaRatesFor((state && state.goldShop && state.goldShop.charm) || 0); }
 
 const rankOf = (id) => RARITY_IDS.indexOf(id);
 
@@ -1638,16 +1686,17 @@ function pullCount(n) { return n === 10 ? 11 : n; }
 function pull(state, n, rng) {
   if (state.tickets < n) return { ok: false, reason: 'tickets' };
   const count = pullCount(n);
-  if (INV_MAX - state.inv.length < count) return { ok: false, reason: 'full' };
+  if (invMax(state) - state.inv.length < count) return { ok: false, reason: 'full' };
+  const rates = gachaRates(state);
   state.tickets -= n;
   // Auto-equip only on a truly fresh start: nothing equipped and no weapon in the 보관함.
   const autoEquip = !state.inv.some((it) => it.uid === state.equip) && state.inv.length === 0;
   const rolled = [];
   for (let i = 0; i < count; i++) {
     const pityHit = state.pity >= PITY - 1;
-    let rid = rollRarity(rng, { pityHit });
+    let rid = rollRarity(rng, { pityHit, rates });
     if (n === 10 && i === count - 1 && !rolled.some((x) => rankOf(x) >= rankOf('rare')) && rankOf(rid) < rankOf('rare')) {
-      rid = rollRarity(rng, { pityHit, guaranteeRare: true });
+      rid = rollRarity(rng, { pityHit, guaranteeRare: true, rates });
     }
     state.pity = rankOf(rid) >= rankOf(PITY_RARITY) ? 0 : state.pity + 1;
     rolled.push(rid);
@@ -1804,7 +1853,7 @@ function doRebirth(state) {
 }
 
 // 환생 상점 purchase with 환생석. Returns false (state untouched) if unknown, too few stones, or
-// 장인의 손 already at its full effect (rbShopMaxed); every other item has no cap.
+// at its cap (rbShopMaxed: 장인의 손 at its full effect, 보관함 확장 at +80); the others have no cap.
 function buyRebirthShop(state, id) {
   if (!isRebirth(state) || !state.rb || !rbShopItem(id)) return false;
   const lv = state.rb.shop[id] || 0, cost = rbCost(id, lv);
@@ -1823,6 +1872,9 @@ function rebirthShopLine(id, lv, fmt = String) {
     case 'train': return `공격력 +${pct(v)}`;
     case 'blood': return `골드 +${pct(v)}`;
     case 'gale': return `자동 공격 +${pct(v)}`;
+    case 'crit': return `치명 확률 +${Math.round(v * 1000) / 10}%p`;
+    case 'critdmg': return `치명 피해 +${pct(v)}`;
+    case 'vault': return `보관함 +${fmt(v)}칸`;
     case 'craft': return `성공 +${Math.round(Math.min(v, RB_CRAFT_USEFUL) * 1000) / 10}%p`; // shown up to its full effect
     case 'legacy': return `시작 골드 ${fmt(v)}`;
     case 'bless': return `시작 뽑기권 +${fmt(v)}장`;
@@ -1893,12 +1945,15 @@ function deserialize(str, mode = 'speedrun') {
   out.pity = clampInt(out.pity, 0, PITY - 1);
   out.ticketsBought = clampInt(out.ticketsBought, 0, Number.MAX_SAFE_INTEGER); // missing in older saves: 0
   out.kills = clampInt(out.kills, 0, KILLS_PER_STAGE);
-  // Inventory: keep at most INV_MAX well-formed items of known weapons with unique
+  if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
+  // The rebirth record first: its 보관함 확장 sets how many items the inventory keeps.
+  if (out.mode === 'rebirth') out.rb = svRebirth(d.rb, out.maxStage);
+  // Inventory: keep at most invMax (20, + 보관함 확장 in the rebirth mode) well-formed items of known weapons with unique
   // integer uids >= 1, clamp lv, keep equip only if it exists, repair nextUid.
   if (Array.isArray(d.inv)) {
     const uids = new Set();
     for (const it of d.inv) {
-      if (out.inv.length >= INV_MAX) break;
+      if (out.inv.length >= invMax(out)) break;
       if (!isObj(it) || it.uid < 1 || !Number.isInteger(it.uid) || uids.has(it.uid) || !weaponById(it.id) || !isNum(it.lv)) continue;
       uids.add(it.uid);
       out.inv.push({ uid: it.uid, id: it.id, lv: clampInt(it.lv, 0, maxLvOf(out)) }); // rebirth: past +30
@@ -1946,8 +2001,6 @@ function deserialize(str, mode = 'speedrun') {
     const v = out.goldShop[it.id];
     out.goldShop[it.id] = isNum(v) && v > 0 ? clampInt(v, 0, Math.min(goldShopMaxLv(it.id), SAVE_GS_HAND_MAX)) : 0;
   }
-  if (!(out.maxStage >= out.stage)) out.maxStage = out.stage; // saves from before stage select
-  if (out.mode === 'rebirth') out.rb = svRebirth(d.rb, out.maxStage);
   return out;
 }
 
@@ -1960,7 +2013,8 @@ function svRebirth(v, maxStage) {
   rb.count = int(v.count);
   rb.stones = isNum(v.stones) && v.stones > 0 ? Math.min(Number.MAX_VALUE, Math.floor(v.stones)) : 0;
   rb.bestStage = Math.max(maxStage, Math.min(REBIRTH_MAX_STAGE, int(v.bestStage) || 1));
-  if (isObj(v.shop)) for (const id of REBIRTH_SHOP_IDS) rb.shop[id] = int(v.shop[id], 100000);
+  // Items missing from older saves (급소 간파, 치명 일격, 보관함 확장) start at 0.
+  if (isObj(v.shop)) for (const id of REBIRTH_SHOP_IDS) rb.shop[id] = int(v.shop[id], id === 'vault' ? RB_VAULT_MAX : 100000);
   rb.demonRun = v.demonRun === true;
   rb.demonPaid = v.demonPaid === true;
   rb.totalTime = isNum(v.totalTime) && v.totalTime > 0 ? v.totalTime : 0;
@@ -5742,8 +5796,10 @@ function ui_pct(x) {
 function ui_goldShopLine(id, lv, full) {
   const pct = (v) => (Math.round(v * 1000) / 10) + '%';
   const now = goldShopEffect(id, lv), next = goldShopEffect(id, lv + 1);
-  const fmt = id === 'hand' ? (v) => `골드 +${pct(v)}` : id === 'pouch' ? (v) => `대박 확률 ${pct(v)}` : (v) => `뽑기권 −${pct(v)}`;
+  const fmt = id === 'hand' ? (v) => `골드 +${pct(v)}` : id === 'pouch' ? (v) => `대박 확률 ${pct(v)}`
+    : id === 'charm' ? (v) => `미스틱 ${uiRatePct(v + RARITIES[RARITIES.length - 1].rate)}` : (v) => `뽑기권 −${pct(v)}`;
   const tail = id === 'pouch' ? ` (골드 ×${JACKPOT_MULT})` : '';
+  if (id === 'charm') return full ? `${fmt(now)} · 최대` : `${fmt(now)} → ${fmt(next).replace(/^미스틱 /, '')}`;
   return full ? `${fmt(now)}${tail} · 최대` : `${fmt(now)} → ${fmt(next).replace(/^[^+−0-9]*/, '')}${tail}`;
 }
 function ui_time(sec) {
@@ -5831,11 +5887,14 @@ function main_boot() {
   $('msRbIcon').innerHTML = ui_icon('stone', 32);
   $('msSpIcon').innerHTML = ui_icon('crown', 32);
 
-  // ---- probability table (built once): every rarity, its colour and chance
-  const maxRate = Math.max(...RARITIES.map((r) => r.rate));
-  $('rateTable').innerHTML = RARITIES.map((r) => `<span class="rn" style="--rc:${r.color}">${r.name}</span>`
-    + `<span class="rb" style="--rc:${r.color}"><i style="width:${Math.max(1, Math.sqrt(r.rate / maxRate) * 100)}%"></i></span>`
-    + `<span class="rp">${uiRatePct(r.rate)}</span>`).join('');
+  // ---- probability table: every rarity, its colour and chance (gachaRates: with the 미스틱 부적).
+  // Rebuilt by update() whenever the 미스틱 부적 level changes.
+  function rateTableHtml(rates) {
+    const maxRate = Math.max(...rates.map((r) => r.rate));
+    return RARITIES.map((R, i) => { const r = rates[i].rate; return `<span class="rn" style="--rc:${R.color}">${R.name}</span>`
+      + `<span class="rb" style="--rc:${R.color}"><i style="width:${Math.max(1, Math.sqrt(r / maxRate) * 100)}%"></i></span>`
+      + `<span class="rp">${uiRatePct(r)}</span>`; }).join('');
+  }
 
   // ---- tabs
   const TABS = ['enhance', 'gacha', 'inv', 'codex', 'shop', 'rebirth'];
@@ -6721,7 +6780,8 @@ function main_boot() {
     text($('cost'), none ? '-' : formatNum(cost));
 
     // ---- gacha tab
-    const free = INV_MAX - s.inv.length;
+    const cap = invMax(s), free = cap - s.inv.length;
+    put($('rateTable'), ':rates', (s.goldShop && s.goldShop.charm) || 0, () => { $('rateTable').innerHTML = rateTableHtml(gachaRates(s)); });
     const c1 = ticketCost(s, 1), c10 = ticketCost(s, 10);
     text($('ticketCount'), formatNum(s.tickets));
     text($('invFree'), `보관함 빈칸 ${free}`);
@@ -6749,7 +6809,8 @@ function main_boot() {
     // ---- inventory tab
     const sorted = uiSortInv(s.inv, sortMode);
     const sel = selected();
-    text($('invCount'), `${s.inv.length}/${INV_MAX}`);
+    text($('invCount'), `${s.inv.length}/${cap}`);
+    cls($('invGrid'), 'scroll', cap > 25); // more than 5 rows: the grid scrolls inside its panel
     cls($('invCount'), 'full', free <= 0);
     if (tab === 'inv') {
       let cells = '';
@@ -6763,7 +6824,7 @@ function main_boot() {
           + (newUids.has(it.uid) ? '<span class="nw">NEW</span>' : '')
           + `<span class="lv">+${it.lv}</span></button>`;
       }
-      for (let i = sorted.length; i < INV_MAX; i++) cells += '<div class="cell empty"></div>';
+      for (let i = sorted.length; i < cap; i++) cells += '<div class="cell empty"></div>';
       html($('invGrid'), cells);
     }
     cls($('detEmpty'), 'show', !sel);
@@ -6916,7 +6977,7 @@ function main_boot() {
       for (const item of REBIRTH_SHOP) {
         const e = rbShopEls[item.id], n = rb.shop[item.id], c = rbCost(item.id, n);
         text(e.lv, `Lv ${formatNum(n)}`);
-        const maxed = rbShopMaxed(item.id, n); // 장인의 손 covering every level's down chance
+        const maxed = rbShopMaxed(item.id, n); // 장인의 손 covering every level's down chance, 보관함 확장 at +80
         let k = n + 1; // the next level that changes the effect (축복 adds a ticket every 2 levels)
         while (rbEffect(item.id, k) === rbEffect(item.id, n) && k < n + 10) k++;
         html(e.eff, maxed ? `${ui_esc(rebirthShopLine(item.id, n, formatNum))} · <b>최대 효과</b>`
@@ -6942,7 +7003,7 @@ function main_boot() {
       const n = s.goldShop[item.id], max = goldShopMaxLv(item.id), full = n >= max, c = goldShopCost(item.id, n);
       text(e.lv, max === Infinity ? `Lv ${n}` : `${n}/${max}`);
       text(e.eff, ui_goldShopLine(item.id, n, full));
-      text(e.cost, full ? 'MAX' : formatNum(c));
+      text(e.cost, full ? (item.id === 'charm' ? '최대' : 'MAX') : formatNum(c));
       dis(e.btn, full || s.gold < c);
     }
     // ---- shop: shard upgrades
@@ -7064,7 +7125,7 @@ function main_boot() {
       if (gachaBusy()) return null;
       const items = [], codex = [];
       for (const id of ids) {
-        if (!weaponById(id) || state.inv.length >= INV_MAX) break;
+        if (!weaponById(id) || state.inv.length >= invMax(state)) break;
         const it = { uid: state.nextUid++, id, lv: 0 };
         state.inv.push(it); items.push(it);
         codex.push(...codexRecord(state, id, 0));

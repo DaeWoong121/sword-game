@@ -4,7 +4,7 @@
 // logic.js stays one game: in the speedrun they return the neutral value (x1, +0, STAGES),
 // which keeps the speedrun bit-for-bit what it was (tests and sim/RESULT.md guard this).
 // Top-level names are prefixed mode / rb / REBIRTH because the build concatenates every module.
-import { STAGES, MAX_LV, CODEX_MILESTONES, enhanceOdds } from './balance.js';
+import { STAGES, MAX_LV, CODEX_MILESTONES, INV_MAX, enhanceOdds } from './balance.js';
 
 export const MODE_IDS = ['speedrun', 'rebirth'];
 export const MODE_NAMES = { speedrun: '스피드런 모드', rebirth: '환생모드' };
@@ -41,16 +41,23 @@ export function lvLabel(lv) { const s = lvStars(lv); return `+${lv}${s ? ' ' + s
 //           50%-of-base destroy floor holds; success never exceeds 1 - destroy)
 //  gale:    auto attack speed x (1 + 3% x lv)
 //  inherit: share of each gold-shop level kept into a new life: 1 - 0.97^lv (-> 100%)
+//  crit:    crit chance +0.1%p x lv (small on purpose; the total crit chance stops at 100%)
+//  critdmg: crit damage x (1 + 2% x lv) on top of the base x3
+//  vault:   보관함 +1 slot x lv, at most RB_VAULT_MAX levels (20 -> 100 slots; the grid scrolls)
 // next: when the effect applies ('now' at once, 'life' from the next life on).
 export const REBIRTH_SHOP = [
   { id: 'train', name: '단련', desc: '공격력이 영구히 올라요', base: 4, growth: 1.13, next: 'now' },
   { id: 'blood', name: '상인의 피', desc: '골드 획득이 영구히 늘어요', base: 4, growth: 1.13, next: 'now' },
   { id: 'gale', name: '질풍', desc: '자동 공격이 빨라져요', base: 5, growth: 1.15, next: 'now' },
+  { id: 'crit', name: '급소 간파', desc: '치명타 확률이 조금 올라요', base: 4, growth: 1.12, next: 'now' },
+  { id: 'critdmg', name: '치명 일격', desc: '치명타 피해가 올라요', base: 4, growth: 1.12, next: 'now' },
   { id: 'craft', name: '장인의 손', desc: '강화 성공 확률이 올라요 (파괴 확률은 그대로)', base: 6, growth: 1.17, next: 'now' },
   { id: 'legacy', name: '유산', desc: '새 삶을 골드를 들고 시작해요', base: 3, growth: 1.17, next: 'life' },
   { id: 'bless', name: '축복', desc: '새 삶을 뽑기권을 더 들고 시작해요 (2레벨마다 +1장)', base: 5, growth: 1.21, next: 'life' },
   { id: 'inherit', name: '계승', desc: '새 삶에 골드 강화 레벨 일부를 가져가요', base: 8, growth: 1.18, next: 'life' },
+  { id: 'vault', name: '보관함 확장', desc: '보관함 칸이 늘어나요 (최대 +80칸)', base: 3, growth: 1.07, next: 'now' },
 ];
+export const RB_VAULT_MAX = 80;
 export const REBIRTH_SHOP_IDS = REBIRTH_SHOP.map((x) => x.id);
 export function rbShopItem(id) { return REBIRTH_SHOP.find((x) => x.id === id); }
 const rbFin = (v) => (Number.isFinite(v) ? v : Number.MAX_VALUE);
@@ -68,6 +75,9 @@ export function rbEffect(id, lv) {
     case 'train': case 'blood': return Math.round(0.05 * n * 1e6) / 1e6;
     case 'gale': return Math.round(0.03 * n * 1e6) / 1e6;
     case 'craft': return Math.round(0.002 * n * 1e6) / 1e6;
+    case 'crit': return Math.round(0.001 * n * 1e6) / 1e6;
+    case 'critdmg': return Math.round(0.02 * n * 1e6) / 1e6;
+    case 'vault': return Math.min(RB_VAULT_MAX, n);
     case 'legacy': return 300 * n * n;
     case 'bless': return Math.floor(n / 2);
     case 'inherit': return 1 - Math.pow(0.97, n);
@@ -78,7 +88,11 @@ export function rbEffect(id, lv) {
 // 장인의 손 only turns 'down' into 'success', so it stops mattering once it covers the largest
 // down chance of any level (36.5%p at +15): from there it is at its full effect and not sold.
 export const RB_CRAFT_USEFUL = Math.max(...Array.from({ length: MAX_LV + 2 }, (_, lv) => enhanceOdds(lv).down));
-export function rbShopMaxed(id, lv) { return id === 'craft' && rbEffect('craft', lv) >= RB_CRAFT_USEFUL - 1e-9; }
+// 보관함 확장 stops at RB_VAULT_MAX levels. Every other item has no cap.
+export function rbShopMaxed(id, lv) {
+  if (id === 'vault') return (lv || 0) >= RB_VAULT_MAX;
+  return id === 'craft' && rbEffect('craft', lv) >= RB_CRAFT_USEFUL - 1e-9;
+}
 
 // The rebirth-only part of a state (state.rb): kept across lives.
 //  count: rebirths done · stones: 환생석 held · bestStage: highest stage ever reached
@@ -100,6 +114,10 @@ export function modeAtkMult(state) { return isRebirth(state) ? 1 + rbEffect('tra
 export function modeGoldMult(state) { return isRebirth(state) ? 1 + rbEffect('blood', rbLv(state, 'blood')) : 1; }
 export function modeAutoMult(state) { return isRebirth(state) ? 1 + rbEffect('gale', rbLv(state, 'gale')) : 1; }
 export function modeLuck(state) { return isRebirth(state) ? rbEffect('craft', rbLv(state, 'craft')) : 0; }
+export function modeCrit(state) { return isRebirth(state) ? rbEffect('crit', rbLv(state, 'crit')) : 0; }
+export function modeCritMult(state) { return isRebirth(state) ? 1 + rbEffect('critdmg', rbLv(state, 'critdmg')) : 1; }
+// 보관함 size: INV_MAX, plus the 보관함 확장 levels in the rebirth mode.
+export function invMax(state) { return INV_MAX + (isRebirth(state) ? rbEffect('vault', rbLv(state, 'vault')) : 0); }
 
 // Look of an endless stage: the five zones repeat every 50 stages; each lap (1 = stages
 // 51..100, ...) gets its own tint and a name prefix. Lap 0 = the original stages 1..50.

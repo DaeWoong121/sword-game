@@ -1,23 +1,27 @@
-import { RARITIES, WEAPONS, INV_MAX, PITY, weaponById, ticketPrice, sellPrice, BARE_TICKET_PRICE, goldShopEffect } from './balance.js';
+import { RARITIES, WEAPONS, PITY, weaponById, ticketPrice, sellPrice, BARE_TICKET_PRICE, goldShopEffect, gachaRatesFor } from './balance.js';
 import { weaponPower, codexRecord } from './logic.js';
+import { invMax } from './mode.js';
 
 const RARITY_IDS = RARITIES.map((r) => r.id);
 
 // Rarity by cumulative rate from the top (mythic first); the last band is common.
 // pityHit restricts to unique+, guaranteeRare to rare+ (rescaling r into that band).
+// rates: [{ id, rate }] in RARITIES order (gachaRates(state): the 미스틱 부적); default the base rates.
 export const PITY_RARITY = 'unique';
-export function rollRarity(rng, { pityHit = false, guaranteeRare = false } = {}) {
+export function rollRarity(rng, { pityHit = false, guaranteeRare = false, rates = RARITIES } = {}) {
   const minIdx = pityHit ? RARITY_IDS.indexOf(PITY_RARITY) : guaranteeRare ? RARITY_IDS.indexOf('rare') : 0;
-  const allowed = RARITIES.slice(minIdx);
+  const allowed = rates.slice(minIdx);
   const total = allowed.reduce((a, r) => a + r.rate, 0);
   const r = rng() * (minIdx > 0 ? total : 1);
   let acc = 0;
-  for (let i = RARITIES.length - 1; i > minIdx; i--) {
-    acc += RARITIES[i].rate;
-    if (r < acc) return RARITIES[i].id;
+  for (let i = rates.length - 1; i > minIdx; i--) {
+    acc += rates[i].rate;
+    if (r < acc) return rates[i].id;
   }
-  return RARITIES[minIdx].id;
+  return rates[minIdx].id;
 }
+// The gacha rates of a state: base rates plus its 미스틱 부적 (gold shop) levels.
+export function gachaRates(state) { return gachaRatesFor((state && state.goldShop && state.goldShop.charm) || 0); }
 
 const rankOf = (id) => RARITY_IDS.indexOf(id);
 
@@ -32,16 +36,17 @@ export function pullCount(n) { return n === 10 ? 11 : n; }
 export function pull(state, n, rng) {
   if (state.tickets < n) return { ok: false, reason: 'tickets' };
   const count = pullCount(n);
-  if (INV_MAX - state.inv.length < count) return { ok: false, reason: 'full' };
+  if (invMax(state) - state.inv.length < count) return { ok: false, reason: 'full' };
+  const rates = gachaRates(state);
   state.tickets -= n;
   // Auto-equip only on a truly fresh start: nothing equipped and no weapon in the 보관함.
   const autoEquip = !state.inv.some((it) => it.uid === state.equip) && state.inv.length === 0;
   const rolled = [];
   for (let i = 0; i < count; i++) {
     const pityHit = state.pity >= PITY - 1;
-    let rid = rollRarity(rng, { pityHit });
+    let rid = rollRarity(rng, { pityHit, rates });
     if (n === 10 && i === count - 1 && !rolled.some((x) => rankOf(x) >= rankOf('rare')) && rankOf(rid) < rankOf('rare')) {
-      rid = rollRarity(rng, { pityHit, guaranteeRare: true });
+      rid = rollRarity(rng, { pityHit, guaranteeRare: true, rates });
     }
     state.pity = rankOf(rid) >= rankOf(PITY_RARITY) ? 0 : state.pity + 1;
     rolled.push(rid);
