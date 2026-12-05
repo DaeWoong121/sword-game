@@ -136,10 +136,16 @@ export function lvForPow(p) {
 export const DESTROY_FROM = 5, DESTROY_LO = 0.05, DESTROY_HI = 0.30, DESTROY_SHAPE = 1;
 export const DRIFT_MIN = 0.12, DRIFT_STEP = 0.07;
 // Above +MAX_LV (rebirth mode only: the speedrun stops at +MAX_LV) the odds are fixed at
-// OVER_CAP_ODDS: 25% success, 25% down, 50% destroy, starting with the +30 -> +31 attempt.
+// From the +30 -> +31 attempt (rebirth mode only): starts at 25% success / 25% down / 50% destroy,
+// then every level moves 0.5%p from success to destroy until 5% / 25% / 70% (+70 and above).
 export const OVER_CAP_ODDS = { success: 0.25, down: 0.25, destroy: 0.5 };
+export const OVER_CAP_STEP = 0.005, OVER_CAP_MIN_SUCCESS = 0.05;
+export function overCapOdds(lv) {
+  const shift = Math.min(OVER_CAP_ODDS.success - OVER_CAP_MIN_SUCCESS, OVER_CAP_STEP * Math.max(0, lv - MAX_LV));
+  return { success: OVER_CAP_ODDS.success - shift, down: OVER_CAP_ODDS.down, destroy: OVER_CAP_ODDS.destroy + shift };
+}
 export function enhanceOdds(lv) {
-  if (lv >= MAX_LV) return { ...OVER_CAP_ODDS };
+  if (lv >= MAX_LV) return overCapOdds(lv);
   if (lv <= 2) return { success: 1, down: 0, destroy: 0 };
   const destroy = lv < DESTROY_FROM ? 0
     : DESTROY_LO + (DESTROY_HI - DESTROY_LO) * Math.pow((lv - DESTROY_FROM) / (MAX_LV - DESTROY_FROM), DESTROY_SHAPE);

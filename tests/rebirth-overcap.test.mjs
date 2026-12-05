@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_LV, enhanceOdds, enhanceCost, swordAtk, lvPow, shardsOnDestroy, OVER_CAP_ODDS } from '../src/balance.js';
+import { MAX_LV, enhanceOdds, enhanceCost, swordAtk, lvPow, shardsOnDestroy, OVER_CAP_ODDS, overCapOdds } from '../src/balance.js';
 import { newState, tryEnhance, effectiveOdds, clickDamage, codexRecord } from '../src/logic.js';
 import { maxLvOf, REBIRTH_MAX_LV, lvLabel, lvStars, codexMilestonesFor } from '../src/mode.js';
 import { newRebirthGame } from '../src/rebirth.js';
@@ -18,16 +18,25 @@ test('enhance cap: speedrun stops at +30, rebirth goes on', () => {
   rb.inv[0].lv = REBIRTH_MAX_LV; assert.equal(tryEnhance(rb, () => 0).result, 'max');
 });
 
-test('above +30: 25% success, 25% down, 50% destroy; the destroy floor (half of base) holds', () => {
-  for (const lv of [30, 31, 40, 100, 999]) assert.deepEqual(enhanceOdds(lv), OVER_CAP_ODDS);
-  assert.deepEqual(OVER_CAP_ODDS, { success: 0.25, down: 0.25, destroy: 0.5 });
+test('above +30: success falls 0.5%p per level from 25% to 5%, destroy rises 50% -> 70%; floor holds', () => {
+  const close = (o, s, d, x) => ['success', 'down', 'destroy'].forEach((k, i) => assert.ok(Math.abs(o[k] - [s, d, x][i]) < 1e-9, `${k} ${o[k]}`));
+  close(enhanceOdds(30), 0.25, 0.25, 0.5);
+  close(enhanceOdds(40), 0.20, 0.25, 0.55);
+  close(enhanceOdds(50), 0.15, 0.25, 0.60);
+  close(enhanceOdds(70), 0.05, 0.25, 0.70);
+  close(enhanceOdds(999), 0.05, 0.25, 0.70);
+  for (let lv = 30; lv < 999; lv++) {
+    const a = enhanceOdds(lv), b = enhanceOdds(lv + 1);
+    assert.ok(b.success <= a.success + 1e-12 && Math.abs(a.success + a.down + a.destroy - 1) < 1e-9);
+  }
   const s = arm(newRebirthGame(), 45, 'eternity_lance'); // safe + luck traits
   s.perm.luck = 5; s.rb.shop.craft = 100000;
   const o = effectiveOdds(s);
-  assert.ok(Math.abs(o.destroy - 0.25) < 1e-12, `floor ${o.destroy}`);
+  assert.ok(Math.abs(o.destroy - overCapOdds(45).destroy / 2) < 1e-12, `floor ${o.destroy}`); // half of base
   assert.ok(o.success <= 1 - o.destroy + 1e-12 && o.down >= 0);
   const plain = effectiveOdds(arm(newRebirthGame(), 45));
-  assert.deepEqual(plain, OVER_CAP_ODDS);
+  const want = overCapOdds(45);
+  for (const k of ['success', 'down', 'destroy']) assert.ok(Math.abs(plain[k] - want[k]) < 1e-12, k);
 });
 
 test('attack and cost keep growing smoothly past +30, finite to +999', () => {
