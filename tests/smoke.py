@@ -68,7 +68,7 @@ def fake_rows(n=12):
         rows.append(r)
     rows[1]['nickname'] = '<img src=x onerror="window.__xss=1">'
     return rows
-mock = {'get': 'rows', 'post': 201, 'rows': fake_rows(20)}
+mock = {'get': 'rows', 'post': 201, 'rows': fake_rows(20), 'me_down': False}
 posts = []
 RB_ROWS = [{'nickname': f'환생자{i + 1}', 'best_stage': 140 - i * 6, 'rebirths': 3 + i, 'codex': 40 - i, 'created_at': '2026-12-04T00:00:00Z'} for i in range(8)]
 RB_ROWS[2]['nickname'] = '<img src=x onerror="window.__xss2=1">'
@@ -104,6 +104,7 @@ def acct_route(route, fn):
         tokens[tok] = nick
         return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(tok))
     if fn == 'account_me':
+        if mock['me_down']: return route.abort('internetdisconnected')
         if b['p_token'] not in tokens: return rpc_fail(route, 'BAD_TOKEN')
         return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(tokens[b['p_token']]))
     if fn == 'account_logout':
@@ -1059,6 +1060,22 @@ with sync_playwright() as p:
     check(pg4.is_visible('#rankModal'), 'play.html#ranking opens the ranking')
     check('on' in pg4.get_attribute('#rankTabSpeed', 'class'), 'play.html#ranking: the speedrun tab')
     ctx4.close()
+
+    # ---- stored login + token check that cannot reach the server: the session is kept, game starts
+    ctx6 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx6.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('game.session', JSON.stringify({ token: 'tok-offline', nickname: '오프' })); }")
+    mock['me_down'] = True
+    ctx6.route(SUPA + '/**', supa_route)
+    pg6 = ctx6.new_page()
+    pg6.goto(URL)
+    pg6.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    check(pg6.locator('.lg-wrap').count() == 0 and pg6.evaluate("() => !!localStorage.getItem('game.session')"),
+          'token check unreachable: stored session kept, game starts')
+    mock['me_down'] = False
+    pg6.reload()  # the mock does not know tok-offline -> BAD_TOKEN: cleared, login form
+    pg6.wait_for_selector('.lg-input', timeout=10000)
+    check(pg6.evaluate("() => localStorage.getItem('game.session')") is None, 'BAD_TOKEN: stored session cleared, login form shown')
+    ctx6.close()
 
     # ---- 환생모드: pick it, jump to stage 50, 마왕, 환생 confirm, shop, ranking
     ctx5 = br.new_context(viewport={'width': 1280, 'height': 800})
