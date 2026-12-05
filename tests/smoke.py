@@ -87,25 +87,41 @@ def rb_route(route):
         return route.fulfill(status=201, headers=CORS, body='')
     rows = sorted(rbmock['rows'], key=lambda r: (-r['best_stage'], r['rebirths']))
     return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows))
-owners = {}  # public.rank_owners: nickname -> password
-def pw_error(nick, pw):
-    # rank_check_owner: BAD_PASSWORD for 4..32 chars, the first submit claims the nickname, later ones must match
-    err = None
-    if not isinstance(pw, str) or not 4 <= len(pw) <= 32: err = 'BAD_PASSWORD'
-    elif owners.setdefault(nick, pw) != pw: err = 'WRONG_PASSWORD'
-    return err
+# ---- shared accounts mock (public.account_* RPCs, token = login session) ----
+USERS = {'강화왕': 'secret1', '환생왕': 'right12', '시드': 'seedpw1'}
+tokens = {'tok-seed': '시드'}  # token -> nickname (a deleted entry = an expired token)
+acct = []  # (function, body) of every account_* call
 def rpc_fail(route, err):
     return route.fulfill(status=400, headers=CORS, content_type='application/json', body=json.dumps({'code': 'P0001', 'message': err, 'details': None, 'hint': None}))
+def acct_route(route, fn):
+    b = route.request.post_data_json
+    acct.append((fn, b))
+    if fn == 'account_login':
+        nick, pw = b['p_nickname'], b['p_password']
+        if nick not in USERS: return rpc_fail(route, 'NO_ACCOUNT')
+        if USERS[nick] != pw: return rpc_fail(route, 'WRONG_PASSWORD')
+        tok = f'tok-{nick}-{len(acct)}'
+        tokens[tok] = nick
+        return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(tok))
+    if fn == 'account_me':
+        if b['p_token'] not in tokens: return rpc_fail(route, 'BAD_TOKEN')
+        return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(tokens[b['p_token']]))
+    if fn == 'account_logout':
+        tokens.pop(b['p_token'], None)
+        return route.fulfill(status=204, headers=CORS, body='')
+    return route.fulfill(status=404, headers=CORS, content_type='application/json', body=json.dumps({'code': 'PGRST202'}))
+def fn_missing(route, name):
+    return route.fulfill(status=404, headers=CORS, content_type='application/json', body=json.dumps({'code': 'PGRST202', 'message': f'Could not find the function public.{name}'}))
 def rb_rpc_route(route):
-    # public.submit_rebirth_rank: password check, then upsert by nickname, replaced only by a better record
+    # public.submit_rebirth_rank (token version): nickname from the token, upsert by nickname, replaced only by a better record
     req = route.request
     b = req.post_data_json
     rbrpc.append({'body': b, 'headers': req.headers})
     if rbmock['get'] == 'missing':
-        return route.fulfill(status=404, headers=CORS, content_type='application/json', body=json.dumps({'code': 'PGRST202', 'message': 'Could not find the function public.submit_rebirth_rank'}))
-    err = pw_error(b['p_nickname'], b.get('p_password'))
-    if err: return rpc_fail(route, err)
-    rec = {'nickname': b['p_nickname'], 'best_stage': b['p_best_stage'], 'rebirths': b['p_rebirths'], 'codex': b['p_codex'], 'created_at': '2026-12-04T01:00:00Z'}
+        return fn_missing(route, 'submit_rebirth_rank')
+    nick = tokens.get(b.get('p_token'))
+    if not nick: return rpc_fail(route, 'BAD_TOKEN')
+    rec = {'nickname': nick, 'best_stage': b['p_best_stage'], 'rebirths': b['p_rebirths'], 'codex': b['p_codex'], 'created_at': '2026-12-04T01:00:00Z'}
     old = [r for r in rbmock['rows'] if r['nickname'] == rec['nickname']]
     if not old:
         rbmock['rows'] = rbmock['rows'] + [rec]
@@ -113,22 +129,27 @@ def rb_rpc_route(route):
         rbmock['rows'] = [rec if r['nickname'] == rec['nickname'] else r for r in rbmock['rows']]
     return route.fulfill(status=204, headers=CORS, body='')
 def sp_rpc_route(route):
-    # public.submit_speedrun_rank: password check, then a plain insert
+    # public.submit_speedrun_rank (token version): nickname from the token, then a plain insert
     req = route.request
     b = req.post_data_json
     posts.append({'body': b, 'headers': req.headers})
+    if mock.get('fn_missing'):
+        return fn_missing(route, 'submit_speedrun_rank')
+    nick = tokens.get(b.get('p_token'))
+    if not nick: return rpc_fail(route, 'BAD_TOKEN')
     if mock['post'] != 201:
         return route.fulfill(status=mock['post'], headers=CORS, content_type='application/json',
             body=json.dumps({'code': '23514', 'message': 'new row for relation "rankings" violates check constraint', 'details': None, 'hint': None}))
-    err = pw_error(b['p_nickname'], b.get('p_password'))
-    if err: return rpc_fail(route, err)
-    rec = {k[2:]: v for k, v in b.items() if k != 'p_password'}
+    rec = {k[2:]: v for k, v in b.items() if k != 'p_token'}
+    rec['nickname'] = nick
     mock['rows'] = sorted(mock['rows'] + [dict(rec, created_at='2026-12-03T01:00:00Z')], key=lambda r: r['clear_seconds'])
     return route.fulfill(status=204, headers=CORS, body='')
 def supa_route(route):
     req = route.request
     if req.method == 'OPTIONS':
         return route.fulfill(status=204, headers=CORS)
+    if '/rest/v1/rpc/account_' in req.url:
+        return acct_route(route, req.url.split('/rpc/')[1].split('?')[0])
     if '/rest/v1/rpc/submit_rebirth_rank' in req.url:
         return rb_rpc_route(route)
     if '/rest/v1/rpc/submit_speedrun_rank' in req.url:
@@ -158,6 +179,13 @@ def supa_route(route):
     lim = int(req.url.split('limit=')[1].split('&')[0]) if 'limit=' in req.url else len(rows)
     return route.fulfill(status=200, headers=CORS, content_type='application/json', body=json.dumps(rows[:lim]))
 
+def login(pg, nick, pw):
+    # the login screen (src/login-ui.js): nickname, password, then the form's submit button
+    pg.wait_for_selector('.lg-box', timeout=10000)
+    ins = pg.locator('.lg-input')
+    ins.nth(0).fill(nick); ins.nth(1).fill(pw)
+    pg.click('.lg-btn')
+
 def no_scroll(pg, w, h):
     d = pg.evaluate('() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight })')
     return d['sw'] <= w and d['sh'] <= h, d
@@ -174,8 +202,22 @@ with sync_playwright() as p:
     pg.on('request', lambda r: requests.append(r.url) if not r.url.startswith(('file:', 'data:', 'blob:')) else None)
 
     pg.goto(URL)
+
+    # ---- login gate: the login screen comes before everything (no game, no mode select)
+    pg.wait_for_selector('.lg-box', timeout=10000)
+    check(pg.is_visible('.lg-wrap') and pg.inner_text('.lg-title') == '검 강화 대장간' and not pg.is_visible('#modeSelect')
+          and pg.evaluate('() => !window.__game'), 'first visit: login screen, game not started')
+    check(pg.is_hidden('#authBar'), 'login screen: no 로그아웃 bar yet')
+    login(pg, '강화왕', 'nope123')
+    pg.wait_for_function("() => /비밀번호가 달라요/.test(document.querySelector('.lg-err').textContent)", timeout=5000)
+    check(pg.is_visible('.lg-box') and pg.evaluate('() => !window.__game'), 'wrong password: still on the login screen')
+    pg.locator('.lg-input').nth(1).fill('secret1')
+    pg.click('.lg-btn')
     pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
     pg.wait_for_timeout(600)
+    check(pg.locator('.lg-wrap').count() == 0 and pg.is_visible('#authBar') and pg.inner_text('#authBar') == '강화왕 · 로그아웃',
+          f'logged in: top-right nickname + 로그아웃 ({pg.inner_text("#authBar")!r})')
+    check(json.loads(pg.evaluate("() => localStorage.getItem('game.session')"))['nickname'] == '강화왕', 'session stored')
 
     # ---- first visit: the mode-select screen; nothing runs behind it
     check(pg.is_visible('#modeSelect') and pg.evaluate('window.__game.mode') is None, 'first visit: mode select shown, no mode yet')
@@ -702,7 +744,7 @@ with sync_playwright() as p:
     pg.click('#tab_enhance')
 
     # ---- online ranking modal (mocked server)
-    check(not requests, f'no network request before the ranking is opened ({requests[:3]})')
+    check(all('/rpc/account_' in u for u in requests), f'no ranking request before the ranking is opened, only the login ({requests[:4]})')
     pg.click('#rankBtn')
     pg.wait_for_selector('#rankRows tr', timeout=5000)
     nrows = pg.locator('#rankRows tr').count()
@@ -785,52 +827,52 @@ with sync_playwright() as p:
           f'under 10 min: can still submit ({pg.inner_text("#rankMsg")!r})')
     pg.evaluate('() => { const s = window.__game.state; s.playTime = 3723.4; s.stats.destroys = 7; s.stats.pulls = 64; s.bestLv = 19; s.stats.bestRarity = 5; window.__game.showEnding(); }')
     check(not pg.is_disabled('#rankSubmit') and '1:02:03' in pg.inner_text('#rankMsg'), f'10 min+: form enabled ({pg.inner_text("#rankMsg")!r})')
-    pg.click('#rankSubmit')
-    check(pg.inner_text('#rankMsg') == '닉네임을 입력하세요' and not posts, 'empty nickname: message, nothing sent')
-    pg.fill('#rankName', '   ')
-    pg.click('#rankSubmit')
-    check(pg.inner_text('#rankMsg') == '닉네임을 입력하세요' and not posts, 'blank nickname: message, nothing sent')
-    check(pg.get_attribute('#rankName', 'maxlength') == '12', 'nickname input maxlength 12')
-    check(pg.get_attribute('#rankPass', 'type') == 'password' and pg.get_attribute('#rankPass', 'maxlength') == '32', 'password input: type=password, maxlength 32')
-    check('다른 곳에서 쓰는 비밀번호는 쓰지 마세요' in pg.inner_text('#rankForm') and '이 브라우저에 기억' in pg.inner_text('#rankForm') and not pg.is_checked('#rankRem'), 'ending: password hint, remember box off')
-    pg.fill('#rankName', '  강화왕  ')
-    pg.click('#rankSubmit')
-    check(pg.inner_text('#rankMsg') == '비밀번호는 4~32자로 해주세요' and not posts, 'no password: message, nothing sent')
-    pg.fill('#rankPass', 'abc')
-    pg.click('#rankSubmit')
-    check(pg.inner_text('#rankMsg') == '비밀번호는 4~32자로 해주세요' and not posts, 'short password: message, nothing sent')
-    mock['post'] = 400
-    pg.fill('#rankPass', 'secret1')
+    check('강화왕' in pg.inner_text('#rankForm') and pg.locator('#rankName, #rankPass, #rankRem').count() == 0
+          and '비밀번호' not in pg.inner_text('#rankForm'), 'ending: registers under the account nickname, no password / nickname fields')
+    # the token function is not on the server yet: "update needed", no password / insert fallback
+    mock['fn_missing'] = True
+    n0 = len(posts)
     pg.click('#rankSubmit')
     pg.wait_for_function("() => document.querySelector('#rankMsg').classList.contains('bad')", timeout=5000)
-    check(len(posts) == 1 and '허용 범위' in pg.inner_text('#rankMsg') and not pg.is_disabled('#rankSubmit') and S(pg, 'rankSubmitted') is False,
+    check(pg.inner_text('#rankMsg') == '랭킹 서버 업데이트가 필요해요' and len(posts) == n0 + 1 and not pg.is_disabled('#rankSubmit') and S(pg, 'rankSubmitted') is False,
+          f'function missing: update-needed message, retry allowed ({pg.inner_text("#rankMsg")!r})')
+    mock['fn_missing'] = False
+    mock['post'] = 400
+    pg.click('#rankSubmit')
+    pg.wait_for_function("() => /허용 범위/.test(document.querySelector('#rankMsg').textContent)", timeout=5000)
+    check(not pg.is_disabled('#rankSubmit') and S(pg, 'rankSubmitted') is False,
           f'server 400: error shown, retry allowed ({pg.inner_text("#rankMsg")!r})')
     pg.screenshot(path=os.path.join(DIST, 'shot-ending-error.png'))
     mock['post'] = 201
-    owners['강화왕'] = 'other-pw'  # somebody else owns the nickname
+    # the token expired: back to the login screen, the save stays, and after logging in the run can still be sent
+    old_tok = json.loads(pg.evaluate("() => localStorage.getItem('game.session')"))['token']
+    tokens.pop(old_tok)
     pg.click('#rankSubmit')
-    pg.wait_for_function("() => /다른 비밀번호/.test(document.querySelector('#rankMsg').textContent)", timeout=5000)
-    check(pg.inner_text('#rankMsg') == '이 닉네임은 다른 비밀번호로 등록돼 있어요' and pg.evaluate("() => document.querySelector('#rankMsg').classList.contains('bad')")
-          and S(pg, 'rankSubmitted') is False and not pg.is_disabled('#rankSubmit') and 'secret1' not in pg.inner_text('body'), 'wrong password: friendly error, retry allowed, password not shown')
-    check(pg.evaluate("() => localStorage.getItem('swordforge.rankcred')") is None, 'wrong password: nothing remembered')
-    pg.fill('#rankPass', 'other-pw')
-    pg.check('#rankRem')
+    pg.wait_for_selector('.lg-box', timeout=10000)
+    sv = json.loads(pg.evaluate("() => localStorage.getItem('swordforge.v2')"))
+    check(pg.evaluate("() => localStorage.getItem('game.session')") is None and sv.get('cleared') is True and sv.get('playTime') == 3723.4 and not sv.get('rankSubmitted'),
+          'BAD_TOKEN on submit: session cleared, login screen, game save intact')
+    login(pg, '강화왕', 'secret1')
+    pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    pg.wait_for_timeout(300)
+    check(pg.is_visible('#ending') and S(pg, 'cleared') is True and S(pg, 'playTime') == 3723.4, 'after logging in again: the ending with the same run')
+    new_tok = json.loads(pg.evaluate("() => localStorage.getItem('game.session')"))['token']
     pg.click('#rankSubmit')
     pg.wait_for_function("() => /지금 \\d+위|TOP 20 밖|확인하세요\\)/.test(document.querySelector('#rankMsg').textContent)", timeout=5000)
     msg = pg.inner_text('#rankMsg')
     check(msg == '등록됐어요! 지금 7위', f'submit: shows the position ({msg!r})')
     body, hd = dict(posts[-1]['body']), posts[-1]['headers']
-    check(body.pop('p_password') == 'other-pw', 'submit: the password goes in the RPC body')
+    check(body.pop('p_token') == new_tok and 'p_nickname' not in body and 'p_password' not in body, 'submit: the login token goes in the RPC body, no nickname / password')
     body = {k[2:]: v for k, v in body.items()}
     # stats.bestRarity was set to legend, but a mythic from the forced pulls is still held
     cw = G(pg, 'return s.clearWeapon;')
-    check(body == {'nickname': '강화왕', 'clear_seconds': 3723, 'destroys': 7, 'best_level': 19, 'best_rarity': 'mythic', 'pulls': 64,
+    check(body == {'clear_seconds': 3723, 'destroys': 7, 'best_level': 19, 'best_rarity': 'mythic', 'pulls': 64,
                    'clear_weapon': 'golddragon_fang', 'clear_rarity': 'mythic', 'clear_level': cw['lv']} and cw['id'] == 'golddragon_fang',
           f'submit: record sent ({body})')
     check(hd.get('apikey') == SUPA_KEY and 'authorization' not in hd and hd.get('content-type', '').startswith('application/json'), f'submit: apikey header only ({hd})')
-    check(S(pg, 'rankSubmitted') is True and pg.is_disabled('#rankSubmit') and pg.is_disabled('#rankName'), 'submit: no second submit for this run')
+    check(S(pg, 'rankSubmitted') is True and pg.is_disabled('#rankSubmit'), 'submit: no second submit for this run')
     check('"rankSubmitted":true' in pg.evaluate("() => localStorage.getItem('swordforge.v2')"), 'submit: saved')
-    check(json.loads(pg.evaluate("() => localStorage.getItem('swordforge.rankcred')")) == {'n': '강화왕', 'p': 'other-pw'}, 'remember box: nickname + password stored')
+    check(pg.evaluate("() => localStorage.getItem('swordforge.rankcred')") is None, 'no password stored by the game')
     pg.screenshot(path=os.path.join(DIST, 'shot-ending-rank.png'))
     pg.click('#endRank')
     pg.wait_for_selector('#rankRows tr.me', timeout=5000)
@@ -920,9 +962,25 @@ with sync_playwright() as p:
     ok, d = no_scroll(pg, 1280, 800)
     check(ok, f'back to 1280x800: no scroll ({d})')
 
+    # ---- logout: back to the login screen, the game save stays; logging in again returns to the game
+    mem = {'stage': S(pg, 'stage'), 'inv': S(pg, 'inv.length'), 'gold': S(pg, 'gold')}
+    tok_now = json.loads(pg.evaluate("() => localStorage.getItem('game.session')"))['token']
+    pg.click('#authLogout')
+    pg.wait_for_selector('.lg-box', timeout=10000)
+    check(pg.is_visible('.lg-wrap') and pg.evaluate('() => !window.__game') and pg.evaluate("() => localStorage.getItem('game.session')") is None
+          and ('account_logout', {'p_token': tok_now}) in acct and tok_now not in tokens, 'logout: login screen, session gone, server told')
+    sv_after = pg.evaluate("() => localStorage.getItem('swordforge.v2')")
+    sa = json.loads(sv_after or 'null') or {}
+    check(sa and sa['stage'] == mem['stage'] and len(sa['inv']) == mem['inv'] and sa['gold'] >= mem['gold'], f'logout: the game is saved and kept ({mem}, {str(sa)[:80]})')
+    login(pg, '강화왕', 'secret1')
+    pg.wait_for_function('window.__game && window.__game.state', timeout=10000)
+    check(pg.is_visible('#authBar') and S(pg, 'gold') >= sa['gold'] and S(pg, 'stage') == mem['stage'], 'logging in again: the game continues from the same save')
+    ok, d = no_scroll(pg, 1280, 800)
+    check(ok, f'with the 로그아웃 bar: no scroll at 1280x800 ({d})')
+
     others = [u for u in requests if not u.startswith(SUPA + '/rest/v1/rankings')]
     others = [u for u in others if not u.startswith(SUPA + '/rest/v1/rebirth_rankings')]
-    others = [u for u in others if not u.startswith(SUPA + '/rest/v1/rpc/submit_')]
+    others = [u for u in others if not u.startswith((SUPA + '/rest/v1/rpc/submit_', SUPA + '/rest/v1/rpc/account_'))]
     check(requests and not others, f'network: only the ranking API ({len(requests)} requests, others {others[:3]})')
     check(not errs, f'no console/page errors ({errs[:5]})')
 
@@ -930,11 +988,13 @@ with sync_playwright() as p:
     ctx2 = br.new_context(viewport={'width': 1280, 'height': 800})
     ctx2.add_init_script('''Object.defineProperty(window, 'localStorage', { configurable: true,
         get() { throw new DOMException('denied', 'SecurityError'); } });''')
+    ctx2.route(SUPA + '/**', supa_route)
     pg2 = ctx2.new_page()
     errs2 = []
     pg2.on('pageerror', lambda e: errs2.append('pageerror: ' + str(e)))
     pg2.on('console', lambda m: errs2.append('console: ' + m.text) if m.type == 'error' else None)
     pg2.goto(URL)
+    login(pg2, '강화왕', 'secret1')  # localStorage is blocked: the session falls back to sessionStorage
     pg2.wait_for_function('window.__game && window.__game.state', timeout=10000)
     pg2.wait_for_timeout(300)
     check(pg2.is_visible('#modeSelect'), 'storage blocked: mode select (no remembered mode)')
@@ -990,6 +1050,7 @@ with sync_playwright() as p:
 
     # ---- play.html#ranking opens the ranking at once
     ctx4 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx4.add_init_script("localStorage.setItem('game.session', JSON.stringify({ token: 'tok-seed', nickname: '시드' }))")  # a stored, still valid login
     mock['get'] = 'rows'
     ctx4.route(SUPA + '/**', supa_route)
     pg4 = ctx4.new_page()
@@ -1007,6 +1068,7 @@ with sync_playwright() as p:
     pg5.on('pageerror', lambda e: errs5.append('pageerror: ' + str(e)))
     pg5.on('console', lambda m: errs5.append('console: ' + m.text) if m.type == 'error' and not m.text.startswith('Failed to load resource') else None)
     pg5.goto(URL)
+    login(pg5, '환생왕', 'right12')
     pg5.wait_for_function('window.__game && window.__game.state', timeout=10000)
     # a speedrun save that the rebirth mode must never touch
     marker = pg5.evaluate('''() => { const s = window.__game.state; const o = JSON.parse(JSON.stringify(s)); o.gold = 4242; o.stage = 7; o.maxStage = 7;
@@ -1114,28 +1176,20 @@ with sync_playwright() as p:
     check(S(pg5, 'stats.enhances') == n42 + 1, 'an attempt at +42 runs')
     pg5.evaluate('() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.id !== "genesis_blade"); s.equip = null; s.protect = 0; s.gold = 0; }')
     pg5.click('#tab_rebirth')
-    # Space inside the nickname field types a space and does not attack
-    k0 = pg5.evaluate('window.__game.attackClicks')
-    pg5.click('#rbRankName')
-    pg5.keyboard.type('환생 왕')
-    check(pg5.input_value('#rbRankName') == '환생 왕' and pg5.evaluate('window.__game.attackClicks') == k0, 'Space in the nickname field types, no attack')
-    # ranking: submit the best record, then the 환생 tab of the modal
-    pg5.fill('#rbRankName', '환생왕')
+    # ranking: submit the best record (as the logged-in nickname), then the 환생 tab of the modal
+    check('환생왕' in pg5.inner_text('.rbRankBox') and pg5.locator('#rbRankName, #rbRankPass, #rbRankRem').count() == 0, 'rebirth: registers under the account nickname, no password field')
+    rbmock['get'] = 'missing'
     pg5.click('#rbRankSubmit')
-    check(pg5.inner_text('#rbRankMsg') == '비밀번호는 4~32자로 해주세요' and not rbrpc, 'rebirth: no password, nothing sent')
-    check(pg5.get_attribute('#rbRankPass', 'type') == 'password' and pg5.get_attribute('#rbRankPass', 'maxlength') == '32', 'rebirth: password input')
-    owners['환생왕'] = 'right12'
-    pg5.fill('#rbRankPass', 'wrong12')
-    pg5.click('#rbRankSubmit')
-    pg5.wait_for_function("() => /다른 비밀번호/.test(document.querySelector('#rbRankMsg').textContent)", timeout=5000)
-    check(pg5.inner_text('#rbRankMsg') == '이 닉네임은 다른 비밀번호로 등록돼 있어요' and not pg5.is_disabled('#rbRankSubmit'), 'rebirth: wrong password message, retry allowed')
-    pg5.fill('#rbRankPass', 'right12')
-    pg5.check('#rbRankRem')
+    pg5.wait_for_function("() => /서버 업데이트/.test(document.querySelector('#rbRankMsg').textContent)", timeout=5000)
+    check(pg5.inner_text('#rbRankMsg') == '랭킹 서버 업데이트가 필요해요' and not pg5.is_disabled('#rbRankSubmit') and not rbposts, 'rebirth: function missing -> update-needed message, no insert')
+    rbmock['get'] = 'rows'
     pg5.click('#rbRankSubmit')
     pg5.wait_for_function("() => /등록됐어요/.test(document.querySelector('#rbRankMsg').textContent)", timeout=5000)
     last = (rbrpc[-1]['body'] if rbrpc else {})
-    check(json.loads(pg5.evaluate("() => localStorage.getItem('swordforge.rankcred')")) == {'n': '환생왕', 'p': 'right12'}, 'rebirth: remembered')
-    check(last.get('p_password') == 'right12' and last.get('p_nickname') == '환생왕' and last.get('p_best_stage') == 63 and last.get('p_rebirths') == 1 and last.get('p_codex', 0) >= 1 and not rbposts, f'rebirth record sent through the RPC ({last})')
+    tok5 = json.loads(pg5.evaluate("() => localStorage.getItem('game.session')"))['token']
+    check(last.get('p_token') == tok5 and 'p_nickname' not in last and 'p_password' not in last and last.get('p_best_stage') == 63
+          and last.get('p_rebirths') == 1 and last.get('p_codex', 0) >= 1 and not rbposts, f'rebirth record sent through the token RPC ({last})')
+    check(any(r['nickname'] == '환생왕' for r in rbmock['rows']), 'rebirth: stored under the account nickname')
     check(pg5.is_disabled('#rbRankSubmit'), 'same record cannot be sent twice')
     pg5.click('#rbRankOpen')
     pg5.wait_for_selector('#rbRankRows tr', timeout=5000)

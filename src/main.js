@@ -8,9 +8,9 @@ import { newState, equipped, weaponPower, autoEquipBest, tryEnhance, effectiveOd
   buyGoldShop, spawnMonster, codexRecord } from './logic.js';
 import { pull, pullCount, ticketCost, buyTickets, equip, sell, needsConfirm, gachaRates } from './gacha.js';
 import { SAVE_KEY, saveToStorage, loadFromStorage, loadMode, saveMode, clearSave } from './save.js';
-import { rankRecordFromState, validateNickname, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
+import { rankRecordFromState, rankTimeProblem, submitRanking, fetchRankings, fetchRankPosition,
   rankFormatTime, rankRarity, rankClearWeapon, rankBestRarity,
-  rankPasswordProblem, rbRankRecord, rbRankIsBetter, rbRankCompare, submitRebirthRanking, fetchRebirthRankings, RB_RANK_NOT_READY } from './ranking.js';
+  rbRankRecord, rbRankIsBetter, rbRankCompare, submitRebirthRanking, fetchRebirthRankings, RB_RANK_NOT_READY } from './ranking.js';
 import { isRebirth, MODE_NAMES, REBIRTH_SHOP, REBIRTH_FROM, rbCost, rbEffect, rbLapLook, maxLvOf, lvLabel, rbShopMaxed, invMax } from './mode.js';
 import { canRebirth, rebirthGain, rebirthStonesAt, doRebirth, buyRebirthShop, rebirthShopLine, REBIRTH_RESETS, REBIRTH_KEEPS,
   REBIRTH_DEMON_BONUS, REBIRTH_DEMON_FIRST } from './rebirth.js';
@@ -84,8 +84,22 @@ function ui_nameHtml(item) {
   return `<span class="plus">${lvLabel(item.lv)}</span><span class="nm">${ui_esc(w.name)}</span>`; // '+42 ★' past +30 (rebirth)
 }
 
-function main_boot() {
+function main_boot(session) {
   const $ = (id) => document.getElementById(id);
+  // Logged in as session.nickname (token session.token): the nickname of every ranking record.
+  // Logging out (or an expired token) goes back to the login screen; the game save is never touched.
+  $('authName').textContent = session.nickname;
+  $('authName').title = session.nickname;
+  document.querySelectorAll('.authNick').forEach((e) => { e.textContent = session.nickname; });
+  $('authBar').hidden = false;
+  function authRelogin() { save(); clearSession(); location.reload(); }
+  $('authLogout').addEventListener('click', async () => {
+    if (rankBusy || rbRankBusy) return; // a ranking submit must finish first
+    $('authLogout').disabled = true;
+    save();
+    await authLogout(session.token); // always clears the stored session
+    location.reload();
+  });
   const rng = Math.random;
   // Game mode: the last one played (swordforge.mode), or none on the first visit: then the
   // mode-select screen is shown and the game does not run (no play time) until one is picked.
@@ -640,47 +654,28 @@ function main_boot() {
   $('rankModal').addEventListener('click', (e) => { if (e.target === $('rankModal')) rankClose(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rankShown()) rankClose(); });
 
-  // "이 브라우저에 기억": nickname + password in localStorage, only while a form's box is checked.
-  const RANK_CRED_KEY = 'swordforge.rankcred';
-  function credLoad() {
-    try { const c = JSON.parse(localStorage.getItem(RANK_CRED_KEY) || 'null'); return c && typeof c.n === 'string' && typeof c.p === 'string' ? c : null; } catch { return null; }
-  }
-  function credSave(remember, nick, pass) {
-    try { if (remember) localStorage.setItem(RANK_CRED_KEY, JSON.stringify({ n: nick, p: pass })); else localStorage.removeItem(RANK_CRED_KEY); } catch { /* storage blocked */ }
-  }
-  (function credPrefill() {
-    const c = credLoad();
-    if (!c) return;
-    for (const pre of ['rank', 'rbRank']) { $(pre + 'Name').value = c.n; $(pre + 'Pass').value = c.p; $(pre + 'Rem').checked = true; }
-  })();
+  try { localStorage.removeItem('swordforge.rankcred'); } catch { /* storage blocked */ } // old versions kept a password here
+  const rankFail = (r) => { if (r.badToken) { authRelogin(); return true; } return false; };
   function rankMsg(msg, kind = '') { const el = $('rankMsg'); el.textContent = msg; el.className = 'rankMsg ' + kind; }
   function rankFormRefresh() {
     const sec = Math.round(state.playTime), problem = rankTimeProblem(sec), done = !!state.rankSubmitted;
-    $('rankName').disabled = done || !!problem || rankBusy;
-    $('rankPass').disabled = $('rankName').disabled; $('rankRem').disabled = $('rankName').disabled;
     $('rankSubmit').disabled = done || !!problem || rankBusy;
     if (rankBusy) return;
     if (done) rankMsg(rankDoneMsg || '이번 기록은 랭킹에 등록했어요', 'ok');
     else if (problem) rankMsg(problem, 'bad');
-    else rankMsg(`클리어 시간 ${rankFormatTime(sec)} · 닉네임과 비밀번호를 적고 랭킹에 등록하세요`);
+    else rankMsg(`클리어 시간 ${rankFormatTime(sec)} · ${session.nickname} 이름으로 랭킹에 등록해요`);
   }
   async function rankSubmitRun() {
     if (rankBusy || state.rankSubmitted || !state.cleared) return;
     const problem = rankTimeProblem(Math.round(state.playTime));
     if (problem) { rankMsg(problem, 'bad'); return; }
-    const v = validateNickname($('rankName').value);
-    if (!v.ok) { rankMsg(v.reason, 'bad'); $('rankName').focus(); return; }
-    $('rankName').value = v.value;
-    const pass = $('rankPass').value;
-    if (rankPasswordProblem(pass)) { rankMsg(rankPasswordProblem(pass), 'bad'); $('rankPass').focus(); return; }
-    const record = rankRecordFromState(state, v.value), run = state;
+    const record = rankRecordFromState(state, session.nickname), run = state;
     rankBusy = true;
     rankFormRefresh();
     rankMsg('등록하는 중…', 'busy');
-    const r = await submitRanking(record, { password: pass });
+    const r = await submitRanking(record, { token: session.token });
     if (state !== run) return; // the game was reset meanwhile
-    if (!r.ok) { rankBusy = false; rankFormRefresh(); rankMsg(r.error, 'bad'); return; }
-    credSave($('rankRem').checked, v.value, pass);
+    if (!r.ok) { rankBusy = false; rankFormRefresh(); rankMsg(r.error, 'bad'); rankFail(r); return; }
     state.rankSubmitted = true;
     rankMine = record;
     save();
@@ -693,7 +688,6 @@ function main_boot() {
     rankFormRefresh();
   }
   $('rankSubmit').addEventListener('click', rankSubmitRun);
-  for (const id of ['rankName', 'rankPass']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rankSubmitRun(); } });
 
   // Clears everything that belongs to the screen, not to the save (after a reset, a 환생 or
   // a mode switch the state object is replaced).
@@ -707,7 +701,7 @@ function main_boot() {
     gachaPending = false; gachaRun = null;
     newUids.clear(); selUid = null; disarmSell(); disarmBatch();
     notes.gachaMsg = null; notes.invMsg = null;
-    rankBusy = false; rankDoneMsg = null; $('rankName').value = '';
+    rankBusy = false; rankDoneMsg = null;
     rbRankBusy = false; rbConfirmClose();
     hideEnding();
     lastTickets = state.tickets;
@@ -854,22 +848,16 @@ function main_boot() {
   function rbRankMsg(msg, kind = '') { const el = $('rbRankMsg'); el.textContent = msg; el.className = 'rankMsg ' + kind; }
   async function rbRankSubmit() {
     if (rbRankBusy || !isRebirth(state)) return;
-    const v = validateNickname($('rbRankName').value);
-    if (!v.ok) { rbRankMsg(v.reason, 'bad'); $('rbRankName').focus(); return; }
-    $('rbRankName').value = v.value;
-    const pass = $('rbRankPass').value;
-    if (rankPasswordProblem(pass)) { rbRankMsg(rankPasswordProblem(pass), 'bad'); $('rbRankPass').focus(); return; }
-    const rec = rbRankRecord(state, v.value);
+    const rec = rbRankRecord(state, session.nickname);
     if (!rbRankIsBetter(rec, state.rb.rankStage, state.rb.rankRebirths)) { rbRankMsg('이미 등록한 기록이에요 — 더 높이 올라가면 다시 등록할 수 있어요'); return; }
     rbRankBusy = true;
     rbRankMsg('등록하는 중…', 'busy');
     update();
     const before = rbRankCompare(rec, rbRankRows); // against the last fetched list, if any
-    const r = await submitRebirthRanking(rec, { password: pass });
+    const r = await submitRebirthRanking(rec, { token: session.token });
     rbRankBusy = false;
     if (!isRebirth(state)) return; // the mode was switched meanwhile
-    if (!r.ok) { rbRankMsg(r.error, r.missing ? '' : 'bad'); update(); return; }
-    credSave($('rbRankRem').checked, v.value, pass);
+    if (!r.ok) { rbRankMsg(r.error, r.missing ? '' : 'bad'); update(); rankFail(r); return; }
     state.rb.rankStage = rec.best_stage; state.rb.rankRebirths = rec.rebirths;
     rbRankMine = rec;
     save();
@@ -880,7 +868,6 @@ function main_boot() {
     update();
   }
   $('rbRankSubmit').addEventListener('click', rbRankSubmit);
-  for (const id of ['rbRankName', 'rbRankPass']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); rbRankSubmit(); } });
   $('rbRankOpen').addEventListener('click', () => rankOpen('rebirth'));
 
   // ---- canvas banners: one at a time; a held banner (보스 격파!, 시간 초과!)
@@ -1257,8 +1244,7 @@ function main_boot() {
       const rec = rbRankRecord(s, 'x');
       text($('rbRankMine'), `최고 스테이지 ${rec.best_stage} · 환생 ${rec.rebirths}회 · 도감 ${rec.codex}/42`);
       dis($('rbRankSubmit'), rbRankBusy || !rbRankIsBetter(rec, rb.rankStage, rb.rankRebirths));
-      dis($('rbRankName'), rbRankBusy); dis($('rbRankPass'), rbRankBusy); dis($('rbRankRem'), rbRankBusy);
-      if (!rbRankBusy && !$('rbRankMsg').textContent) rbRankMsg(rb.rankStage ? `등록한 기록: 스테이지 ${rb.rankStage} · 환생 ${rb.rankRebirths}회` : '닉네임과 비밀번호를 적고 언제든 기록을 올리세요');
+      if (!rbRankBusy && !$('rbRankMsg').textContent) rbRankMsg(rb.rankStage ? `등록한 기록: 스테이지 ${rb.rankStage} · 환생 ${rb.rankRebirths}회` : `${session.nickname} 이름으로 언제든 기록을 올리세요`);
       const shopBuy = REBIRTH_SHOP.some((it) => !rbShopMaxed(it.id, rb.shop[it.id]) && rb.stones >= rbCost(it.id, rb.shop[it.id]));
       const br = $('badge_rebirth');
       text(br, can ? '!' : shopBuy ? '+' : '');
@@ -1414,4 +1400,5 @@ function main_boot() {
   if (document.visibilityState !== 'hidden') start();
 }
 
-main_boot();
+// Login first (a stored token that is still valid skips the form), then the usual flow: mode select -> game.
+mountLogin(document.body, { title: '검 강화 대장간', onAuthed: (session) => main_boot(session) });

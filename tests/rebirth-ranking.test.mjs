@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RANK_URL, RANK_KEY, rbRankRecord, rbRankIsBetter, rbRankDedupe, rbRankCompare, submitRebirthRanking, fetchRebirthRankings,
-  RB_RANK_NOT_READY, RB_RANK_FETCH, submitRanking, rankPasswordProblem, RANK_WRONG_PASSWORD, RANK_BAD_PASSWORD } from '../src/ranking.js';
+  RB_RANK_NOT_READY, RB_RANK_FETCH, RANK_UPDATE_NEEDED, RANK_BAD_TOKEN } from '../src/ranking.js';
 import { newRebirthGame } from '../src/rebirth.js';
 
 function stubFetch(impl) {
@@ -35,46 +35,48 @@ test('rbRankDedupe: best_stage desc, rebirths asc, one row per nickname, top N',
   assert.equal(rbRankDedupe(rows, 2).length, 2);
 });
 
-test('submitRebirthRanking: RPC submit_rebirth_rank with p_* body and the publishable key', async () => {
+test('submitRebirthRanking: RPC submit_rebirth_rank with p_token body (no nickname) and the publishable key', async () => {
   const f = stubFetch(() => Promise.resolve(new Response(null, { status: 204 })));
   try {
     const rec = { nickname: '하나', best_stage: 77, rebirths: 3, codex: 25 };
-    assert.deepEqual(await submitRebirthRanking(rec, { password: 'pw1234' }), { ok: true, via: 'rpc' });
+    assert.deepEqual(await submitRebirthRanking(rec, { token: 'tok-1' }), { ok: true, via: 'rpc' });
     assert.equal(f.calls.length, 1);
     const { url, init } = f.calls[0];
     assert.equal(url, RANK_URL + '/rest/v1/rpc/submit_rebirth_rank');
     assert.equal(init.method, 'POST'); assert.equal(init.headers.apikey, RANK_KEY); assert.equal(init.headers.Authorization, undefined);
     assert.equal(init.headers['Content-Type'], 'application/json');
-    assert.deepEqual(JSON.parse(init.body), { p_nickname: '하나', p_password: 'pw1234', p_best_stage: 77, p_rebirths: 3, p_codex: 25 });
+    assert.deepEqual(JSON.parse(init.body), { p_token: 'tok-1', p_best_stage: 77, p_rebirths: 3, p_codex: 25 });
   } finally { f.restore(); }
 });
 
-test('submitRebirthRanking: function missing (PGRST202 / 42883 / bare 404) falls back to the insert', async () => {
+test('submitRebirthRanking: function missing -> server update needed (no insert fallback); BAD_TOKEN -> badToken', async () => {
   const rec = { nickname: '하나', best_stage: 77, rebirths: 3, codex: 25 };
   for (const [status, body] of [[404, { code: 'PGRST202' }], [404, { code: '42883' }], [400, { code: '42883' }], [404, null]]) {
-    const f = stubFetch((url) => Promise.resolve(url.includes('/rpc/') ? jsonRes(status, body) : new Response(null, { status: 201 })));
+    const f = stubFetch(() => Promise.resolve(jsonRes(status, body)));
     try {
-      assert.deepEqual(await submitRebirthRanking(rec, { password: 'pw1234' }), { ok: true, via: 'insert' });
-      assert.equal(f.calls.length, 2);
-      assert.equal(f.calls[1].url, RANK_URL + '/rest/v1/rebirth_rankings');
-      assert.equal(f.calls[1].init.headers.Prefer, 'return=minimal');
-      assert.deepEqual(JSON.parse(f.calls[1].init.body), rec);
+      assert.deepEqual(await submitRebirthRanking(rec, { token: 't' }), { ok: false, error: RANK_UPDATE_NEEDED, update: true });
+      assert.equal(f.calls.length, 1);
     } finally { f.restore(); }
   }
+  let f = stubFetch(() => Promise.resolve(jsonRes(400, { code: 'P0001', message: 'BAD_TOKEN' })));
+  try {
+    assert.deepEqual(await submitRebirthRanking(rec, { token: 't' }), { ok: false, error: RANK_BAD_TOKEN, badToken: true });
+    assert.deepEqual(await submitRebirthRanking(rec, {}), { ok: false, error: RANK_BAD_TOKEN, badToken: true });
+    assert.equal(f.calls.length, 1);
+  } finally { f.restore(); }
 });
 
-test('submitRebirthRanking: errors do not fall back (range, 500, offline); fallback errors stay friendly', async () => {
+test('submitRebirthRanking: other errors stay friendly (range, 500, offline, missing table)', async () => {
   const rec = { nickname: 'a', best_stage: 50, rebirths: 0, codex: 1 };
+  const T = { token: 't' };
   let f = stubFetch(() => Promise.resolve(jsonRes(400, { code: '23514' })));
-  try { const r = await submitRebirthRanking(rec, { password: 'pw1234' }); assert.equal(r.ok, false); assert.match(r.error, /허용 범위/); assert.equal(f.calls.length, 1); } finally { f.restore(); }
+  try { const r = await submitRebirthRanking(rec, T); assert.equal(r.ok, false); assert.match(r.error, /허용 범위/); assert.equal(f.calls.length, 1); } finally { f.restore(); }
   f = stubFetch(() => Promise.resolve(jsonRes(500, { code: 'XX000' })));
-  try { const r = await submitRebirthRanking(rec, { password: 'pw1234' }); assert.match(r.error, /서버 오류 \(500\)/); assert.equal(f.calls.length, 1); } finally { f.restore(); }
+  try { const r = await submitRebirthRanking(rec, T); assert.match(r.error, /서버 오류 \(500\)/); assert.equal(f.calls.length, 1); } finally { f.restore(); }
   f = stubFetch(() => Promise.reject(new TypeError('Failed to fetch')));
-  try { const r = await submitRebirthRanking(rec, { password: 'pw1234' }); assert.equal(r.ok, false); assert.equal(f.calls.length, 1); } finally { f.restore(); }
-  f = stubFetch((url) => Promise.resolve(url.includes('/rpc/') ? jsonRes(404, { code: 'PGRST202' }) : jsonRes(409, { code: '23505' })));
-  try { const r = await submitRebirthRanking(rec, { password: 'pw1234' }); assert.equal(r.ok, false); assert.match(r.error, /이미 있는 닉네임/); } finally { f.restore(); }
-  f = stubFetch((url) => Promise.resolve(jsonRes(404, { code: 'PGRST205' })));
-  try { const r = await submitRebirthRanking(rec, { password: 'pw1234' }); assert.deepEqual(r, { ok: false, error: RB_RANK_NOT_READY, missing: true }); assert.equal(f.calls.length, 1); } finally { f.restore(); }
+  try { const r = await submitRebirthRanking(rec, T); assert.equal(r.ok, false); assert.equal(f.calls.length, 1); } finally { f.restore(); }
+  f = stubFetch(() => Promise.resolve(jsonRes(404, { code: 'PGRST205' })));
+  try { const r = await submitRebirthRanking(rec, T); assert.deepEqual(r, { ok: false, error: RB_RANK_NOT_READY, missing: true }); assert.equal(f.calls.length, 1); } finally { f.restore(); }
 });
 
 test('rbRankCompare: new / better / same / worse against the fetched rows', () => {
@@ -103,7 +105,7 @@ test('missing table (PGRST205 / 42P01): "환생 랭킹 준비 중" for fetch and
   for (const [status, code] of [[404, 'PGRST205'], [400, '42P01']]) {
     const f = stubFetch(() => Promise.resolve(jsonRes(status, { code, message: 'relation "public.rebirth_rankings" does not exist' })));
     try {
-      const a = await fetchRebirthRankings(), b = await submitRebirthRanking({ nickname: 'a', best_stage: 50, rebirths: 0, codex: 1 }, { password: 'pw1234' });
+      const a = await fetchRebirthRankings(), b = await submitRebirthRanking({ nickname: 'a', best_stage: 50, rebirths: 0, codex: 1 }, { token: 't' });
       assert.deepEqual(a, { ok: false, error: RB_RANK_NOT_READY, missing: true });
       assert.deepEqual(b, { ok: false, error: RB_RANK_NOT_READY, missing: true });
       assert.match(RB_RANK_NOT_READY, /환생 랭킹 준비 중/);
@@ -117,60 +119,7 @@ test('rebirth ranking errors stay friendly: offline, timeout, 500, bad JSON', as
   f = stubFetch(() => new Promise(() => {}));
   try { const r = await fetchRebirthRankings({ timeoutMs: 30 }); assert.match(r.error, /시간 초과/); } finally { f.restore(); }
   f = stubFetch(() => Promise.resolve(jsonRes(500, { code: 'XX000' })));
-  try { const r = await submitRebirthRanking({}, { password: 'pw1234' }); assert.match(r.error, /서버 오류 \(500\)/); assert.equal(r.missing, undefined); } finally { f.restore(); }
+  try { const r = await submitRebirthRanking({}, { token: 't' }); assert.match(r.error, /서버 오류 \(500\)/); assert.equal(r.missing, undefined); } finally { f.restore(); }
   f = stubFetch(() => Promise.resolve(new Response('nope', { status: 200 })));
   try { const r = await fetchRebirthRankings(); assert.match(r.error, /읽지 못했어요/); } finally { f.restore(); }
-});
-
-test('rebirth submit: WRONG_PASSWORD / BAD_PASSWORD map to friendly messages, no fallback', async () => {
-  const rec = { nickname: 'a', best_stage: 50, rebirths: 0, codex: 1 };
-  for (const [message, text] of [['WRONG_PASSWORD', RANK_WRONG_PASSWORD], ['BAD_PASSWORD', RANK_BAD_PASSWORD]]) {
-    const f = stubFetch(() => Promise.resolve(jsonRes(400, { code: 'P0001', message })));
-    try {
-      const r = await submitRebirthRanking(rec, { password: 'pw1234' });
-      assert.deepEqual(r, { ok: false, error: text, password: true });
-      assert.equal(f.calls.length, 1);
-    } finally { f.restore(); }
-  }
-  assert.equal(RANK_WRONG_PASSWORD, '이 닉네임은 다른 비밀번호로 등록돼 있어요');
-  assert.equal(RANK_BAD_PASSWORD, '비밀번호는 4~32자로 해주세요');
-});
-
-test('rankPasswordProblem: 4..32 characters', () => {
-  assert.equal(rankPasswordProblem('abc'), RANK_BAD_PASSWORD);
-  assert.equal(rankPasswordProblem('abcd'), null);
-  assert.equal(rankPasswordProblem('x'.repeat(32)), null);
-  assert.equal(rankPasswordProblem('x'.repeat(33)), RANK_BAD_PASSWORD);
-  assert.equal(rankPasswordProblem(undefined), RANK_BAD_PASSWORD);
-});
-
-test('submitRanking: RPC submit_speedrun_rank body; password never in the insert fallback', async () => {
-  const rec = { nickname: '강화왕', clear_seconds: 3723, destroys: 4, best_level: 27, best_rarity: 'legend', pulls: 80,
-    clear_weapon: 'dawn_blade', clear_rarity: 'legend', clear_level: 27 };
-  let f = stubFetch(() => Promise.resolve(new Response(null, { status: 204 })));
-  try {
-    assert.deepEqual(await submitRanking(rec, { password: 'pw1234' }), { ok: true, via: 'rpc' });
-    const { url, init } = f.calls[0];
-    assert.equal(url, RANK_URL + '/rest/v1/rpc/submit_speedrun_rank');
-    assert.equal(init.method, 'POST'); assert.equal(init.headers.apikey, RANK_KEY);
-    assert.deepEqual(JSON.parse(init.body), { p_nickname: '강화왕', p_password: 'pw1234', p_clear_seconds: 3723, p_destroys: 4,
-      p_best_level: 27, p_best_rarity: 'legend', p_pulls: 80, p_clear_weapon: 'dawn_blade', p_clear_rarity: 'legend', p_clear_level: 27 });
-  } finally { f.restore(); }
-  for (const [status, body] of [[404, { code: 'PGRST202' }], [404, { code: '42883' }], [404, null]]) {
-    f = stubFetch((url) => Promise.resolve(url.includes('/rpc/') ? jsonRes(status, body) : new Response(null, { status: 201 })));
-    try {
-      assert.deepEqual(await submitRanking(rec, { password: 'pw1234' }), { ok: true, via: 'insert' });
-      assert.equal(f.calls[1].url, RANK_URL + '/rest/v1/rankings');
-      assert.deepEqual(JSON.parse(f.calls[1].init.body), rec);
-      assert.ok(!f.calls[1].init.body.includes('pw1234'));
-    } finally { f.restore(); }
-  }
-  f = stubFetch(() => Promise.resolve(jsonRes(400, { code: 'P0001', message: 'WRONG_PASSWORD' })));
-  try { const r = await submitRanking(rec, { password: 'bad1234' }); assert.deepEqual(r, { ok: false, error: RANK_WRONG_PASSWORD, password: true }); assert.equal(f.calls.length, 1); } finally { f.restore(); }
-  f = stubFetch(() => Promise.resolve(jsonRes(400, { code: 'P0001', message: 'BAD_PASSWORD' })));
-  try { assert.equal((await submitRanking(rec, { password: 'x' })).error, RANK_BAD_PASSWORD); } finally { f.restore(); }
-  f = stubFetch(() => Promise.resolve(jsonRes(400, { code: '23514' })));
-  try { assert.match((await submitRanking(rec, { password: 'pw1234' })).error, /허용 범위/); assert.equal(f.calls.length, 1); } finally { f.restore(); }
-  f = stubFetch(() => Promise.reject(new TypeError('Failed to fetch')));
-  try { assert.equal((await submitRanking(rec, { password: 'pw1234' })).ok, false); assert.equal(f.calls.length, 1); } finally { f.restore(); }
 });

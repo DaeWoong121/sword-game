@@ -118,14 +118,10 @@ async function rankHttpError(res) {
 
 const rankHeaders = (extra) => Object.assign({ apikey: RANK_KEY }, extra);
 
-// ---- nickname passwords (public.rank_owners, checked inside the submit_* RPCs; see .superpowers/rbrank-sql.md) ----
-export const RANK_PASS_MIN = 4, RANK_PASS_MAX = 32;
-export const RANK_WRONG_PASSWORD = '이 닉네임은 다른 비밀번호로 등록돼 있어요';
-export const RANK_BAD_PASSWORD = '비밀번호는 4~32자로 해주세요';
-export function rankPasswordProblem(pw) {
-  const n = typeof pw === 'string' ? pw.length : 0;
-  return n >= RANK_PASS_MIN && n <= RANK_PASS_MAX ? null : RANK_BAD_PASSWORD;
-}
+// ---- token RPCs (public.submit_speedrun_rank / submit_rebirth_rank with p_token, see game-password sql/accounts.sql) ----
+// The nickname comes from the account behind the token; there is no password and no direct-insert fallback.
+export const RANK_UPDATE_NEEDED = '랭킹 서버 업데이트가 필요해요';
+export const RANK_BAD_TOKEN = '로그인이 만료됐어요 — 다시 로그인해 주세요';
 const RANK_MISSING_RPC = ['PGRST202', '42883'];
 // { code, message } of an error body ('' when it is not JSON).
 async function rankErrorInfo(res) {
@@ -138,51 +134,30 @@ async function rankErrorInfo(res) {
 function rankRpcMissing(res, info) {
   return RANK_MISSING_RPC.includes(info.code) || (res.status === 404 && !RB_RANK_MISSING_TABLE.includes(info.code));
 }
-// Password errors raised by the functions (P0001 with the message WRONG_PASSWORD / BAD_PASSWORD), else null.
-function rankPasswordError(info) {
-  if (/WRONG_PASSWORD/.test(info.message)) return RANK_WRONG_PASSWORD;
-  if (/BAD_PASSWORD/.test(info.message)) return RANK_BAD_PASSWORD;
-  return null;
-}
-// POST one of the submit_* RPCs. Returns { res } on success, { fallback: true } when the function is
-// missing, or { result } (a finished { ok:false, ... }).
+// POST one of the submit_* RPCs. Returns { res } on success or { result } (a finished { ok:false, ... }):
+// badToken: true (BAD_TOKEN: log in again), update: true (the function does not exist yet).
 async function rankRpc(name, body, timeoutMs, failure) {
+  if (!body.p_token) return { result: { ok: false, error: RANK_BAD_TOKEN, badToken: true } };
   const { res, error } = await rankFetch('/rest/v1/rpc/' + name, {
     method: 'POST', headers: rankHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
   }, timeoutMs);
   if (error) return { result: { ok: false, error } };
   if (res.ok) return { res };
   const info = await rankErrorInfo(res);
-  if (rankRpcMissing(res, info)) return { fallback: true };
-  const pe = rankPasswordError(info);
-  if (pe) return { result: { ok: false, error: pe, password: true } };
+  if (/BAD_TOKEN/.test(info.message)) return { result: { ok: false, error: RANK_BAD_TOKEN, badToken: true } };
+  if (rankRpcMissing(res, info)) return { result: { ok: false, error: RANK_UPDATE_NEEDED, update: true } };
   return { result: await failure(res) };
 }
 
-// Submit a clear. With a password the RPC submit_speedrun_rank checks / claims the nickname and inserts the
-// row (several rows per nickname are fine); while the function is missing the old direct insert is used.
-export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS, password } = {}) {
+// Submit a clear with the login token: the RPC submit_speedrun_rank inserts the row under the account's nickname
+// (several rows per nickname are fine). record.nickname is not sent.
+export async function submitRanking(record, { timeoutMs = RANK_TIMEOUT_MS, token } = {}) {
   const rpc = await rankRpc('submit_speedrun_rank', {
-    p_nickname: record.nickname, p_password: password, p_clear_seconds: record.clear_seconds, p_destroys: record.destroys,
+    p_token: token, p_clear_seconds: record.clear_seconds, p_destroys: record.destroys,
     p_best_level: record.best_level, p_best_rarity: record.best_rarity, p_pulls: record.pulls,
     p_clear_weapon: record.clear_weapon, p_clear_rarity: record.clear_rarity, p_clear_level: record.clear_level,
   }, timeoutMs, async (res) => ({ ok: false, error: await rankHttpError(res) }));
-  if (rpc.result) return rpc.result;
-  if (rpc.res) return { ok: true, via: 'rpc' };
-  const post = (body) => rankFetch('/rest/v1/rankings', {
-    method: 'POST',
-    headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
-    body: JSON.stringify(body),
-  }, timeoutMs);
-  let { res, error } = await post(record);
-  if (error) return { ok: false, error };
-  if (!res.ok && RANK_MISSING_COLUMN.includes(await rankErrorCode(res))) {
-    ({ res, error } = await post(rankLegacyRecord(record))); // table without the clear_* columns
-    if (error) return { ok: false, error };
-    if (res.ok) return { ok: true, legacy: true, via: 'insert' };
-  }
-  if (!res.ok) return { ok: false, error: await rankHttpError(res) };
-  return { ok: true, via: 'insert' };
+  return rpc.result || { ok: true, via: 'rpc' };
 }
 
 // Keep only well-formed rows (the server is trusted, but the UI never assumes shape).
@@ -312,7 +287,7 @@ async function rbRankError(res) {
   if (RB_RANK_MISSING_TABLE.includes(code)) return { error: RB_RANK_NOT_READY, missing: true };
   return { error: await rankHttpError(res) };
 }
-// RPC public.submit_rebirth_rank (see .superpowers/rbrank-sql.md): password-checked, one row per nickname, replaced only by a better record.
+// RPC public.submit_rebirth_rank (token version): one row per nickname, replaced only by a better record.
 export const RB_RANK_RPC = 'submit_rebirth_rank';
 // Compare a record with the fetched rows: 'new' (nickname not listed), 'better' (it replaces the row),
 // 'same' / 'worse' (the stored row stays). Rows are the fetch result; null when the list is unknown.
@@ -323,26 +298,11 @@ export function rbRankCompare(rec, rows) {
   if (rbRankIsBetter(rec, old.best_stage, old.rebirths)) return 'better';
   return rec.best_stage === old.best_stage && rec.rebirths === old.rebirths ? 'same' : 'worse';
 }
-async function rbRankInsert(record, timeoutMs) {
-  const { res, error } = await rankFetch('/rest/v1/' + RB_RANK_TABLE, {
-    method: 'POST',
-    headers: rankHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
-    body: JSON.stringify(record),
-  }, timeoutMs);
-  if (error) return { ok: false, error };
-  if (!res.ok) {
-    if (await rankErrorCode(res) === '23505') return { ok: false, error: '이미 있는 닉네임이에요 — 서버 업데이트 후 기록을 올릴 수 있어요' };
-    return Object.assign({ ok: false }, await rbRankError(res));
-  }
-  return { ok: true, via: 'insert' };
-}
-export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS, password } = {}) {
+export async function submitRebirthRanking(record, { timeoutMs = RANK_TIMEOUT_MS, token } = {}) {
   const rpc = await rankRpc(RB_RANK_RPC, {
-    p_nickname: record.nickname, p_password: password, p_best_stage: record.best_stage, p_rebirths: record.rebirths, p_codex: record.codex,
+    p_token: token, p_best_stage: record.best_stage, p_rebirths: record.rebirths, p_codex: record.codex,
   }, timeoutMs, async (res) => Object.assign({ ok: false }, await rbRankError(res)));
-  if (rpc.result) return rpc.result;
-  if (rpc.res) return { ok: true, via: 'rpc' };
-  return rbRankInsert(record, timeoutMs); // the SQL was not run yet
+  return rpc.result || { ok: true, via: 'rpc' };
 }
 // TOP `limit` nicknames (each at its best): reads RB_RANK_FETCH rows and dedupes them.
 export const RB_RANK_FETCH = 100;

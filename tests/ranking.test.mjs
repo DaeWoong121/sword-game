@@ -4,7 +4,7 @@ import { RARITIES } from '../src/balance.js';
 import { newState, spawnMonster, click } from '../src/logic.js';
 import { pull } from '../src/gacha.js';
 import { serialize, deserialize } from '../src/save.js';
-import { RANK_URL, RANK_KEY, RANK_LEGACY_BEST_LEVEL_MAX, rankLegacyRecord, rankRecordFromState, validateNickname, rankTimeProblem, rankBestRarity, submitRanking,
+import { RANK_URL, RANK_KEY, RANK_LEGACY_BEST_LEVEL_MAX, rankLegacyRecord, rankRecordFromState, validateNickname, rankTimeProblem, rankBestRarity, submitRanking, RANK_UPDATE_NEEDED, RANK_BAD_TOKEN,
   fetchRankings, fetchRankPosition, rankPositionInRows, rankFormatTime, rankRarity } from '../src/ranking.js';
 
 const rankIdx = (id) => RARITIES.findIndex((r) => r.id === id);
@@ -119,9 +119,7 @@ test('rankFormatTime / rankPositionInRows / rankRarity', () => {
 function stubFetch(impl) {
   const calls = [];
   const orig = globalThis.fetch;
-  // These tests cover the direct-insert path (the server before the password SQL): the RPC answers "no such function".
   globalThis.fetch = (url, init) => {
-    if (String(url).includes('/rest/v1/rpc/')) return Promise.resolve(new Response(JSON.stringify({ code: 'PGRST202' }), { status: 404, headers: { 'content-type': 'application/json' } }));
     calls.push({ url, init }); return impl(url, init);
   };
   return { calls, restore: () => { globalThis.fetch = orig; } };
@@ -130,36 +128,60 @@ const jsonRes = (status, body, headers = {}) => new Response(body == null ? null
   { status, headers: Object.assign({ 'content-type': 'application/json' }, headers) });
 const rec = { nickname: '하나', clear_seconds: 4000, destroys: 3, best_level: 18, best_rarity: 'epic', pulls: 60 };
 
-test('submitRanking: POST with the publishable key in apikey only', async () => {
-  const f = stubFetch(() => Promise.resolve(new Response(null, { status: 201 })));
+const T = { token: 'tok-abc' };
+const srec = Object.assign({}, rec, { clear_weapon: 'dawn_blade', clear_rarity: 'legend', clear_level: 27 });
+test('submitRanking: RPC submit_speedrun_rank with p_token (no nickname, no password), publishable key in apikey only', async () => {
+  const f = stubFetch(() => Promise.resolve(new Response(null, { status: 204 })));
   try {
-    assert.deepEqual(await submitRanking(rec), { ok: true, via: 'insert' });
+    assert.deepEqual(await submitRanking(srec, T), { ok: true, via: 'rpc' });
+    assert.equal(f.calls.length, 1);
     const { url, init } = f.calls[0];
-    assert.equal(url, RANK_URL + '/rest/v1/rankings');
+    assert.equal(url, RANK_URL + '/rest/v1/rpc/submit_speedrun_rank');
     assert.equal(init.method, 'POST');
     assert.equal(init.headers.apikey, RANK_KEY);
     assert.equal(init.headers['Content-Type'], 'application/json');
-    assert.equal(init.headers.Prefer, 'return=minimal');
     assert.ok(!('Authorization' in init.headers), 'no Bearer header');
-    assert.deepEqual(JSON.parse(init.body), rec);
+    assert.deepEqual(JSON.parse(init.body), { p_token: 'tok-abc', p_clear_seconds: 4000, p_destroys: 3, p_best_level: 18, p_best_rarity: 'epic',
+      p_pulls: 60, p_clear_weapon: 'dawn_blade', p_clear_rarity: 'legend', p_clear_level: 27 });
   } finally { f.restore(); }
+});
+test('submitRanking: BAD_TOKEN -> badToken; no token never reaches the network', async () => {
+  const f = stubFetch(() => Promise.resolve(jsonRes(400, { code: 'P0001', message: 'BAD_TOKEN' })));
+  try {
+    assert.deepEqual(await submitRanking(srec, T), { ok: false, error: RANK_BAD_TOKEN, badToken: true });
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(await submitRanking(srec), { ok: false, error: RANK_BAD_TOKEN, badToken: true });
+    assert.equal(f.calls.length, 1);
+  } finally { f.restore(); }
+});
+test('submitRanking: function missing (PGRST202 / 42883 / bare 404) -> server update needed, no insert fallback', async () => {
+  for (const [status, body] of [[404, { code: 'PGRST202', message: 'Could not find the function' }], [404, { code: '42883' }], [400, { code: '42883' }], [404, null]]) {
+    const f = stubFetch(() => Promise.resolve(jsonRes(status, body)));
+    try {
+      assert.deepEqual(await submitRanking(srec, T), { ok: false, error: RANK_UPDATE_NEEDED, update: true });
+      assert.equal(f.calls.length, 1);
+      assert.match(f.calls[0].url, /\/rpc\/submit_speedrun_rank$/);
+    } finally { f.restore(); }
+  }
+  assert.equal(RANK_UPDATE_NEEDED, '랭킹 서버 업데이트가 필요해요');
 });
 test('submitRanking: HTTP 4xx with Supabase error JSON -> friendly error', async () => {
   const f = stubFetch(() => Promise.resolve(jsonRes(400, { code: '23514', message: 'new row for relation "rankings" violates check constraint', details: null, hint: null })));
   try {
-    const r = await submitRanking(rec);
+    const r = await submitRanking(rec, T);
     assert.equal(r.ok, false);
     assert.equal(r.error, '기록이 허용 범위를 벗어나 등록할 수 없어요');
+    assert.equal(f.calls.length, 1);
   } finally { f.restore(); }
   const g = stubFetch(() => Promise.resolve(jsonRes(401, { message: 'Invalid API key' })));
-  try { assert.match((await submitRanking(rec)).error, /서버 오류 \(401\)/); } finally { g.restore(); }
+  try { assert.match((await submitRanking(rec, T)).error, /서버 오류 \(401\)/); } finally { g.restore(); }
   const h = stubFetch(() => Promise.resolve(new Response('<html>bad gateway</html>', { status: 502 })));
-  try { assert.match((await submitRanking(rec)).error, /서버 오류 \(502\)/); } finally { h.restore(); }
+  try { assert.match((await submitRanking(rec, T)).error, /서버 오류 \(502\)/); } finally { h.restore(); }
 });
 test('submitRanking / fetchRankings: network failure -> offline error', async () => {
   const f = stubFetch(() => Promise.reject(new TypeError('Failed to fetch')));
   try {
-    assert.deepEqual(await submitRanking(rec), { ok: false, error: '오프라인이거나 서버에 연결할 수 없어요' });
+    assert.deepEqual(await submitRanking(rec, T), { ok: false, error: '오프라인이거나 서버에 연결할 수 없어요' });
     assert.deepEqual(await fetchRankings(), { ok: false, error: '오프라인이거나 서버에 연결할 수 없어요' });
   } finally { f.restore(); }
 });
@@ -171,7 +193,7 @@ test('submitRanking / fetchRankings: timeout aborts the request', async () => {
   const f = stubFetch(hang);
   try {
     const t0 = Date.now();
-    const r = await submitRanking(rec, { timeoutMs: 40 });
+    const r = await submitRanking(rec, { timeoutMs: 40, token: 't' });
     assert.equal(r.ok, false); assert.match(r.error, /시간 초과/);
     assert.ok(Date.now() - t0 < 2000);
     const g = await fetchRankings({ timeoutMs: 40 });
@@ -250,24 +272,6 @@ test('clearWeapon is snapshot when the stage 50 boss falls and survives a save',
   for (const bad of [{ id: 'nope', lv: 3 }, { id: 'titan_maul' }, 'x', 5]) { o.clearWeapon = bad; assert.equal(deserialize(JSON.stringify(o)).clearWeapon, null); }
   o.clearWeapon = { id: 'titan_maul', lv: 99 }; assert.equal(deserialize(JSON.stringify(o)).clearWeapon.lv, 30);
   delete o.clearWeapon; assert.equal(deserialize(JSON.stringify(o)).clearWeapon, null);
-});
-test('submitRanking: missing column (PGRST204 / 42703) -> one retry with the legacy record', async () => {
-  const full = Object.assign({}, rec, { best_level: 28, clear_weapon: 'dawn_holy', clear_rarity: 'legend', clear_level: 28 });
-  for (const code of ['PGRST204', '42703']) {
-    let n = 0;
-    const f = stubFetch(() => Promise.resolve(n++ === 0 ? jsonRes(400, { code, message: "Could not find the 'clear_level' column" }) : new Response(null, { status: 201 })));
-    try {
-      assert.deepEqual(await submitRanking(full), { ok: true, legacy: true, via: 'insert' });
-      assert.equal(f.calls.length, 2);
-      assert.deepEqual(JSON.parse(f.calls[0].init.body), full);
-      assert.deepEqual(JSON.parse(f.calls[1].init.body), Object.assign({}, rec, { best_level: 25 }));
-    } finally { f.restore(); }
-  }
-  // the legacy retry failing too gives its error; other errors are not retried
-  const g = stubFetch(() => Promise.resolve(jsonRes(400, { code: '42703', message: 'x' })));
-  try { const r = await submitRanking(full); assert.equal(r.ok, false); assert.equal(g.calls.length, 2); } finally { g.restore(); }
-  const h = stubFetch(() => Promise.resolve(jsonRes(400, { code: '23514', message: 'check' })));
-  try { const r = await submitRanking(full); assert.match(r.error, /허용 범위/); assert.equal(h.calls.length, 1); } finally { h.restore(); }
 });
 test('fetchRankings: missing column -> retry with the legacy columns', async () => {
   let n = 0;

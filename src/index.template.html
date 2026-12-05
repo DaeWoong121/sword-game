@@ -358,6 +358,11 @@ body.narrow .tabPanel { overflow: visible; }
 .rankRow + .rankRow { margin-top: 6px; }
 .rankRem { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--dim); cursor: pointer; }
 .rankRem input { margin: 0; accent-color: var(--ember); }
+.authBar { position: absolute; top: 2px; right: 12px; font-size: 11px; color: var(--dim); white-space: nowrap; }
+.authBar b { color: #ffe6c0; display: inline-block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.authOut { background: none; border: 0; padding: 0; font: inherit; color: var(--ember); cursor: pointer; text-decoration: underline; }
+.rankAs { flex: 1; min-width: 0; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rankAs b { color: #ffe6c0; }
 .rankHint { margin-top: 4px; font-size: 11px; line-height: 1.35; color: var(--faint); word-break: keep-all; }
 .rankWhat { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; margin-bottom: 8px; font-size: 12px; color: var(--dim); }
 .rankWhat b { font-weight: 800; color: var(--text); }
@@ -513,6 +518,7 @@ body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
 
   <aside id="side">
     <header id="top" class="panel">
+      <div id="authBar" class="authBar" hidden><b id="authName"></b> · <button id="authLogout" class="authOut" type="button">로그아웃</button></div>
       <div class="titleRow">
         <h1>검 강화 대장간<small>SWORD · FORGE</small></h1>
         <span class="sp"></span>
@@ -647,14 +653,9 @@ body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
       <div class="rbRankBox">
         <div class="rankWhat"><span>내 기록 <b id="rbRankMine">—</b></span></div>
         <div class="rankRow">
-          <input id="rbRankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="환생 랭킹에 올릴 닉네임">
+          <span class="rankAs"><b class="authNick"></b> 이름으로 등록</span>
           <button id="rbRankSubmit" class="btn">기록 등록</button>
         </div>
-        <div class="rankRow">
-          <input id="rbRankPass" type="password" maxlength="32" placeholder="비밀번호 (4~32자)" autocomplete="off" spellcheck="false" aria-label="환생 랭킹 비밀번호">
-        </div>
-        <label class="rankRem"><input id="rbRankRem" type="checkbox"> 이 브라우저에 기억</label>
-        <div class="rankHint">게임용 비밀번호예요 — 다른 곳에서 쓰는 비밀번호는 쓰지 마세요 · 잊으면 찾을 수 없어요</div>
         <div id="rbRankMsg" class="rankMsg" role="status" aria-live="polite"></div>
       </div>
       <button id="rbRankOpen" class="btn ghost">환생 랭킹 보기</button>
@@ -720,14 +721,9 @@ body.narrow .msCards, .msNarrow .msCards { grid-template-columns: 1fr; }
     <div id="rankForm" class="rankForm">
       <div class="rankWhat"><span>클리어 무기 <b id="endWeapon">—</b></span><span>최고 뽑기 등급 <b id="endRarity">—</b></span></div>
       <div class="rankRow">
-        <input id="rankName" type="text" maxlength="12" placeholder="닉네임 (1~12자)" autocomplete="nickname" spellcheck="false" aria-label="랭킹에 올릴 닉네임">
+        <span class="rankAs"><b class="authNick"></b> 이름으로 등록</span>
         <button id="rankSubmit" class="btn">랭킹 등록</button>
       </div>
-      <div class="rankRow">
-        <input id="rankPass" type="password" maxlength="32" placeholder="비밀번호 (4~32자)" autocomplete="off" spellcheck="false" aria-label="랭킹 비밀번호">
-      </div>
-      <label class="rankRem"><input id="rankRem" type="checkbox"> 이 브라우저에 기억</label>
-      <div class="rankHint">게임용 비밀번호예요 — 다른 곳에서 쓰는 비밀번호는 쓰지 마세요 · 잊으면 찾을 수 없어요</div>
       <div id="rankMsg" class="rankMsg" role="status" aria-live="polite">클리어 시간으로 순위를 겨뤄요</div>
     </div>
     <div class="endBtns">
