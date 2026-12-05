@@ -1097,14 +1097,14 @@ with sync_playwright() as p:
     check(ok5, f'100-slot 보관함: no page scroll at 1280x800 ({d5})')
     pg5.screenshot(path=os.path.join(DIST, 'shot-rebirth-inv100.png'))
     pg5.evaluate('''() => { const s = window.__game.state; s.inv = s.inv.filter((it) => it.id !== 'rusty_sword' || it.lv !== 0); s.rb.shop.crit = 0; s.rb.shop.critdmg = 0; s.rb.shop.vault = 0; }''')
-    # past +30 in 환생모드: +42 ★, 25/25/50 odds, an attempt is allowed
+    # past +30 in 환생모드: +42 ★, odds 19/25/56 (success falls 0.5%p per level past +30), an attempt is allowed
     pg5.evaluate('''() => { const g = window.__game, s = g.state; s.inv.push({ uid: s.nextUid, id: 'genesis_blade', lv: 42 }); s.equip = s.nextUid++;
         s.protect = 3; s.gold = 1e20; g.setTab('enhance'); }''')
     pg5.wait_for_timeout(400)
     nm = pg5.inner_text('#swordName')
     check('+42 ★' in nm and '창세의 검' in nm, f'+42 shows a star ({nm!r})')
-    check(pg5.inner_text('#oddsSuccess') == '25.0%' and pg5.inner_text('#oddsDown') == '25.0%' and pg5.inner_text('#oddsDestroy') == '50.0%',
-          f'odds past +30: 25/25/50 ({pg5.inner_text("#oddsSuccess")}, {pg5.inner_text("#oddsDestroy")})')
+    check(pg5.inner_text('#oddsSuccess') == '19.0%' and pg5.inner_text('#oddsDown') == '25.0%' and pg5.inner_text('#oddsDestroy') == '56.0%',
+          f'odds at +42: 19/25/56 ({pg5.inner_text("#oddsSuccess")}, {pg5.inner_text("#oddsDestroy")})')
     check(not pg5.is_disabled('#enhanceBtn') and '강화하기' in pg5.inner_text('#enhanceBtn'), 'enhance past +30 allowed')
     ok5, d5 = no_scroll(pg5, 1280, 800)
     check(ok5, f'+42: no scroll at 1280x800 ({d5})')
